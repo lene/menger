@@ -52,6 +52,8 @@ object DepthVariant:
     "E3D4" -> (() => DepthVariant(today + (3 -> 4), breath3D)),
     "E3D3" -> (() => DepthVariant(today + (3 -> 3), breath3D)),
     "E3Ias7" -> (() => DepthVariant(today + (3 -> 7), breath3D, SpongeType.RecursiveIAS)),
+    // E3D3's pose and levels drawn by the instanced builder: whether the type itself shows
+    "E3Ias3" -> (() => DepthVariant(today + (3 -> 3), breath3D, SpongeType.RecursiveIAS)),
     "E3Shallow" -> (() => DepthVariant(nd(2, 1, 1), breathN)),
     "E3Mid" -> (() => DepthVariant(nd(3, 2, 1), breathN)),
     "E3Today" -> (() => DepthVariant(nd(4, 3, 2), breathN)),
@@ -92,4 +94,8 @@ object E3Today:
 
 object E3Limit:
   private val variant = DepthVariant.named("E3Limit")
+  def scene(t: Float): Scene = variant.scene(t)
+
+object E3Ias3:
+  private val variant = DepthVariant.named("E3Ias3")
   def scene(t: Float): Scene = variant.scene(t)
