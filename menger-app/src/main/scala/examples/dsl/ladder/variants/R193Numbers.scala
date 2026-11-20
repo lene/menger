@@ -11,6 +11,7 @@ import examples.dsl.ladder.Stage
 object R193Numbers extends LazyLogging:
   private val framesPerSecond = 30
   private val planes3D = List("yz", "xz", "xy")
+  private val movingThreshold = 0.01f
 
   def main(args: Array[String]): Unit =
     val timeline = R193Row.today.timeline
@@ -38,3 +39,9 @@ object R193Numbers extends LazyLogging:
           .map(i => angleOf(row, plane, start + i.toFloat / framesPerSecond))
         s"$plane ${angles.head} -> ${angles.last} (range ${angles.min} .. ${angles.max})"
       logger.info(s"$name $place: ${ranges.mkString("; ")}")
+      val moving = row.turns(row.timeline)(start).map(_.plane.letters).filterNot(planes3D.contains)
+        .flatMap: plane =>
+          val first = angleOf(row, plane, start)
+          val last = angleOf(row, plane, start + R193Row.clipSeconds)
+          Option.when(math.abs(last - first) > movingThreshold)(s"$plane $first -> $last")
+      logger.info(s"$name $place extra planes that turn: ${moving.mkString("; ")}")
