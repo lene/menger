@@ -93,8 +93,9 @@ final case class R193Row(turns: Look.Turns):
   def clipScene(place: R193Place)(t: Float): Scene = scene(place.start(timeline) + t)
 
 object R193Row:
-  /** The length of a clip. */
-  val clipSeconds = 6f
+  /** The length of a clip: 6 s was planned; the breath's glass sponge took 11 s a frame, so
+    * the clips were shortened to 4 s. */
+  val clipSeconds = 4f
 
   val today: R193Row = R193Row(R193Schedules.today)
   val tilt: R193Row = R193Row(R193Schedules.tilt)

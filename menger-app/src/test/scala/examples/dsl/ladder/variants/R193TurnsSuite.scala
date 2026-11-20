@@ -89,11 +89,12 @@ class R193TurnsSuite extends AnyFlatSpec with Matchers:
         angleOf(R193Schedules.extraBreath, plane, t) shouldBe
           angleOf(R193Schedules.today, plane, t) +- angleTolerance
 
-  "The clips" should "start 3 s before the middle of the breaths and at u = 0.25 of the fold" in:
+  "The clips" should "centre on the middle of the breaths and start at u = 0.25 of the fold" in:
+    val half = R193Row.clipSeconds / 2f
     R193Place.Breath3.start(timeline) shouldBe
-      Moment.of(timeline, Kind.Breath, 3, 0.5f) - 3f +- 1e-3f
+      Moment.of(timeline, Kind.Breath, 3, 0.5f) - half +- 1e-3f
     R193Place.Breath5.start(timeline) shouldBe
-      Moment.of(timeline, Kind.Breath, 5, 0.5f) - 3f +- 1e-3f
+      Moment.of(timeline, Kind.Breath, 5, 0.5f) - half +- 1e-3f
     R193Place.Fold4.start(timeline) shouldBe Moment.of(timeline, Kind.Fold, 4, 0.25f) +- 1e-3f
 
   "A row's rest depth" should "be at least the default's, measured over its own turns" in:
