@@ -52,8 +52,13 @@ final case class Look(
   turns: Look.Turns = Look.choreographyTurns,
   restDepth: Option[Float] = None
 ):
-  /** This look with the rest depth its `turns` and `edgeRadius` need for `top`. */
-  def withMeasuredRestDepth(top: Int): Look = copy(restDepth = Some(RestDepth.measure(top, this)))
+  /** This look with the rest depth its `turns` and `edgeRadius` need for `top`, over `cycle`:
+    * by default the natural cycle of its own depths, the one a variant renders. */
+  def withMeasuredRestDepth(top: Int): Look =
+    withMeasuredRestDepth(top, Choreography.naturalCycle(top, depths))
+
+  def withMeasuredRestDepth(top: Int, cycle: Float): Look =
+    copy(restDepth = Some(RestDepth.measure(top, this, cycle)))
 
 object Look:
   /** The material a fraction `t` of the way from the first to the second. */

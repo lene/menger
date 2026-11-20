@@ -30,6 +30,14 @@ class RestDepthSuite extends AnyFlatSpec with Matchers:
   "Look.withMeasuredRestDepth" should "set the depth its turns need, and the stage rests on it" in:
     val tilted = Look.default.copy(turns = c => phase =>
       menger.spec.PlaneRotation("yz", 35f) :: c.planeAngles(phase)).withMeasuredRestDepth(4)
-    tilted.restDepth shouldBe Some(RestDepth.measure(4, tilted))
+    tilted.restDepth shouldBe
+      Some(RestDepth.measure(4, tilted, Choreography.naturalCycle(4, tilted.depths)))
     val centre = DimensionLadder.sceneAt(0f, top = 4, look = tilted).objects.last.toObjectSpec.y
     centre shouldBe Stage.plinthTopY + Stage.plinthClearance + tilted.restDepth.get +- stored
+
+  it should "measure over the natural cycle of the look's own depths" in:
+    val shallow = Look.default.copy(depths = Look.defaultDepths + (5 -> 1))
+    val ownCycle = Choreography.naturalCycle(5, shallow.depths)
+    ownCycle should not be DimensionLadder.cycleSeconds +- 1f
+    shallow.withMeasuredRestDepth(5).restDepth shouldBe
+      Some(RestDepth.measure(5, shallow, ownCycle))

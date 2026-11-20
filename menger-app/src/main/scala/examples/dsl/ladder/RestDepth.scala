@@ -22,6 +22,7 @@ object RestDepth:
       cycle: Float = DimensionLadder.cycleSeconds): Float =
     val sampled = (0 until (cycle * framesPerSecond).toInt).map: i =>
       DimensionLadder.sceneAt(i.toFloat / framesPerSecond, cycle, top, look).objects.last
-    val ends = DimensionLadder.segments(cycle, top).flatMap: segment =>
+    // The look's own timeline: its depths set the segments' lengths.
+    val ends = Choreography(cycle, top, look.depths).segments.flatMap: segment =>
       List(0f, 1f).map(u => DimensionLadder.objectAt(segment, u, cycle, top, look))
     (sampled ++ ends).map(obj => reachOf(obj.toObjectSpec)).max
