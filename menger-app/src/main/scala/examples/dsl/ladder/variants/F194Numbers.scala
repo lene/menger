@@ -23,6 +23,14 @@ object F194Projection:
     def widthShare: Float = (maxX - minX) / 2f
     def cropped: Boolean = minX < -1f || maxX > 1f || minY < -1f || maxY > 1f
 
+    /** The box round both extents. */
+    def union(other: Extent): Extent =
+      Extent(math.min(minX, other.minX), math.max(maxX, other.maxX),
+        math.min(minY, other.minY), math.max(maxY, other.maxY))
+
+    /** How far the extent reaches from the frame's centre, in half frames: 1 is the border. */
+    def reach: Float = List(-minX, maxX, -minY, maxY).max
+
   /** `point` seen by `camera` with a horizontal field of `fovDegrees` and a 16:9 frame. */
   def project(camera: Camera, fovDegrees: Float, point: Vec3): Screen =
     val view = (camera.lookAt - camera.position).normalize
@@ -111,6 +119,17 @@ object F194Numbers extends LazyLogging:
     logger.info(s"== $name: fov ${framing.fovDegrees}, margin ${framing.margin}, fit ${framing.fit}")
     summarise("object", frames, _.objectExtent)
     summarise("plinth", frames, _.plinthExtent)
+    summariseUnion(frames)
+
+  // How much of the frame the object and the plinth together use: the slack the margin leaves.
+  private def summariseUnion(frames: Vector[Frame]): Unit =
+    def both(f: Frame) = f.objectExtent.union(f.plinthExtent)
+    val tightest = frames.maxBy(f => both(f).reach)
+    val loosest = frames.minBy(f => both(f).reach)
+    val (low, high) = (frames.map(f => both(f).heightShare).min, frames.map(both(_).heightShare).max)
+    logger.info(f"object and plinth together: height ${low * 100}%.1f to ${high * 100}%.1f %% of the " +
+      f"frame; reach from the centre, tightest ${both(tightest).reach}%.3f at t=${tightest.t}%.2f s, " +
+      f"${tightest.label}; loosest ${both(loosest).reach}%.3f at t=${loosest.t}%.2f s, ${loosest.label}")
 
   private def summarise(what: String, frames: Vector[Frame], pick: Frame => Extent): Unit =
     val largest = frames.maxBy(f => pick(f).heightShare)

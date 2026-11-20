@@ -36,7 +36,15 @@ class F194ProjectionSuite extends AnyFlatSpec with Matchers:
     extent.cropped shouldBe false
     F194Projection.extentOf(camera, 45f, inside :+ Vec3(depth, 0f, -depth)).cropped shouldBe true
 
-  it should "swell each point by the tube radius" in:
+  "F194Projection.Extent" should "span both extents in a union and reach to its farthest side" in:
+    val a = F194Projection.Extent(-0.2f, 0.1f, 0.0f, 0.4f)
+    val b = F194Projection.Extent(-0.1f, 0.3f, -0.5f, 0.2f)
+    val both = a.union(b)
+    (both.minX, both.maxX, both.minY, both.maxY) shouldBe ((-0.2f, 0.3f, -0.5f, 0.4f))
+    both.reach shouldBe 0.5f
+    both.heightShare shouldBe 0.45f +- 1e-6f
+
+  "F194Projection.extentOf" should "swell each point by the tube radius" in:
     val point = Seq(Vec3(0f, 0f, -depth))
     val swollen = F194Projection.extentOf(camera, 45f, point, radius = 0.5f)
     swollen.widthShare shouldBe 0.5f / depth / halfTan(45f) +- 1e-5f
