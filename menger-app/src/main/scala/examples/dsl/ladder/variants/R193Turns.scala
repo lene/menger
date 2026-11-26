@@ -70,12 +70,19 @@ enum R193Place(val label: String):
   case Breath3 extends R193Place("the middle of the 3D breath, 3 s before it")
   case Fold4 extends R193Place("the fold into 4D at u = 0.25")
   case Breath5 extends R193Place("the middle of the 5D breath, 3 s before it")
+  case Fold6 extends R193Place("the fold into 6D at u = 0.25")
+  case Breath6 extends R193Place("the middle of the 6D breath, 2 s before it")
+  case Descent extends R193Place("1 s before the descent starts (the first collapse)")
 
   /** The cycle time where a clip begins. */
   def start(timeline: Choreography): Float = this match
     case Breath3 => Moment.of(timeline, Kind.Breath, 3, 0.5f) - R193Row.clipSeconds / 2f
     case Fold4 => Moment.of(timeline, Kind.Fold, 4, 0.25f)
     case Breath5 => Moment.of(timeline, Kind.Breath, 5, 0.5f) - R193Row.clipSeconds / 2f
+    case Fold6 => Moment.of(timeline, Kind.Fold, 6, 0.25f)
+    case Breath6 => Moment.of(timeline, Kind.Breath, 6, 0.5f) - R193Row.clipSeconds / 2f
+    case Descent =>
+      Moment.of(timeline, Kind.Collapse, DimensionLadder.topDimension, 0f) - R193Row.leadInSeconds
 
 /** One row of the card: the default look with another turn schedule and the rest depth it needs
   * over the default timeline (top 6, the default depths). */
@@ -96,6 +103,9 @@ object R193Row:
   /** The length of a clip: 6 s was planned; the breath's glass sponge took 11 s a frame, so
     * the clips were shortened to 4 s. */
   val clipSeconds = 4f
+
+  /** How long before the descent's first collapse the `Descent` clip begins. */
+  val leadInSeconds = 1f
 
   val today: R193Row = R193Row(R193Schedules.today)
   val tilt: R193Row = R193Row(R193Schedules.tilt)
@@ -168,3 +178,49 @@ object R193ClipExtraBreathFold4:
 
 object R193ClipExtraBreathBreath5:
   def scene(t: Float): Scene = R193Row.extraBreath.clipScene(R193Place.Breath5)(t)
+
+// The 6D parts and the descent (menger#193, follow-up menger#200).
+object R193ClipTodayFold6:
+  def scene(t: Float): Scene = R193Row.today.clipScene(R193Place.Fold6)(t)
+
+object R193ClipTodayBreath6:
+  def scene(t: Float): Scene = R193Row.today.clipScene(R193Place.Breath6)(t)
+
+object R193ClipTodayDescent:
+  def scene(t: Float): Scene = R193Row.today.clipScene(R193Place.Descent)(t)
+
+object R193ClipTiltFold6:
+  def scene(t: Float): Scene = R193Row.tilt.clipScene(R193Place.Fold6)(t)
+
+object R193ClipTiltBreath6:
+  def scene(t: Float): Scene = R193Row.tilt.clipScene(R193Place.Breath6)(t)
+
+object R193ClipTiltDescent:
+  def scene(t: Float): Scene = R193Row.tilt.clipScene(R193Place.Descent)(t)
+
+object R193ClipTwoPlanesFold6:
+  def scene(t: Float): Scene = R193Row.twoPlanes.clipScene(R193Place.Fold6)(t)
+
+object R193ClipTwoPlanesBreath6:
+  def scene(t: Float): Scene = R193Row.twoPlanes.clipScene(R193Place.Breath6)(t)
+
+object R193ClipTwoPlanesDescent:
+  def scene(t: Float): Scene = R193Row.twoPlanes.clipScene(R193Place.Descent)(t)
+
+object R193ClipPrecessFold6:
+  def scene(t: Float): Scene = R193Row.precess.clipScene(R193Place.Fold6)(t)
+
+object R193ClipPrecessBreath6:
+  def scene(t: Float): Scene = R193Row.precess.clipScene(R193Place.Breath6)(t)
+
+object R193ClipPrecessDescent:
+  def scene(t: Float): Scene = R193Row.precess.clipScene(R193Place.Descent)(t)
+
+object R193ClipExtraBreathFold6:
+  def scene(t: Float): Scene = R193Row.extraBreath.clipScene(R193Place.Fold6)(t)
+
+object R193ClipExtraBreathBreath6:
+  def scene(t: Float): Scene = R193Row.extraBreath.clipScene(R193Place.Breath6)(t)
+
+object R193ClipExtraBreathDescent:
+  def scene(t: Float): Scene = R193Row.extraBreath.clipScene(R193Place.Descent)(t)
