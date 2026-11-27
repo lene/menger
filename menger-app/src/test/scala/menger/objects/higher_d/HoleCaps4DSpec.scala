@@ -53,6 +53,7 @@ class HoleCaps4DSpec extends AnyFlatSpec with Matchers:
 
   Seq(
     ("TesseractSponge 0 -> 1", TesseractSponge(0), TesseractSponge(1)),
+    ("TesseractSponge 1 -> 2", TesseractSponge(1), TesseractSponge(2)),
     ("TesseractSponge2 0 -> 1", TesseractSponge2(0), TesseractSponge2(1)),
     ("TesseractSponge2 1 -> 2", TesseractSponge2(1), TesseractSponge2(2))
   ).foreach { case (name, current, next) =>

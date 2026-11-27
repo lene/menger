@@ -75,13 +75,11 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     )
     volumeA ++ volumeB ++ surface ++ levelTwo ++ fourD
 
-  "volume(4, L, 1)" should "have the faces of TesseractSponge(L), 24 / 576 / 19,968 of them" in:
+  // a count check only: TesseractSponge delegates to NdSponge.volume, so comparing the two
+  // would compare the builder with itself (NdSpongeBoundaryOracleSuite checks the faces)
+  "volume(4, L, 1)" should "have 24 / 576 / 19,968 faces at levels 0 / 1 / 2" in:
     Seq(0 -> 24, 1 -> 576, 2 -> 19968).foreach { (level, count) =>
-      val mesh = NdSponge.volume(4, level, 1)
-      withClue(s"level $level: ") {
-        mesh.faceCount shouldBe count
-        faceSet(mesh) shouldBe faceSetOf(TesseractSponge(level).faces)
-      }
+      withClue(s"level $level: ") { NdSponge.volume(4, level, 1).faceCount shouldBe count }
     }
 
   "surface(4, L, 1)" should "have the faces of TesseractSponge2(L), 24 / 384 / 5,376 of them" in:

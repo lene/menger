@@ -25,7 +25,9 @@ object NdSpongeVariant:
   *
   * Faces live on an integer grid in which a finest cell has half-size 1 and the cube spans
   * +-3^level, and are held as packed Long keys: two axis indices, then the n centre coordinates.
-  * Sorting the keys finds the faces cells share and drops duplicates. */
+  * Sorting the keys finds the faces cells share and drops duplicates. While the volume build
+  * merges the faces of the kept cells, the key also carries, in n - 2 low bits, the side (one
+  * bit per axis the face does not span) of the cell that emitted it. */
 object NdSponge:
   val MinDimension: Int = 4
   val MaxDimension: Int = 8
@@ -96,20 +98,18 @@ object NdSponge:
   def volume(n: Int, level: Int, k: Int = DefaultMaxCentreCoordinates): IndexedMeshN =
     val keys = keysFor(n, level, k)
     requireBuildableFaces(NdSpongeVariant.Volume, n, level, k)
-    requireSidesFitKey(n, level)
+    val normals = normalAxes(n)
+    requireKeyFits(n, level, k, normals)
     val cells = keptCells(n, level, k)
     val cellCount = cells.length / n
     val templates = faceTemplates(keys)
     val raw = new Array[Long](cellCount * templates.length)
-    // a face key with the emitting cell's side on each normal axis in its low bits: the
-    // template index runs through the sides fastest, as `faceTemplates` lists them
-    val normals = n - InPlaneAxes
-    val sidesPerFace = 1 << normals
+    // a face key with the emitting cell's side on each normal axis in its low bits
     (0 until cellCount).foreach { cell =>
       val base = keys.cellBase(cells, cell)
       templates.indices.foreach { template =>
         raw(cell * templates.length + template) =
-          ((base + templates(template)) << normals) | (template % sidesPerFace).toLong
+          ((base + templates(template).key) << normals) | templates(template).side.toLong
       }
     }
     Arrays.sort(raw)
@@ -206,7 +206,7 @@ object NdSponge:
       s"volumeFaceCount needs n >= $MinSpongeDimension, 1 <= k <= n - 1 and level >= 0, " +
         s"got n=$n, level=$level, k=$k"
     )
-    val normals = n - InPlaneAxes
+    val normals = normalAxes(n)
     val bendWays = unsplitWays(level, normals, k)
     val perAxisPair = (0 to normals).map { boundary =>
       binomialBig(normals, boundary) * twoTo(boundary) * bendWays(normals - boundary)
@@ -239,6 +239,9 @@ object NdSponge:
         next(rest)
     terms.sum
 
+  // the axes a face does not span
+  private def normalAxes(n: Int): Int = n - InPlaneAxes
+
   private def binomialBig(n: Int, k: Int): BigInt = BigInt(binomial(n, k))
 
   private def twoTo(exponent: Int): BigInt = BigInt(1) << exponent
@@ -255,7 +258,7 @@ object NdSponge:
     * `require`s of the build check the same predicates. */
   def isBuildable(variant: NdSpongeVariant, n: Int, level: Int, k: Int): Boolean =
     inRange(n, k) && level >= 0 && keyFits(n, level) &&
-      (variant != NdSpongeVariant.Volume || sidesFitKey(n, level)) &&
+      (variant != NdSpongeVariant.Volume || keyFits(n, level, normalAxes(n))) &&
       upperBoundFaces(variant, n, level, k) <= FaceLimit &&
       (variant != NdSpongeVariant.Volume || keptCellCandidates(n, level, k) <= cellLimit(n))
 
@@ -300,28 +303,19 @@ object NdSponge:
 
   // ponytail: n * bits + 6 <= 63 caps the level at 3 for n = 8, 4 for n = 7, 5 for n = 6,
   // 6 for n = 5 and 8 for n = 4; wider keys would need two Longs per face.
-  private def keyFits(n: Int, level: Int): Boolean =
-    n * coordinateBits(level) + 2 * AxisIndexBits <= KeyBitBudget
+  // `extraBits` is what a build appends to the key: the volume build adds the emitting cell's
+  // side on each of the n - 2 normal axes; no buildable volume sponge comes close to the limit
+  // with them (the widest, 4D level 4, needs 40 bits)
+  private def keyFits(n: Int, level: Int, extraBits: Int = 0): Boolean =
+    n * coordinateBits(level) + 2 * AxisIndexBits + extraBits <= KeyBitBudget
 
-  // the volume build appends the emitting cell's side on each of the n - 2 normal axes to the
-  // key; no buildable volume sponge comes close to this (the widest, 4D level 4, needs 40 bits)
-  private def sidesFitKey(n: Int, level: Int): Boolean =
-    n * coordinateBits(level) + 2 * AxisIndexBits + (n - InPlaneAxes) <= KeyBitBudget
-
-  private def requireSidesFitKey(n: Int, level: Int): Unit =
-    require(
-      sidesFitKey(n, level),
-      s"N=$n, L=$level: the face key is too wide ($n coordinates of ${coordinateBits(level)} " +
-        s"bits, two axis indices and ${n - InPlaneAxes} sides do not fit in $KeyBitBudget bits)"
-    )
-
-  private def requireKeyFits(n: Int, level: Int, k: Int): Unit =
+  private def requireKeyFits(n: Int, level: Int, k: Int, extraBits: Int = 0): Unit =
     requireDimensionAndRange(n, k)
     require(level >= 0, s"level must not be negative, got $level")
     require(
-      keyFits(n, level),
+      keyFits(n, level, extraBits),
       s"N=$n, L=$level: the face key is too wide ($n coordinates of ${coordinateBits(level)} " +
-        s"bits and two axis indices do not fit in $KeyBitBudget bits)"
+        s"bits, two axis indices and $extraBits further bits do not fit in $KeyBitBudget bits)"
     )
 
   private[higher_d] def keysFor(n: Int, level: Int, k: Int): FaceKeys =
@@ -388,18 +382,25 @@ object NdSponge:
 
     private def axisMask = (1L << AxisIndexBits) - 1
 
+  /** A face of a cell: the key to add to the cell's, and the side of the cell on the face's
+    * normal axes (bit b set: the face lies on the high side of the cell on the b-th of them). */
+  private final case class FaceTemplate(key: Long, side: Int)
+
   /** One face for every pair of axes and choice of side on the others, as the key to add to a
     * cell's: the sides are +-1 from the cell's centre, a face's half-size is 1. */
-  private def faceTemplates(keys: FaceKeys): Array[Long] =
+  private def faceTemplates(keys: FaceKeys): Array[FaceTemplate] =
     val n = keys.n
     (for
       i <- 0 until n
       j <- i + 1 until n
       others = (0 until n).filter(axis => axis != i && axis != j)
       sides <- 0 until (1 << others.size)
-    yield others.zipWithIndex.foldLeft(keys.header(i, j)) { case (key, (axis, bit)) =>
-      key + (if (sides >> bit & 1) == 1 then keys.unit(axis) else -keys.unit(axis))
-    }).toArray
+    yield FaceTemplate(
+      others.zipWithIndex.foldLeft(keys.header(i, j)) { case (key, (axis, bit)) =>
+        key + (if (sides >> bit & 1) == 1 then keys.unit(axis) else -keys.unit(axis))
+      },
+      sides
+    )).toArray
 
   /** The 2-faces of the cube: centre on the cube's boundary in the n-2 axes the face does not
     * span. */
@@ -558,8 +559,11 @@ object NdSponge:
 
     Arrays.copyOf(sorted, compact(0, 0))
 
-  /** Per normal axis, the sides (bit positions of a pattern) that are on its low side: with the
-    * pattern shifted by the axis' distance, the other side of each lines up with them. */
+  /** Per normal axis, a mask over the bit positions of a pattern (a bit per side, see
+    * `bendFaces`): the positions of the sides on the low side of that axis. The side that
+    * differs from side s only on that axis is s + 2^axis, so shifting the pattern right by
+    * 2^axis lines it up with the low sides; the pattern depends on the axis iff the shifted
+    * and the unshifted pattern differ under the mask. */
   private def lowSideMasks(normals: Int): Array[Long] =
     Array.tabulate(normals) { axis =>
       (0 until (1 << normals)).filter(side => (side >> axis & 1) == 0)

@@ -501,8 +501,9 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
   // Usability review 2026-09, session 2 (F31): the geometric check built the full 4D mesh of
   // every sponge just to check its vertices, so any sponge from level 3 up (level 4 has ~127M
   // faces) ran the sandboxed validator out of heap and came back `refused`.
-  // Was the DSL's maximum level (4). Level 4 is about 42M faces (measured growth x38 per level:
-  // 24, 768, 29184), over the scene budget (menger#80), so the highest level that can pass is 3.
+  // Was the DSL's maximum level (4). Level 4 is about 35M faces (measured growth x24 to x42 per
+  // level: 24, 576, 19968, 835584 where the boundary bends), over the scene budget (menger#80),
+  // so the highest level that can pass is 3.
   it should "return Ok for a tesseract sponge at the highest level within the scene budget" in:
     val file = writeTempScene(
       s"""import menger.dsl._

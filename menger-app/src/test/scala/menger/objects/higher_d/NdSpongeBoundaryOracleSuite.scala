@@ -94,6 +94,9 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
   // of each square level L draws) at coverage 1 - f, so that level L + 1's new holes fade in.
   // That only shows level L at f -> 0 if level L + 1 adds no square on a grid plane of level L
   // outside the squares level L draws: such a square would pop up with no cap over it.
+  // For k = 1 no square of level L + 1 lies under a cap. For k >= 2 some do, as they did before
+  // the bend rule (not made worse by it): 4D 1 -> 2 has 384 squares under a cap, 2 -> 3 13,632,
+  // and 5D 1 -> 2 has 2,880.
   private val MorphCases = Seq(
     (4, 0, 1), (4, 1, 1), (4, 2, 1), (4, 1, 2), (4, 2, 2), (5, 0, 1), (5, 1, 1), (5, 1, 2),
     (6, 0, 1)
@@ -110,7 +113,9 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
 
   it should "have no square of level L+1 under a cap of level L, for k = 1" in:
     MorphCases.filter(_._3 == 1).foreach { (n, level, k) =>
-      withClue(s"n = $n, level $level, k = $k: ") { morphReport(n, level, k).underCaps shouldBe 0 }
+      withClue(s"n = $n, level $level, k = $k: ") {
+        morphReport(n, level, k).underCaps shouldBe 0
+      }
     }
 
   private case class MorphReport(
@@ -155,6 +160,7 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
         s"extra ${keys.toSet.diff(expected.toSet).size}"
     logger.info(s"oracle n = ${oracle.n}, level ${oracle.level}, k = ${oracle.k}: $summary")
     withClue(s"$summary: ") {
+      expected.nonEmpty shouldBe true
       keys.distinct.length shouldBe keys.length
       inside shouldBe 0
       outside shouldBe 0
@@ -178,6 +184,7 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
     val inPlane = (0 until n).filter(perAxis(_).distinct.size == 2)
     withClue(s"corners $corners: ") {
       inPlane.size shouldBe 2
+      inPlane.foreach(axis => (perAxis(axis).max - perAxis(axis).min) shouldBe 1)
       (0 until n).filterNot(inPlane.contains).foreach(perAxis(_).distinct.size shouldBe 1)
     }
     Square(inPlane(0), inPlane(1), perAxis.map(_.min).toArray)
@@ -187,7 +194,9 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
     (0 until mesh.numTriangles by 2).map { triangle =>
       val corners = (0 until 6).map(slot => mesh.indices(triangle * 3 + slot)).distinct
       corners.size shouldBe 4
-      corners.map(vertex => (0 until 3).map(axis => mesh.vertices(vertex * mesh.vertexStride + axis)))
+      corners.map(vertex =>
+        (0 until 3).map(axis => mesh.vertices(vertex * mesh.vertexStride + axis))
+      )
     }
 
 object NdSpongeBoundaryOracleSuite:

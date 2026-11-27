@@ -41,7 +41,7 @@ import menger.spec.Projection4DSpec
  *
  * Edge counts:
  * - Tesseract: 32 edges
- * - TesseractSponge level 1: 1,152 edges
+ * - TesseractSponge level 1: 768 edges (level 2: 26,112)
  * - TesseractSponge2 level 1: 384 edges
  */
 class TesseractEdgeSceneBuilder(
@@ -331,7 +331,7 @@ class TesseractEdgeSceneBuilder(
     // Calculate total instances: 1 face mesh instance + N edge cylinder instances per object
     // Edge counts vary by type:
     // - Tesseract: 32 edges
-    // - TesseractSponge level 1: ~1,152 edges
+    // - TesseractSponge level 1: 768 edges
     // - TesseractSponge2 level 1: ~384 edges
     specs.map { spec =>
       val edgeCount = estimateEdgeCount(spec)
@@ -363,8 +363,8 @@ object TesseractEdgeSceneBuilder:
   val DefaultEdgeRadius = 0.02f
 
   /** Measured edge counts at level 2, and the smallest per-level growth seen from level 0 up
-    * (volume 24x then 36x, surface 21x then 16.1x; surface rounded down to 12 for margin). */
-  private val Level2Edges = Map("volume" -> 27648L, "surface" -> 10848L)
+    * (volume 24x, then 34x and 41.5x, surface 21x then 16.1x; surface rounded down to 12 for margin). */
+  private val Level2Edges = Map("volume" -> 26112L, "surface" -> 10848L)
   private val MinGrowthPerLevel = Map("volume" -> 24L, "surface" -> 12L)
   private val SmallestUncountedLevel = 3
 
