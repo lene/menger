@@ -64,9 +64,11 @@
   canonical resumable render of a looping animation with an optional video, and a contact sheet
   of scenes by moments with the render times.
 - The dimension ladder, part 2 (Sprint 38 grid cell G5, lene/menger#160): `DimensionLadder`
-  breathes a real Menger sponge in every dimension: `HypercubeSponge` above
-  3D, at depths from `ResourceLimits.ndSpongeLevel` (capped by the costed 4 -> 3, 5 -> 2,
-  6 to 8 -> 1; the interim depths of lene/menger#202 are 5, 3, 2, 1). The render settings are accumulation 16 without adaptive antialiasing (adaptive
+  breathes a real Menger sponge in every dimension: `HypercubeSponge` above 3D, at the depths
+  3D 5, 4D 3, 5D 2, 6D 1 (capped by `ResourceLimits.ndSpongeLevel`; 4D 3 and 5D 2 are the
+  deepest levels that fit the triangle budget, 6D goes only to 1 by the user's decision of
+  2026-11-27, lene/menger#202; 7D and 8D breathe at 1). The render settings are accumulation 16
+  without adaptive antialiasing (adaptive
   antialiasing costs about 140 times on glass, optix-jni#115; accumulation does not smooth edges
   until optix-jni#116), also in the frame-budget scenes `Moment3D` and `Moment4D`. Freeze frames
   in the integration and manual suites (the integration ones skip without the Kiara HDRI), and a
@@ -167,8 +169,9 @@
 
 - The surface-subdivision sponges (lene/menger#202; AD-38 in the workspace architecture docs):
   they drew only true boundary faces, but lacked most of them (3D 18 / 43 / 63 % at levels 2 / 3
-  / 4, the nD rule 50 % at 4D level 1 to 94 % at 5D level 2), and their lower face count was
-  exactly the missing faces. Breaking, in menger and in the DSL:
+  / 4, the nD rule 33 % at 4D level 1, 73 % at 4D level 2 and 91 % at 5D level 2, measured
+  against the bend squares, the correct surface), and their lower face count was exactly the
+  missing faces. Breaking, in menger and in the DSL:
   - object types `sponge-surface` (alias `sponge-2`), `tesseract-sponge-surface` (alias
     `tesseract-sponge-2`) and `n-sponge-surface`: use `sponge`, `tesseract-sponge`
     and `n-sponge`; each fails with a message that names the type to use;
