@@ -266,14 +266,14 @@ Cube(pos = (2f, 0f, 0f), material = Material.Gold, size = 1.2f)
 **Sponge:**
 ```scala
 // Three sponge types (SurfaceUnfolding, the surface-subdivision sponge, was removed in 0.10.0:
-// it lacked part of the sponge's surface, AD-38; use VolumeFilling)
-VolumeFilling      // Standard Menger sponge (20 cubes per iteration)
-CubeSponge         // Deprecated (menger#76): one instance per cube, levels up to 3; use VolumeFilling
+// it lacked part of the sponge's surface, AD-38; VolumeFilling was renamed to Mesh then, too)
+Mesh               // Standard Menger sponge (20 cubes per iteration)
+CubeSponge         // Deprecated (menger#76): one instance per cube, levels up to 3; use Mesh
 RecursiveIAS       // Recursive IAS sponge — supports fractional levels (1–13)
 
 // Basic sponge
 Sponge(
-  spongeType = VolumeFilling,
+  spongeType = Mesh,
   level = 2f,
   material = Material.Glass
 )
@@ -281,7 +281,7 @@ Sponge(
 // With position and size
 Sponge(
   pos = (-3f, 0f, 0f),
-  spongeType = VolumeFilling,
+  spongeType = Mesh,
   level = 2.5f,
   material = Material.Chrome,
   size = 2.0f
@@ -494,14 +494,14 @@ HypercubeSponge(
   1.05) the two whole levels are rendered and mixed, as for `TesseractSponge`. Both work with
   a `ProjectionSpec`. Glass refracts through the many dense internal walls of levels 2 and up
   and shows a mosaic of overlapping faces: prefer an opaque material there.
-- The command line has no `HypercubeSponge` (`type=n-sponge-volume` is refused, pointing to
-  the DSL): `--objects` keeps the 4D `tesseract-sponge-volume`.
+- The command line has no `HypercubeSponge` (`type=n-sponge` is refused, pointing to
+  the DSL): `--objects` keeps the 4D `tesseract-sponge`.
 - Example: `PenteractSpongeBreath`, a 5D sponge breathing between level 0 and 2, from
   chrome to a grey plastic.
 
 **TesseractSponge (4D Menger Sponge):**
 
-The 4D volume-removing sponge (48 sub-tesseracts per level). It had a `spongeType` parameter
+The 4D Menger sponge (48 sub-tesseracts per level). It had a `spongeType` parameter
 (`VolumeRemoving` or `SurfaceSubdividing`) until 0.10.0; the surface sponge was removed (AD-38)
 and the parameter with it: leave it out.
 ```scala

@@ -610,7 +610,7 @@ cp canonical-caustics-reference.png ../../../../src/test/resources/
 **Goal:** The energy of a caustic, not only its shape, and a directional light (the rungs above
 use a point light over spheres).
 
-**Validation:** a level-2 `sponge-volume` (size 0.6, glass IOR 1.5) under
+**Validation:** a level-2 `sponge` (size 0.6, glass IOR 1.5) under
 `--light directional:0.3,-1,0.6` over a floor at y -0.5. Per floor pixel
 `T = (glass - opaque) / (bare - opaque)`; the fraction of the light the opaque sponge blocks that
 the glass returns, inside the shadow footprint (`fp`) and over the whole floor (`all`), must match

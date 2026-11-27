@@ -24,7 +24,7 @@ sbt "run --objects type=sphere"
 ./menger-app-0.9.1/bin/menger-app --objects type=sphere
 
 # Examples
-sbt "run --objects type=sponge-volume:level=2"                  # Level 2 Menger sponge
+sbt "run --objects type=sponge:level=2"                  # Level 2 Menger sponge
 sbt "run --objects type=sphere --width 1920 --height 1080"      # HD window
 sbt "run --scene glass-sphere"                                  # Built-in DSL scene
 sbt "run --objects type=sphere:material=glass --headless --save-name sphere.png"  # Render to file, no window
@@ -73,12 +73,12 @@ Common `--objects` keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB`, `material=PRESE
 
 ```bash
 --objects type=sphere:ior=1.5:size=1.5
---objects type=sponge-volume:level=3:material=gold --objects type=sphere:pos=2,0,0
+--objects type=sponge:level=3:material=gold --objects type=sphere:pos=2,0,0
 ```
 
 #### 4D Objects
 
-4D objects (`tesseract`, `tesseract-sponge-volume`, the regular
+4D objects (`tesseract`, `tesseract-sponge`, the regular
 4-polytopes, …) are projected into 3D. Rotation and projection are set **per object** in the
 `--objects` spec:
 
@@ -216,12 +216,12 @@ caustics, many AA/accumulation passes).
 sbt "run --objects 'type=sphere:ior=1.5:size=1.5'"
 
 # High-quality Menger sponge with shadows and antialiasing on a checkered floor
-sbt "run --objects 'type=sponge-volume:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --antialiasing --plane y:-2 --plane-color ffffff:808080"
 
 # Same, rendered straight to a file on a machine without a display
 __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a ./menger-app-0.9.1/bin/menger-app \
-    --objects 'type=sponge-volume:level=2' --antialiasing --plane y:-2 \
+    --objects 'type=sponge:level=2' --antialiasing --plane y:-2 \
     --headless --save-name sponge.png
 ```
 
@@ -357,13 +357,14 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 
 The surface-subdivision sponge `sponge-surface` (and its alias `sponge-2`) was removed in 0.10.0:
 it lacked part of the sponge's surface (AD-38). Using it fails with a message naming
-`sponge-volume`.
+`sponge`. The type `sponge-volume` was renamed to `sponge` in the same release (it is not an
+alias: using the old name fails with a message naming `sponge`).
 
-**Volume Subdivision** (`--objects 'type=sponge-volume:level=L'`; `type=cube-sponge`, built from instanced cubes, is deprecated and will be removed, menger#76)
+**Mesh sponge** (`--objects 'type=sponge:level=L'`; `type=cube-sponge`, built from instanced cubes, is deprecated and will be removed, menger#76)
 - Builds one triangle mesh of the 20^n sub-cubes on the CPU, without the faces between touching cubes
 - Computational complexity: O(20^n); levels up to 5 (level 5: 13.1M triangles, built in under a second, about 1 GB of heap)
 - For higher levels use `sponge-recursive-ias` (1 to 13)
-- Example: `sbt "run --objects 'type=sponge-volume:level=3'"`
+- Example: `sbt "run --objects 'type=sponge:level=3'"`
 
 **Recursive IAS** (`--objects 'type=sponge-recursive-ias'`, OptiX only)
 - One unit-cube GAS reused at every level via N nested instance acceleration
@@ -374,8 +375,8 @@ it lacked part of the sponge's surface (AD-38). Using it fails with a message na
 - Example: `sbt "run --objects 'type=sponge-recursive-ias:level=6'"`
 
 **Which to use?**
-- **Volume subdivision**: The mesh sponge, up to level 5
-- **Recursive IAS**: Use for very deep levels (6+) where the explicit volume mesh
+- **Mesh sponge**: The mesh sponge, up to level 5
+- **Recursive IAS**: Use for very deep levels (6+) where the explicit mesh
   no longer fits in VRAM; renders the same shape with constant per-level memory
 
 ### 4D Objects
@@ -388,17 +389,18 @@ it lacked part of the sponge's surface (AD-38). Using it fails with a message na
 - Projected to 3D using 4D→3D perspective projection
 - Example: `sbt "run --objects 'type=tesseract:rot-xw=30:rot-yw=45'"`
 
-**Tesseract Sponge Volume** (`--objects 'type=tesseract-sponge-volume:level=L'`, level required)
+**Tesseract Sponge** (`--objects 'type=tesseract-sponge:level=L'`, level required)
 - 4D Menger sponge (48 tesseracts per iteration)
 - Hausdorff dimension ≈ 3.524
-- Example: `sbt "run --objects 'type=tesseract-sponge-volume:level=2'"`
+- Example: `sbt "run --objects 'type=tesseract-sponge:level=2'"`
 
 - Draws each square of the boundary once, where the boundary of the sponge bends; levels up to 3
   fit the scene's triangle budget (level 3: 835,584 faces)
 
-The older type name `tesseract-sponge` is still accepted as an alias. The surface variant
-`tesseract-sponge-surface` (and its alias `tesseract-sponge-2`) was removed in 0.10.0 (AD-38);
-using it fails with a message naming `tesseract-sponge-volume`.
+The surface variant `tesseract-sponge-surface` (and its alias `tesseract-sponge-2`) was removed
+in 0.10.0 (AD-38); using it fails with a message naming `tesseract-sponge`. The type was named
+`tesseract-sponge-volume` before; that name is no alias, it fails with a message naming
+`tesseract-sponge`.
 
 #### Regular 4-Polychora — *Sprint 19.2*
 
@@ -497,7 +499,7 @@ in Sprint 26 — there is no longer a CPU rendering mode to select.
 
 What this means in practice:
 
-- **Setup time** — `tesseract-sponge-volume level=2` builds in ≈130ms (the removed CPU
+- **Setup time** — `tesseract-sponge level=2` builds in ≈130ms (the removed CPU
   path took ≈4s); larger levels scale better.
 - **Animation** — when an animation only changes 4D rotation
   (`--animate` with `rot-x-w`/`rot-y-w`/`rot-z-w`), the engine refits the
@@ -522,13 +524,13 @@ All sponge types support fractional recursion levels (e.g., `level=1.5`), which 
 **Examples:**
 ```bash
 # Halfway between level 1 and level 2
-sbt "run --objects 'type=sponge-volume:level=1.5'"
+sbt "run --objects 'type=sponge:level=1.5'"
 
 # Quarter of the way from level 2 to level 3
-sbt "run --objects 'type=sponge-volume:level=2.25'"
+sbt "run --objects 'type=sponge:level=2.25'"
 
 # Almost fully level 3
-sbt "run --objects 'type=sponge-volume:level=2.95'"
+sbt "run --objects 'type=sponge:level=2.95'"
 ```
 
 **Use cases:**
@@ -1296,7 +1298,7 @@ mapping, a plinth of albedo 0.28). The cube breathes into a Menger sponge and ba
 out into 4D, breathes again as a 4D sponge, folds into 5D, and so on up to the top dimension; it
 then descends to the cube along another path, so that the last frame equals the first
 (`scene(0) == scene(T)`). During a breath the material goes from metal to glass and back. Above
-3D the breath is a volume sponge (`HypercubeSponge`) at the deepest level the triangle budget
+3D the breath is a sponge (`HypercubeSponge`) at the deepest level the triangle budget
 allows (an interim choice: 3 in 4D, 2 in 5D and 6D). The scene renders with accumulation 16 and without adaptive antialiasing, which is far
 too slow on glass sponges; accumulation averages sampling noise but does not smooth edges.
 

@@ -161,17 +161,18 @@ keys (`level=`, `color=`, `eye-w=`, `screen-w=`) instead.
 | Analytic primitives | `sphere`, `cone`, `cylinder`, `plane` |
 | Meshes | `cube`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `parametric` |
 | Curves & L-systems | `curve`, `lsystem` |
-| 3D Menger sponges | `sponge-volume` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
-| 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge-volume` |
+| 3D Menger sponges | `sponge` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
+| 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge` |
 | 4D IFS fractals | `menger4d`, `sierpinski4d`, `hexadecachoron4d` |
 
-Deprecated aliases still accepted: `sponge` → `sponge-volume`,
-`tesseract-sponge` → `tesseract-sponge-volume`.
+Renamed in 0.10.0 (AD-38): `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume`
+are `sponge`, `tesseract-sponge` and `n-sponge` now, there being only one kind of sponge left.
+The old names are not aliases: using one fails with a message naming the new name.
 
 Removed in 0.10.0 (the surface-subdivision sponges lacked part of the sponge's surface, AD-38;
 using one fails with a message naming the type to use): `sponge-surface` and `sponge-2` (use
-`sponge-volume`), `tesseract-sponge-surface` and `tesseract-sponge-2` (use
-`tesseract-sponge-volume`), `n-sponge-surface` (use `n-sponge-volume`, DSL only).
+`sponge`), `tesseract-sponge-surface` and `tesseract-sponge-2` (use `tesseract-sponge`),
+`n-sponge-surface` (use `n-sponge`, DSL only).
 
 ### Object Keys
 
@@ -267,7 +268,7 @@ sbt test                                   # Run tests
 ./.git_hooks/pre-push                      # Full quality gate before pushing
 
 # BASIC RENDERS
-sbt "run --objects type=sponge-volume:level=2"     # Level 2 sponge
+sbt "run --objects type=sponge:level=2"            # Level 2 sponge
 sbt "run --objects type=sphere:ior=1.5"            # Glass sphere
 sbt "run --objects type=tesseract:rot-xw=30"       # Rotated tesseract
 

@@ -76,7 +76,7 @@ sbt "run --objects 'type=sphere:ior=1.5:size=1.5' \
 
 **Glass Menger Sponge:**
 ```bash
-sbt "run --objects 'type=sponge-volume:level=2:ior=1.5' \
+sbt "run --objects 'type=sponge:level=2:ior=1.5' \
     --antialiasing \
     --camera-pos -2,1.5,-2 \
     --plane y:-2 --plane-color ffffff:808080"
@@ -103,12 +103,12 @@ Create a smooth 360° rotation animation.
 
 **Step 1: Test a single frame**
 ```bash
-sbt "run --objects 'type=sponge-volume:level=2'"
+sbt "run --objects 'type=sponge:level=2'"
 ```
 
 **Step 2: Add good lighting, a floor and a camera position**
 ```bash
-sbt "run --objects 'type=sponge-volume:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --camera-pos -2,1.5,-2 \
     --plane y:-2 \
     --light directional:1,-1,1"
@@ -116,7 +116,7 @@ sbt "run --objects 'type=sponge-volume:level=2' \
 
 **Step 3: Create animation (36 frames = 10° per frame)**
 ```bash
-sbt "run --objects 'type=sponge-volume:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --camera-pos -2,1.5,-2 \
     --plane y:-2 \
     --light directional:1,-1,1 \
@@ -128,7 +128,7 @@ sbt "run --objects 'type=sponge-volume:level=2' \
 
 **Step 4: Add quality improvements**
 ```bash
-sbt "run --objects 'type=sponge-volume:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --camera-pos -2,1.5,-2 \
     --antialiasing \
     --light directional:1,-1,1:1.5 \
@@ -147,7 +147,7 @@ ffmpeg -framerate 30 -i sponge_hq_%03d.png \
 prefix `xvfb-run -a`):
 ```bash
 export __GL_THREADED_OPTIMIZATIONS=0
-xvfb-run -a sbt "run --objects 'type=sponge-volume:level=2' --headless \
+xvfb-run -a sbt "run --objects 'type=sponge:level=2' --headless \
     --save-name sponge_%03d.png --animate frames=36:rot-y=0-360"
 ```
 
@@ -174,19 +174,19 @@ Page Up/Down (ZW), or Shift+drag with the mouse.
 
 **Step 3: Tesseract sponge level 1** (4D sponges require `level=`)
 ```bash
-sbt "run --objects 'type=tesseract-sponge-volume:level=1'"
+sbt "run --objects 'type=tesseract-sponge:level=1'"
 ```
 
 **Step 4: Animate 4D rotation** (inside `--animate`, planes are written `rot-x-w`)
 ```bash
-sbt "run --objects 'type=tesseract-sponge-volume:level=1' \
+sbt "run --objects 'type=tesseract-sponge:level=1' \
     --save-name tesseract_%03d.png \
     --animate frames=36:rot-x-w=0-360"
 ```
 
 **Step 5: Complex 4D motion** (two chained animation segments)
 ```bash
-sbt "run --objects 'type=tesseract-sponge-volume:level=1' \
+sbt "run --objects 'type=tesseract-sponge:level=1' \
     --save-name 4d_complex_%03d.png \
     --animate frames=20:rot-x-w=0-90:rot-y-w=0-45 \
     --animate frames=20:rot-z-w=0-90"
@@ -225,9 +225,9 @@ sbt "run \
 **Sponge Gallery:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-volume:level=1:pos=-2,0,0:material=glass' \
-    --objects 'type=sponge-volume:level=1:pos=0,0,0:material=gold' \
-    --objects 'type=sponge-volume:level=1:pos=2,0,0:material=copper' \
+    --objects 'type=sponge:level=1:pos=-2,0,0:material=glass' \
+    --objects 'type=sponge:level=1:pos=0,0,0:material=gold' \
+    --objects 'type=sponge:level=1:pos=2,0,0:material=copper' \
     --antialiasing \
     --light directional:1,-1,1:1.5 \
     --light point:0,3,0:1.0 \
@@ -237,7 +237,7 @@ sbt "run \
 **Mixed Geometry Scene:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-volume:level=2:pos=0,0.5,0:material=diamond' \
+    --objects 'type=sponge:level=2:pos=0,0.5,0:material=diamond' \
     --objects 'type=sphere:pos=-3,0,0:size=0.5:color=#FF0000' \
     --objects 'type=sphere:pos=3,0,0:size=0.5:color=#0000FF' \
     --objects 'type=cube:pos=-1.5,0,-2:size=0.4:material=gold' \

@@ -17,6 +17,26 @@
   `TesseractSponge` and `HypercubeSponge`. A scene or command line that uses one fails, naming the
   type to use: see the Removed section. menger's next release is 0.10.0.
 
+- With only one kind of sponge left, the names lose "volume" (lene/menger#202, AD-38; decided by
+  user 2026-11-27: "sponge / tesseract-sponge / n-sponge, drop -volume" and `SpongeType.Mesh`):
+  - object types `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume` are `sponge`,
+    `tesseract-sponge` and `n-sponge`. The old names are not aliases: they fail with a message
+    naming the new name ("sponge-volume was renamed to sponge in 0.10.0 (AD-38)"). `sponge` and
+    `tesseract-sponge` were deprecated aliases of the `-volume` names; they are the canonical
+    names now, and `ObjectType.isDeprecated` is gone;
+  - `SpongeType.VolumeFilling` is `SpongeType.Mesh` (a scene file that still says
+    `VolumeFilling` fails to compile, the message naming `SpongeType.Mesh`);
+  - the stills `PenteractSpongeVolume1` and `HexeractSpongeVolume1` are `PenteractSponge1` and
+    `HexeractSponge1`;
+  - the manifest is 4.0.0: the `limitsBy` value `VolumeFilling` of `Sponge.level` is `Mesh`, and
+    the removed types and values of the Removed section are gone from it. menger-scene-agent must
+    regenerate its manifest and corpus.
+  - internal: `SpongeByVolume` is `SpongeMesh`, `NdSponge.volume` is `NdSponge.mesh`,
+    `ResourceLimits.volumeSpongeLevel` and `tesseractSpongeVolumeLevel` are `spongeLevel` and
+    `tesseractSpongeLevel`.
+  The meshes are unchanged: no rendered pixel differs; the integration references of the renamed
+  runs were renamed with them (`git mv`, same pixels).
+
 ### Added
 
 - `Sun.fromEnvMap(path)` (menger-toplevel#115; the names `Sun.fromEnvMap` and
@@ -66,7 +86,7 @@
   the 4D sponges do. The level limit per dimension comes from the scene's triangle budget
   (an upper limit; the scene's cost is checked when it loads, counting the faces exactly where
   the cheap face bound is not enough). CPU only; the unprojected mesh is memoised, so an animation re-projects it per
-  frame. Object type `n-sponge-volume` (DSL only, refused on the command
+  frame. Object type `n-sponge` (DSL only, refused on the command
   line), `ObjectSpec.maxCentreCoordinates`, `ResourceLimits.ndSpongeLevel`. Example:
   `PenteractSpongeBreath`. Manifest and corpus gain the object and the scene; no schema bump.
 
@@ -150,9 +170,9 @@
   / 4, the nD rule 50 % at 4D level 1 to 94 % at 5D level 2), and their lower face count was
   exactly the missing faces. Breaking, in menger and in the DSL:
   - object types `sponge-surface` (alias `sponge-2`), `tesseract-sponge-surface` (alias
-    `tesseract-sponge-2`) and `n-sponge-surface`: use `sponge-volume`, `tesseract-sponge-volume`
-    and `n-sponge-volume`; each fails with a message that names the type to use;
-  - `SpongeType.SurfaceUnfolding` (use `VolumeFilling`), `TesseractSpongeType` with
+    `tesseract-sponge-2`) and `n-sponge-surface`: use `sponge`, `tesseract-sponge`
+    and `n-sponge`; each fails with a message that names the type to use;
+  - `SpongeType.SurfaceUnfolding` (use `SpongeType.Mesh`), `TesseractSpongeType` with
     `VolumeRemoving` and `SurfaceSubdividing`, and the `spongeType` argument of `TesseractSponge`
     and `HypercubeSponge` (leave it out: `TesseractSponge(level = 2f)`, `HypercubeSponge(5, 2f)`);
     a scene file that still uses them fails to compile, the message naming what to write;
@@ -163,13 +183,12 @@
     `createUpload`;
   - the manifest's `TesseractSpongeType` enum, the `SurfaceUnfolding` value of `SpongeType`, and
     the `limitsBy` of `TesseractSponge` and `HypercubeSponge`; menger-scene-agent must regenerate
-    its manifest. The manifest's schema version is not bumped here: that is a decision for the
-    release.
+    its manifest (the schema version is 4.0.0, see Breaking).
   - menger-common's `Const.Engine.trianglesPerCube`, `tesseractSponge2WarnLevel` and
     `tesseractSponge2MaxLevel` are not used any more and go at its next release.
-  The 4D and nD volume sponges are unchanged by this (their squares changed in an earlier entry
+  The 4D and nD sponges are unchanged by this (their squares changed in an earlier entry
   of this section). The dimension ladder breathes at depths 5, 3, 2, 2 for now (it was 5, 4, 3,
-  2: the volume sponge allows 3, 2, 2 above 3D), its cycle is 187.6 s, and the stills
+  2: the sponge allows 3, 2, 2 above 3D), its cycle is 187.6 s, and the stills
   `PenteractSpongeSurface1/2` and `HexeractSpongeSurface1/2` are gone. Reference images: the
   removed runs' are deleted; the 4D / nD sponge, `SpongeShowcase`, `FractalWithHDR`,
   `EnvMapVideoSponge`, ladder and breath images change and are reviewed by the user.
@@ -185,8 +204,7 @@
 
 ### Changed
 
-- The 4D and nD volume sponges (`tesseract-sponge`, `tesseract-sponge-volume`,
-  `n-sponge-volume`, `HypercubeSponge`) draw exactly the squares where the
+- The 4D and nD sponges (`tesseract-sponge`, `n-sponge`, `HypercubeSponge`) draw exactly the squares where the
   boundary of the solid bends (lene/menger#202): a square is drawn when the pattern of kept cells
   around it depends on every axis it does not span. Squares inside the solid or on a flat 3D piece
   of its boundary, which showed as internal walls when the 4D sponge was projected to 3D, are no
@@ -206,7 +224,7 @@
   glass shadows on what is not glass (floors, opaque objects); glass lit through other glass, such as
   a glass sponge's own walls, is shaded as before (optix-jni 0.5.7).
 
-- The `sponge-volume` mesh at level 5 (13.1M triangles) builds in under a second instead of
+- The `sponge` mesh at level 5 (13.1M triangles) builds in under a second instead of
   4 s, and a headless render of it peaks at 2.6 GB resident instead of 4.7 GB (menger#68, F86): it writes the faces
   straight into the two mesh arrays, the subtrees of the top levels in parallel, instead of
   collecting a `Face` object per face first on one thread. The mesh is identical, byte for byte.
@@ -218,7 +236,7 @@
   in the message. The scene being replaced counts as free (it is cleared before the rebuild; the
   credit is recorded when a build succeeds and dropped when the scene is cleared or a build
   fails). The budget is also bounded by the JVM heap, 256 B per triangle beyond a 256 MiB reserve
-  (measured on the volume sponges at the peak of building their meshes: 77 B for the 3D sponge,
+  (measured on the sponges at the peak of building their meshes: 77 B for the 3D sponge,
   131 B for 6D level 2, 161 B for 4D level 3; it was 512 B, measured on the removed surface
   sponge, lene/menger#202): the packaged launcher's 8 GiB takes 32.5M triangles, and a refusal
   for the heap says to raise `-Xmx`.

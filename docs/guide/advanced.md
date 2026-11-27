@@ -48,21 +48,21 @@ Note the spelling: inside `--animate` the 4D planes are written `rot-x-w`; insid
 **Simple Rotation:**
 ```bash
 # Rotate a level-2 sponge 360° around Y over 36 frames
-sbt "run --objects type=sponge-volume:level=2 --save-name frame%03d.png \
+sbt "run --objects type=sponge:level=2 --save-name frame%03d.png \
     --animate frames=36:rot-y=0-360"
 ```
 
 **Level Animation:**
 ```bash
 # Animate from level 0 to level 3 over 30 frames (fractional levels in between)
-sbt "run --objects type=sponge-volume:level=0 --save-name level%03d.png \
+sbt "run --objects type=sponge:level=0 --save-name level%03d.png \
     --animate frames=30:level=0-3"
 ```
 
 **Combined Parameters:**
 ```bash
 # Grow the level while rotating
-sbt "run --objects type=sponge-volume:level=0 --save-name combined%03d.png \
+sbt "run --objects type=sponge:level=0 --save-name combined%03d.png \
     --animate frames=20:level=0-2:rot-y=0-90"
 ```
 
@@ -216,7 +216,7 @@ Controls: **Left/Right** step `t` by one frame, **Shift+Left/Right** take larger
 #### Included Animated Examples
 
 - **OrbitingSphere** — Chrome sphere orbiting the origin in the XZ plane. `t` maps to angle (radians); use `t` from 0 to 2π for a full orbit.
-- **PulsingSponge** — Gold volume-filling sponge with varying fractal level. `t` controls the level (clamped to 0–3).
+- **PulsingSponge** — Gold mesh sponge with varying fractal level. `t` controls the level (clamped to 0–3).
 
 #### Backward Compatibility
 
@@ -232,7 +232,7 @@ Opens the interactive window on an explicitly named X display instead of inherit
 from the environment:
 
 ```bash
-menger-app --display :1 --objects type=tesseract-sponge-volume:level=2
+menger-app --display :1 --objects type=tesseract-sponge:level=2
 ```
 
 A native windowing library reads `DISPLAY` only at initialisation, before anything in the JVM
@@ -298,7 +298,7 @@ sbt "run --objects 'type=sphere:ior=1.5' \
 **Caustics with Complex Geometry:**
 ```bash
 # Menger sponge with caustics (computationally intensive!)
-sbt "run --objects 'type=sponge-volume:level=2:ior=1.5' \
+sbt "run --objects 'type=sponge:level=2:ior=1.5' \
     --caustics --caustics-photons 200000"
 ```
 
@@ -389,7 +389,7 @@ Render complex scenes with multiple objects by repeating `--objects`:
 
 **Basic Parameters (all types):**
 ```bash
-type=<type>                  # sphere, cube, sponge-volume, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
+type=<type>                  # sphere, cube, sponge, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
 pos=<x,y,z>                  # Position (default: 0,0,0)
 size=<float>                 # Size/scale factor (default: 1.0)
 color=#RRGGBB[AA]            # Color with optional alpha
@@ -437,7 +437,7 @@ sbt "run \
 **Mixed Geometry:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-volume:level=2:pos=0,0,0:material=diamond' \
+    --objects 'type=sponge:level=2:pos=0,0,0:material=diamond' \
     --objects 'type=sphere:pos=3,0,0:size=0.5:color=#FF0000' \
     --objects 'type=cube:pos=-3,0,0:material=copper'"
 ```
