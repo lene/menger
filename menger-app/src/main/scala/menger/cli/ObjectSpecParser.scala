@@ -7,6 +7,7 @@ import scala.util.Try
 import com.typesafe.scalalogging.LazyLogging
 import menger.common.Color
 import menger.common.Material
+import menger.dsl.RemovedTypes
 import menger.dsl.ResourceLimits
 import menger.spec.ConeGeometry
 import menger.spec.CurveData
@@ -18,7 +19,6 @@ import menger.spec.ObjectType
 import menger.spec.PlaneGeometry
 import menger.spec.ProceduralSpec
 import menger.spec.Projection4DSpec
-import menger.spec.RemovedTypes
 import menger.spec.TextureMaps
 
 /** Parses the `--object` flag, `type=TYPE:key=value:...`, into an [[ObjectSpec]] (the format and

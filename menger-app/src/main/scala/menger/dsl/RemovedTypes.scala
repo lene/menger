@@ -1,4 +1,4 @@
-package menger.spec
+package menger.dsl
 
 /** What a scene or command line that still names a removed sponge is told to do instead
   * (lene/menger#202, AD-38). One table for the object type names the CLI parses and the DSL

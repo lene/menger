@@ -1,4 +1,4 @@
-package menger.spec
+package menger.dsl
 
 import menger.cli.ObjectSpecParser
 import org.scalatest.flatspec.AnyFlatSpec

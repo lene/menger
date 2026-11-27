@@ -7,7 +7,7 @@ import java.nio.file.Files
 import com.typesafe.scalalogging.LazyLogging
 import dotty.tools.dotc.Driver
 import dotty.tools.dotc.reporting.Diagnostic.Error
-import menger.spec.RemovedTypes
+import menger.dsl.RemovedTypes
 
 object SceneCompiler extends LazyLogging:
 
