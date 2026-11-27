@@ -12,10 +12,27 @@ private[higher_d] object FaceTriangles:
   /** Floats per vertex: position(3), normal(3), uv(2). */
   val VertexStride: Int = 8
 
+  val IndicesPerTriangle: Int = 3
 
   /** A fan of `face.size - 2` triangles over the corners, which carry the face's Newell normal
     * and the UVs of a square. */
   def faceToTriangleMesh(face: IndexedSeq[Vector[3]]): TriangleMeshData =
+    val vpf = face.size
+    val verts = new Array[Float](vpf * VertexStride)
+    val indices = new Array[Int]((vpf - 2) * IndicesPerTriangle)
+    writeFace(face, verts, 0, indices, 0, 0)
+    TriangleMeshData(verts, indices, VertexStride)
+
+  /** The face's triangles written into preallocated arrays, as `faceToTriangleMesh` would
+    * return them: its vertices from float `floatStart` of `vertices`, its indices from
+    * `indexStart` of `indices`, numbered from `firstVertex`, the index of its first vertex in the
+    * whole mesh. */
+  def writeFace(
+    face: IndexedSeq[Vector[3]],
+    vertices: Array[Float], floatStart: Int,
+    indices: Array[Int], indexStart: Int,
+    firstVertex: Int
+  ): Unit =
     val vpf = face.size
     val triCount = vpf - 2
 
@@ -40,36 +57,33 @@ private[higher_d] object FaceTriangles:
       if edgeLen < 1e-6f || nl < 1e-3f * edgeLen * edgeLen then (0f, 1f, 0f)
       else ((nxAcc / nl).toFloat, (nyAcc / nl).toFloat, (nzAcc / nl).toFloat)
 
-    val verts = Array.tabulate(vpf * VertexStride) { idx =>
-      val j = idx / VertexStride
+    (0 until vpf).foreach { j =>
       val v = face(j)
-      idx % VertexStride match
-        case 0 => v.x
-        case 1 => v.y
-        case 2 => v.z
-        case 3 => ennX
-        case 4 => ennY
-        case 5 => ennZ
-        case 6 => if j == 0 || j == 3 then 0f else 1f
-        case _ => if j < 2 then 0f else 1f
+      val at = floatStart + j * VertexStride
+      vertices(at) = v.x
+      vertices(at + 1) = v.y
+      vertices(at + 2) = v.z
+      vertices(at + 3) = ennX
+      vertices(at + 4) = ennY
+      vertices(at + 5) = ennZ
+      vertices(at + 6) = if j == 0 || j == 3 then 0f else 1f
+      vertices(at + 7) = if j < 2 then 0f else 1f
     }
 
-    val indices = Array.tabulate(triCount * 3) { i =>
-      val k = i / 3 + 2
-      i % 3 match
-        case 0 => 0
-        case 1 => k - 1
-        case _ => k
+    (0 until triCount).foreach { t =>
+      val k = t + 2
+      val at = indexStart + t * IndicesPerTriangle
+      indices(at) = firstVertex
+      indices(at + 1) = firstVertex + k - 1
+      indices(at + 2) = firstVertex + k
     }
-
-    TriangleMeshData(verts, indices, VertexStride)
 
   def translateMesh(mesh: TriangleMeshData, offset: Vector[3]): TriangleMeshData =
     if offset.x == 0f && offset.y == 0f && offset.z == 0f then mesh
     else
-      val translated = mesh.vertices.zipWithIndex.map { case (value, index) =>
-        val positionInVertex = index % mesh.vertexStride
-        positionInVertex match
+      val translated = Array.tabulate(mesh.vertices.length) { index =>
+        val value = mesh.vertices(index)
+        index % mesh.vertexStride match
           case 0 => value + offset.x
           case 1 => value + offset.y
           case 2 => value + offset.z

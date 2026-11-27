@@ -20,7 +20,7 @@ trait FractionalLevelSponge:
     currentLevelMesh: TriangleMeshData
   ): TriangleMeshData =
     val alphaTransparent = 1.0f - (level - level.floor)
-    TriangleMeshData.merge(Seq(
+    MeshConcat.concatenate(Seq(
       TriangleMeshData.withAlpha(nextLevelMesh, 1.0f),
       TriangleMeshData.withAlpha(HoleCaps.of(currentLevelMesh), alphaTransparent)
     ))

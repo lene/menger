@@ -75,13 +75,12 @@ final case class IndexedMeshN(dimension: Int, vertices: Array[Float], quads: Arr
       val triangles = Array.ofDim[Float](kept.size * IndexedMeshN.FloatsPerFace)
       val indices = Array.ofDim[Int](kept.size * IndexedMeshN.IndicesPerFace)
       kept.zipWithIndex.foreach { (face, slot) =>
-        val mesh = FaceTriangles.faceToTriangleMesh(corners(face))
-        System.arraycopy(mesh.vertices, 0, triangles, slot * IndexedMeshN.FloatsPerFace,
-          IndexedMeshN.FloatsPerFace)
-        mesh.indices.zipWithIndex.foreach { (index, i) =>
-          indices(slot * IndexedMeshN.IndicesPerFace + i) =
-            index + slot * IndexedMeshN.CornersPerFace
-        }
+        FaceTriangles.writeFace(
+          corners(face),
+          triangles, slot * IndexedMeshN.FloatsPerFace,
+          indices, slot * IndexedMeshN.IndicesPerFace,
+          slot * IndexedMeshN.CornersPerFace
+        )
       }
       FaceTriangles.translateMesh(
         TriangleMeshData(triangles, indices, FaceTriangles.VertexStride), center

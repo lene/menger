@@ -16,17 +16,37 @@ trait ProjectedMesh[N <: Int & Singleton] extends TriangleMeshSource:
   /** True for a vertex that has no valid projection (at or behind a stage's eye). */
   protected def isClipped(vertex: Vector[N]): Boolean = false
 
-  private def projectedVertices: Seq[IndexedSeq[Vector[3]]] =
-    sourceMesh.faces.filterNot(face => face.vertices.exists(isClipped)).map { face =>
-      val vpf = face.vertsPerFace
-      (0 until vpf).map(i => projectVertex(face(i))).toIndexedSeq
+  private def projectedCorners(face: Polygon[N, ?]): IndexedSeq[Vector[3]] =
+    IndexedSeq.tabulate(face.vertsPerFace)(corner => projectVertex(face(corner)))
+
+  /** The triangles of all faces written straight into two arrays sized beforehand, each face
+    * projected as it is written: no mesh per face, no projected copy of all faces held at
+    * once. The same arrays as a mesh per face merged by `TriangleMeshData.merge`. */
+  private def triangulated(faces: Seq[Polygon[N, ?]]): TriangleMeshData =
+    val cornerStarts = faces.map(_.vertsPerFace).scanLeft(0)(_ + _).toIndexedSeq
+    val indexStarts = faces
+      .map(face => (face.vertsPerFace - 2) * FaceTriangles.IndicesPerTriangle)
+      .scanLeft(0)(_ + _).toIndexedSeq
+    require(
+      cornerStarts.last.toLong * FaceTriangles.VertexStride <= Int.MaxValue,
+      s"too many faces for one triangle mesh: ${faces.size}"
+    )
+    val vertices = new Array[Float](cornerStarts.last * FaceTriangles.VertexStride)
+    val indices = new Array[Int](indexStarts.last)
+    faces.zipWithIndex.foreach { (face, slot) =>
+      FaceTriangles.writeFace(
+        projectedCorners(face),
+        vertices, cornerStarts(slot) * FaceTriangles.VertexStride,
+        indices, indexStarts(slot),
+        cornerStarts(slot)
+      )
     }
+    TriangleMeshData(vertices, indices, FaceTriangles.VertexStride)
 
   override def toTriangleMesh: TriangleMeshData =
     if sourceMesh.vertsPerFace < 3 then
       TriangleMeshData(Array.emptyFloatArray, Array.emptyIntArray, FaceTriangles.VertexStride)
     else
-      val faces = projectedVertices
-      val meshDataList = faces.map(FaceTriangles.faceToTriangleMesh)
-      val merged = TriangleMeshData.merge(meshDataList)
-      FaceTriangles.translateMesh(merged, center)
+      val faces = sourceMesh.faces.filterNot(face => face.vertices.exists(isClipped))
+      if faces.isEmpty then TriangleMeshData.empty
+      else FaceTriangles.translateMesh(triangulated(faces), center)

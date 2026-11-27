@@ -319,6 +319,14 @@
   references follow after review). `scripts/caustics-validation/compare-sponge-caustics.sh`
   reproduces the comparison, and the caustics ladder gains a directional-light rung.
 
+- A `tesseract-sponge` and the other projected meshes build their triangles in one pass, and a
+  fractional `sponge` joins its two levels in one pass, instead of through `TriangleMeshData.merge`
+  (lene/menger#203, which copied the index array once per face and boxed every vertex float): a
+  level-3 `tesseract-sponge` through `MeshFactory.create` builds in 4 s instead of 14.5 minutes
+  and in 720 MiB of heap instead of 1,584 MiB, and the `sponge` at level 4.5 builds in 3,056 MiB
+  where it ran out of memory at 8 GiB. The meshes are bit for bit the same. menger-common's
+  `merge` gets the same fix at its next release.
+
 ### Known issues
 
 - With the pinned optix-jni 0.5.0 a cylinder does not receive shadows (it casts them). The fix is
