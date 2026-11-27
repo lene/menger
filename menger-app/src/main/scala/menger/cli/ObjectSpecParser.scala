@@ -18,6 +18,7 @@ import menger.spec.ObjectType
 import menger.spec.PlaneGeometry
 import menger.spec.ProceduralSpec
 import menger.spec.Projection4DSpec
+import menger.spec.RemovedTypes
 import menger.spec.TextureMaps
 
 /** Parses the `--object` flag, `type=TYPE:key=value:...`, into an [[ObjectSpec]] (the format and
@@ -210,8 +211,12 @@ object ObjectSpecParser extends LazyLogging:
           "docs/guide/dsl-reference.md.")
       case Some(t) if ObjectType.isValid(t) => Right(t.toLowerCase)
       case Some(t) =>
-        Left(s"Invalid object type: '$t'. Valid types: ${ObjectType.validTypesString}. " +
-          "Example: type=sphere or type=cube")
+        Left(RemovedTypes.forObjectType(t) match
+          case Some(removed) => s"Invalid object type: '$t'. $removed"
+          case None =>
+            s"Invalid object type: '$t'. Valid types: ${ObjectType.validTypesString}. " +
+              "Example: type=sphere or type=cube"
+        )
       case None =>
         Left("Missing required 'type' field. Add type=<object-type> to specification. " +
           s"Valid types: ${ObjectType.validTypesString}")
@@ -517,7 +522,7 @@ object ObjectSpecParser extends LazyLogging:
 
     if hasEdgeParams && !ObjectSpec.hasEdgeTubes(objType) then
       Left("Edge rendering parameters (edge-radius, edge-material, etc.) are only valid for " +
-        "4D projected types, a cube and a mesh sponge (sponge-volume, sponge-surface), " +
+        "4D projected types, a cube and a mesh sponge (sponge-volume), " +
         s"not '$objType'")
     else if !hasEdgeParams then
       Right((None, None))

@@ -104,7 +104,7 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
       renderer.setCamera(Vector[3](0f, 0f, 5f), Vector[3](0f, 0f, 0f), Vector[3](0f, 1f, 0f), 45f)
       def back(level: Float) = spec(s"type=sponge-volume:level=$level:size=1.8:material=glass")
       def front(level: Float) =
-        spec(s"type=sponge-surface:level=$level:pos=0,0,1.5:size=0.9:material=glass")
+        spec(s"type=sponge-volume:level=$level:pos=0,0,1.5:size=0.9:material=glass")
       val (fBack, fFront) = (0.25, 0.75)
       val mixed = render(List(back(0.25f), front(0.75f)))
       renderer.levelMixCount shouldBe 2

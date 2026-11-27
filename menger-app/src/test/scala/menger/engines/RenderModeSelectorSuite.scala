@@ -52,7 +52,7 @@ class RenderModeSelectorSuite extends AnyFlatSpec with Matchers:
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
   it should "classify SpongeShowcase mix as SimpleMixed" in:
-    val specs = List(spec("sponge-volume"), spec("sponge-surface"), spec("cube-sponge"))
+    val specs = List(spec("sponge-volume"), spec("sponge-volume"), spec("cube-sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
   it should "classify menger4d scene as Menger4D" in:

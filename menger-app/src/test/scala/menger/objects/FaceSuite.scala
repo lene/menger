@@ -3,227 +3,50 @@ package menger.objects
 import menger.objects.Direction.X
 import menger.objects.Direction.Y
 import menger.objects.Direction.Z
-import org.scalatest.Inspectors.forAll
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 class FaceSuite extends AnyFlatSpec with Matchers:
+
+  private val Stride = Face.VertexStride
+
+  private def position(vertices: Array[Float], corner: Int): Seq[Float] =
+    vertices.slice(corner * Stride, corner * Stride + 3).toSeq
+
   "any ol' Face" should "instantiate" in:
     val face = Face(0, 0, 0, 1, X)
     face shouldBe a[Face]
 
-  "subdividing one face" should "give a total of 12 subfaces" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      face.subdivide() should have size 12
-    }
+  "A face's mesh" should "be one quad of two triangles over its four corners" in:
+    val mesh = Face(0, 0, 0, 1, Z).toTriangleMesh
+    mesh.vertices should have length Face.FloatsPerFace
+    mesh.indices shouldBe Array(0, 1, 2, 0, 2, 3)
+    mesh.vertexStride shouldBe Stride
 
-  "subdivided subfaces" should "have correct size" in:
-    val face = Face(0, 0, 0, 1, Z)
-    forAll (face.subdivide()) { _.scale should be (1f/3f) }
-
-  it should "have correct size for different scales" in:
-    for scale <- Seq(1f, 2f, 1/3f, 1/9f, 0.5f, 1e9f, 1e-9f) do
-      val face = Face(0, 0, 0, scale, Z)
-      forAll(face.subdivide()) { _.scale should be(scale / 3f) }
-
-  "8 subfaces" should "have same normals as original for all normals" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      face.subdivide().count(_.normal == normal) should be(8)
-    }
-
-  "unrotated subdivided subfaces" should "have correct z positions for z and -z normal" in:
-    forAll(Seq(Z, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val subfaces = face.subdivide().filter(_.normal == normal)
-      forAll(subfaces) { _.zCen should be(0) }
-    }
-
-  it should "have correct x positions for x and -x normal" in:
-    forAll(Seq(X, -X)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val subfaces = face.subdivide().filter(_.normal == normal)
-      forAll(subfaces) { _.xCen should be(0) }
-    }
-
-  it should "have correct y positions for y and -y normal" in:
-    forAll(Seq(Y, -Y)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val subfaces = face.subdivide().filter(_.normal == normal)
-      forAll(subfaces) { _.yCen should be(0) }
-    }
-
-  "4 rotated subfaces" should "have rotated normals for all normals" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val subfaces = face.subdivide().filter(face => !Set(normal, -normal).contains(face.normal))
-      subfaces should have size 4
-    }
-
-  "rotated subfaces" should "be one of each required rotation for all normals" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val subfaces = face.subdivide()
-      forAll(Set(X, Y, Z, -X, -Y, -Z) -- Set(normal, -normal)) { checkedNormal =>
-        subfaces.count(_.normal == checkedNormal) should be(1)
+  it should "span the face's plane around its centre, with the normal in every corner" in:
+    Seq(X -> 0, Y -> 1, Z -> 2).foreach { (normal, axis) =>
+      Seq(normal, Direction.fromOrdinal(normal.ordinal + 3)).foreach { direction =>
+        val vertices = Face(1f, 2f, 3f, 2f, direction).toTriangleMesh.vertices
+        val centre = Seq(1f, 2f, 3f)
+        (0 until Face.VerticesPerFace).foreach { corner =>
+          val offsets = position(vertices, corner).zip(centre).map(_ - _)
+          offsets(axis) shouldBe 0f
+          offsets.patch(axis, Nil, 1).map(math.abs) shouldBe Seq(1f, 1f)
+          vertices.slice(corner * Stride + 3, corner * Stride + 6).toSeq shouldBe
+            direction.toFloatArray.toSeq
+        }
       }
     }
 
-  it should "point in correct direction for each location for x normal" in:
-    val face = Face(0, 0, 0, 3, X)
-    val subfaces = face.subdivide()
-    forAll(subfaces.filter(_.normal == Y)) { f => f.yCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -Y)) { f => f.yCen should be (0.5) }
-    forAll(subfaces.filter(_.normal == Z)) { f => f.zCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -Z)) { f => f.zCen should be (0.5) }
-
-  // Tunnel wall normals point INTO the tunnel for both positive and
-  // negative starting faces, so the position-to-normal mapping is the
-  // same as for +X: Y-wall at y=-0.5 faces into tunnel (+Y direction).
-  it should "point in correct direction for each location for -x normal" in:
-    val face = Face(0, 0, 0, 3, -X)
-    val subfaces = face.subdivide()
-    forAll(subfaces.filter(_.normal == Y)) { f => f.yCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -Y)) { f => f.yCen should be (0.5) }
-    forAll(subfaces.filter(_.normal == Z)) { f => f.zCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -Z)) { f => f.zCen should be (0.5) }
-
-  it should "point in correct direction for each location for y normal" in:
-    val face = Face(0, 0, 0, 3, Y)
-    val subfaces = face.subdivide()
-    forAll(subfaces.filter(_.normal == X)) { f => f.xCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -X)) { f => f.xCen should be (0.5) }
-    forAll(subfaces.filter(_.normal == Z)) { f => f.zCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -Z)) { f => f.zCen should be (0.5) }
-
-  // Tunnel wall normals point INTO the tunnel for both positive and
-  // negative starting faces, so the position-to-normal mapping is the
-  // same as for +Y: X-wall at x=-0.5 faces into tunnel (+X direction).
-  it should "point in correct direction for each location for -y normal" in:
-    val face = Face(0, 0, 0, 3, -Y)
-    val subfaces = face.subdivide()
-    forAll(subfaces.filter(_.normal == X)) { f => f.xCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -X)) { f => f.xCen should be (0.5) }
-    forAll(subfaces.filter(_.normal == Z)) { f => f.zCen should be (-0.5) }
-    forAll(subfaces.filter(_.normal == -Z)) { f => f.zCen should be (0.5) }
-
-  it should "point in correct direction for each location for z normal" in:
-    val face = Face(0, 0, 0, 3, Z)
-    val subfaces = face.subdivide()
-    forAll(subfaces.filter(_.normal == Y)) { f => f.yCen should be(-0.5) }
-    forAll(subfaces.filter(_.normal == -Y)) { f => f.yCen should be(0.5) }
-    forAll(subfaces.filter(_.normal == X)) { f => f.xCen should be(-0.5) }
-    forAll(subfaces.filter(_.normal == -X)) { f => f.xCen should be(0.5) }
-
-  // Tunnel wall normals point INTO the tunnel for both positive and
-  // negative starting faces, so the position-to-normal mapping is the
-  // same as for +Z: Y-wall at y=-0.5 faces into tunnel (+Y direction).
-  it should "point in correct direction for each location for -z normal" in:
-    val face = Face(0, 0, 0, 3, -Z)
-    val subfaces = face.subdivide()
-    forAll(subfaces.filter(_.normal == Y)) { f => f.yCen should be(-0.5) }
-    forAll(subfaces.filter(_.normal == -Y)) { f => f.yCen should be(0.5) }
-    forAll(subfaces.filter(_.normal == X)) { f => f.xCen should be(-0.5) }
-    forAll(subfaces.filter(_.normal == -X)) { f => f.xCen should be(0.5) }
-
-  it should "have correct x positions for x normal" in:
-    val face = Face(0, 0, 0, 1, X)
-    val subfaces = face.subdivide().filter(_.normal != X)
-    withClue(s"xCen: ${subfaces.map(_.xCen)}") {
-      forAll(subfaces) { _.xCen should be(-1 / 6f) }
+  it should "have four different corners" in:
+    Direction.values.foreach { direction =>
+      val vertices = Face(0, 0, 0, 1, direction).toTriangleMesh.vertices
+      (0 until Face.VerticesPerFace).map(position(vertices, _)).distinct should have size 4
     }
 
-  it should "have correct x positions for -x normal" in:
-    val face = Face(0, 0, 0, 1, -X)
-    val subfaces = face.subdivide().filter(_.normal != -X)
-    withClue(s"xCen: ${subfaces.map(_.xCen)}") {
-      forAll(subfaces) { _.xCen should be(1 / 6f) }
-    }
-
-  it should "have correct y positions for y normal" in:
+  "writeVertices" should "fill only the four vertices at its offset" in:
     val face = Face(0, 0, 0, 1, Y)
-    val subfaces = face.subdivide().filter(_.normal != Y)
-    withClue(s"yCen: ${subfaces.map(_.yCen)}") {
-      forAll(subfaces) { _.yCen should be(-1 / 6f) }
-    }
-
-  it should "have correct y positions for -y normal" in:
-    val face = Face(0, 0, 0, 1, -Y)
-    val subfaces = face.subdivide().filter(_.normal != -Y)
-    withClue(s"yCen: ${subfaces.map(_.yCen)}") {
-      forAll(subfaces) { _.yCen should be(1 / 6f) }
-    }
-
-  it should "have correct z positions for z normal" in:
-    val face = Face(0, 0, 0, 1, Z)
-    val subfaces = face.subdivide().filter(_.normal != Z)
-    withClue(s"zCen: ${subfaces.map(_.zCen)}") {
-      forAll(subfaces) { _.zCen should be(-1 / 6f) }
-    }
-
-  it should "have correct z positions for -z normal" in:
-    val face = Face(0, 0, 0, 1, -Z)
-    val subfaces = face.subdivide().filter(_.normal != -Z)
-    withClue(s"zCen: ${subfaces.map(_.zCen)}") {
-      forAll(subfaces) { _.zCen should be(1 / 6f) }
-    }
-
-  it should "have correct x positions for different scales" in:
-    forAll(Seq(X, -X)) { normal =>
-      forAll(Seq(1f, 2f, 1 / 3f, 1 / 9f, 0.5f, 1e9f, 1e-9f)) { scale =>
-        val face = Face(0, 0, 0, scale, normal)
-        val subfaces = face.subdivide().filter(_.normal != normal)
-        withClue(s"xCen: ${subfaces.map(_.xCen)}") {
-          forAll(subfaces) { _.xCen should be (-normal.sign * scale / 6f) }
-        }
-      }
-    }
-
-  it should "have correct y positions for different scales" in:
-    forAll(Seq(Y, -Y)) { normal =>
-      forAll(Seq(1f, 2f, 1 / 3f, 1 / 9f, 0.5f, 1e9f, 1e-9f)) { scale =>
-        val face = Face(0, 0, 0, scale, normal)
-        val subfaces = face.subdivide().filter(_.normal != normal)
-        withClue(s"yCen: ${subfaces.map(_.yCen)}") {
-          forAll(subfaces) { _.yCen should be (-normal.sign * scale / 6f) }
-        }
-      }
-    }
-
-  it should "have correct z positions for different scales" in:
-    forAll(Seq(Z, -Z)) { normal =>
-      forAll(Seq(1f, 2f, 1 / 3f, 1 / 9f, 0.5f, 1e9f, 1e-9f)) { scale =>
-        val face = Face(0, 0, 0, scale, normal)
-        val subfaces = face.subdivide().filter(_.normal != normal)
-        withClue(s"zCen: ${subfaces.map(_.zCen)}") {
-          forAll(subfaces) { _.zCen should be (-normal.sign * scale / 6f) }
-        }
-      }
-    }
-
-  "subfaces of face with non-zero center" should "keep center equal in normal direction" in:
-    val face = Face(0, 0, 1, 1, Z)
-    val subfaces = face.subdivide()
-    subfaces.filter(_.normal == Z).map(_.zCen) should contain only 1
-
-  "subdividing any face twice" should "give a total of 12*12 subfaces" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val twiceSubdivided = face.subdivide().flatMap(_.subdivide())
-      twiceSubdivided should have size 12 * 12
-    }
-
-  it should "end up with normals pointing in all directions" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val twiceSubdivided = face.subdivide().flatMap(_.subdivide())
-      twiceSubdivided.map(_.normal) should contain only (X, Y, Z, -X, -Y, -Z)
-    }
-
-  it should "end up with subfaces 1/9 the original size" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
-      val face = Face(0, 0, 0, 1, normal)
-      val twiceSubdivided = face.subdivide().flatMap(_.subdivide())
-      forAll(twiceSubdivided) {_.scale should be (1f / 9f) }
-    }
+    val dst = Array.fill(2 * Face.FloatsPerFace)(Float.NaN)
+    face.writeVertices(dst, Face.FloatsPerFace)
+    dst.take(Face.FloatsPerFace).forall(_.isNaN) shouldBe true
+    dst.drop(Face.FloatsPerFace).toSeq shouldBe face.toTriangleMesh.vertices.toSeq

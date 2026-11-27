@@ -262,7 +262,6 @@ class TesseractIntegrationSuite extends AnyFlatSpec with Matchers:
 
     // Cubes and sponges ARE triangle meshes (via isSponge or direct check)
     ObjectType.isSponge("sponge-volume") shouldBe true
-    ObjectType.isSponge("sponge-surface") shouldBe true
 
   // === Multiple Tesseracts Tests ===
 

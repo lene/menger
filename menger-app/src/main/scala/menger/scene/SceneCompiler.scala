@@ -7,6 +7,7 @@ import java.nio.file.Files
 import com.typesafe.scalalogging.LazyLogging
 import dotty.tools.dotc.Driver
 import dotty.tools.dotc.reporting.Diagnostic.Error
+import menger.spec.RemovedTypes
 
 object SceneCompiler extends LazyLogging:
 
@@ -46,7 +47,9 @@ object SceneCompiler extends LazyLogging:
     * argument (already ANSI-stripped by its own `override def message`). */
   private def diagnosticsOf(errors: List[Error]): List[LoadError.Diagnostic] =
     errors.map { err =>
-      LoadError.Diagnostic(Option.when(err.pos.exists)(err.pos.line + 1), err.message)
+      val removed = RemovedTypes.mentionedIn(err.message)
+      val message = (err.message :: removed).mkString("; ")
+      LoadError.Diagnostic(Option.when(err.pos.exists)(err.pos.line + 1), message)
     }
 
 /** The parent of a compiled scene's class loader: it resolves the JDK, the Scala library and

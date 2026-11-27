@@ -308,7 +308,7 @@ object DslSemantics:
       "neighbouring integer levels. In a refractive material (glass, water, diamond, film) the " +
       "renderer renders both levels and mixes the images, so each such object doubles the " +
       "renders per frame (two objects 4, up to 16) (menger#69). Cost grows ~20x per level. Limits depend on `spongeType` " +
-      "(see `limitsBy`): VolumeFilling and SurfaceUnfolding go up to 5 (a VolumeFilling level 5 " +
+      "(see `limitsBy`): VolumeFilling goes up to 5 (a level 5 " +
       "is a 13M-triangle mesh, about 10 s to build); RecursiveIAS covers levels 1 to 13."),
     ("TesseractSponge", "level") -> ("Recursion depth; fractional levels blend between " +
       "integer levels. Cost grows ~48x per level."),
@@ -372,7 +372,7 @@ object DslSemantics:
       "default Film) -- the same tubes as on the 4D types (menger#132)."),
     ("Sponge", "edgeRadius") -> ("Draws the edges as tubes of this radius (`edgeMaterial`, " +
       "default Film): where faces meet at an angle, so the grid between coplanar sub-faces is " +
-      "not drawn. VolumeFilling and SurfaceUnfolding only (RecursiveIAS has no flat mesh). One " +
+      "not drawn. VolumeFilling only (RecursiveIAS has no flat mesh). One " +
       "tube per edge: 96 at level 1, 1296 at level 2, 22512 at level 3; level 4 needs more " +
       "instances than the renderer has. A fractional level blends the tubes of its two levels " +
       "up to 2.x, like the 4D types (menger#132)."),

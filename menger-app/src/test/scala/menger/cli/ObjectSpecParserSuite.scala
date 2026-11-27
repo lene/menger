@@ -52,11 +52,11 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
         spec.size shouldBe 2.0f
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
-  it should "parse sponge-surface with fractional level" in:
-    val result = ObjectSpecParser.parse("type=sponge-surface:level=2.5:pos=0,1,0:color=#00FF00")
+  it should "parse sponge-volume with fractional level" in:
+    val result = ObjectSpecParser.parse("type=sponge-volume:level=2.5:pos=0,1,0:color=#00FF00")
     result match
       case Right(spec) =>
-        spec.objectType shouldBe "sponge-surface"
+        spec.objectType shouldBe "sponge-volume"
         spec.level shouldBe Some(2.5f)
         spec.x shouldBe 0.0f
         spec.y shouldBe 1.0f
@@ -128,7 +128,6 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
   it should "apply each 3D sponge type's own level maximum" in:
     ObjectSpecParser.parse("type=sponge-volume:level=5") shouldBe a[Right[?, ?]]
     ObjectSpecParser.parse("type=sponge-volume:level=5.5") shouldBe a[Left[?, ?]]
-    ObjectSpecParser.parse("type=sponge-surface:level=5") shouldBe a[Right[?, ?]]
     ObjectSpecParser.parse("type=cube-sponge:level=3") shouldBe a[Right[?, ?]]
     ObjectSpecParser.parse("type=cube-sponge:level=3.5") shouldBe a[Left[?, ?]]
 
@@ -185,11 +184,11 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   it should "support sponge with color and ior" in:
-    val spec = "type=sponge-surface:level=1.5:pos=0,0,0:size=2.0:color=#FF00FF:ior=1.5"
+    val spec = "type=sponge-volume:level=1.5:pos=0,0,0:size=2.0:color=#FF00FF:ior=1.5"
     val result = ObjectSpecParser.parse(spec)
     result match
       case Right(obj) =>
-        obj.objectType shouldBe "sponge-surface"
+        obj.objectType shouldBe "sponge-volume"
         obj.level shouldBe Some(1.5f)
         obj.color.isDefined shouldBe true
         obj.ior shouldBe 1.5f

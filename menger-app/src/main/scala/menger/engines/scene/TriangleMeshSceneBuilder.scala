@@ -16,7 +16,7 @@ import menger.spec.ObjectType
  * Scene builder for multiple triangle mesh instances with optional textures.
  *
  * Creates a scene with multiple mesh instances sharing the same base geometry:
- * - Supported mesh types: cube, sponge-volume, sponge-surface, tesseract
+ * - Supported mesh types: cube, sponge-volume, tesseract
  * - Each instance has position, material, and optional texture
  * - All instances must use compatible geometry (same type + parameters)
  *

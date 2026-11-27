@@ -180,8 +180,8 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
         Cube((3f, 0f, 0f), Material.Gold, 1.2f),
         // Chrome Menger sponge
         Sponge(Vec3(-3f, 0f, 0f), VolumeFilling, level = 2f, Material.Chrome, size = 1.5f),
-        // Copper surface-unfolding sponge
-        Sponge(Vec3(0f, 3f, 0f), SurfaceUnfolding, level = 2.5f, Material.Copper)
+        // Copper sponge at a fractional level
+        Sponge(Vec3(0f, 3f, 0f), VolumeFilling, level = 2.5f, Material.Copper)
       ),
       lights = List(
         Directional((1f, -1f, -1f), 1.0f, Color.White),

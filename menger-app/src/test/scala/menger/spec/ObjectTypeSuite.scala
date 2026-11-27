@@ -17,7 +17,6 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
     ObjectType.isValid("sphere") shouldBe true
     ObjectType.isValid("cube") shouldBe true
     ObjectType.isValid("sponge-volume") shouldBe true
-    ObjectType.isValid("sponge-surface") shouldBe true
     ObjectType.isValid("cube-sponge") shouldBe true
 
   it should "reject invalid types" in:
@@ -40,7 +39,6 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
 
   it should "not classify sponge types as hypercube" in:
     ObjectType.isProjected4D("sponge-volume") shouldBe false
-    ObjectType.isProjected4D("sponge-surface") shouldBe false
     ObjectType.isProjected4D("cube-sponge") shouldBe false
 
   "ObjectType.isSponge" should "not classify tesseract as sponge" in:
@@ -64,9 +62,6 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
 
   it should "return true for sponge-volume" in:
     ObjectType.isTriangleMesh("sponge-volume") shouldBe true
-
-  it should "return true for sponge-surface" in:
-    ObjectType.isTriangleMesh("sponge-surface") shouldBe true
 
   it should "return true for sponge-recursive-ias" in:
     ObjectType.isTriangleMesh("sponge-recursive-ias") shouldBe true

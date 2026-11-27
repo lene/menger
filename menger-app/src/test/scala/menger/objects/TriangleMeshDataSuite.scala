@@ -4,6 +4,9 @@ import menger.common.TriangleMeshData
 import menger.objects.Direction.X
 import menger.objects.Direction.Y
 import menger.objects.Direction.Z
+import menger.objects.Direction.negX
+import menger.objects.Direction.negY
+import menger.objects.Direction.negZ
 import org.scalatest.Inspectors.forAll
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -81,7 +84,7 @@ class TriangleMeshDataSuite extends AnyFlatSpec with Matchers:
     merged.indices should be(Array(0, 1, 0, 2, 3, 2))
 
   "Face.toTriangleMesh" should "produce 4 vertices and 2 triangles" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
+    forAll(Seq(X, Y, Z, negX, negY, negZ)) { normal =>
       val face = Face(0, 0, 0, 1, normal)
       val mesh = face.toTriangleMesh
       mesh.numVertices should be(4)
@@ -111,7 +114,7 @@ class TriangleMeshDataSuite extends AnyFlatSpec with Matchers:
       mesh.vertices(i * stride + 5) should be(1f)
 
   it should "have correct normals for -Z normal" in:
-    val face = Face(0, 0, 0, 1, -Z)
+    val face = Face(0, 0, 0, 1, negZ)
     val mesh = face.toTriangleMesh
     val stride = mesh.vertexStride
     for i <- 0 until 4 do
@@ -120,7 +123,7 @@ class TriangleMeshDataSuite extends AnyFlatSpec with Matchers:
       mesh.vertices(i * stride + 5) should be(-1f)
 
   it should "have triangle indices referencing valid vertices" in:
-    forAll(Seq(X, Y, Z, -X, -Y, -Z)) { normal =>
+    forAll(Seq(X, Y, Z, negX, negY, negZ)) { normal =>
       val face = Face(0, 0, 0, 1, normal)
       val mesh = face.toTriangleMesh
       for idx <- mesh.indices do
@@ -179,6 +182,6 @@ class TriangleMeshDataSuite extends AnyFlatSpec with Matchers:
     X.toFloatArray should be(Array(1f, 0f, 0f))
     Y.toFloatArray should be(Array(0f, 1f, 0f))
     Z.toFloatArray should be(Array(0f, 0f, 1f))
-    (-X).toFloatArray should be(Array(-1f, 0f, 0f))
-    (-Y).toFloatArray should be(Array(0f, -1f, 0f))
-    (-Z).toFloatArray should be(Array(0f, 0f, -1f))
+    negX.toFloatArray should be(Array(-1f, 0f, 0f))
+    negY.toFloatArray should be(Array(0f, -1f, 0f))
+    negZ.toFloatArray should be(Array(0f, 0f, -1f))

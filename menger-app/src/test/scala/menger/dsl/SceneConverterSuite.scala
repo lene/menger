@@ -130,7 +130,7 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
   it should "handle objects without materials" in:
     val sphere = Sphere()
     val cube = Cube()
-    val sponge = Sponge(SpongeType.SurfaceUnfolding, 2f)
+    val sponge = Sponge(SpongeType.VolumeFilling, 2f)
     val tesseract = Tesseract()
     val tesseractSponge = TesseractSponge(TesseractSpongeType.SurfaceSubdividing, level = 1f)
     val scene = Scene(Camera.Default, List(sphere, cube, sponge, tesseract, tesseractSponge))

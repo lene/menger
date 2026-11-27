@@ -346,7 +346,6 @@ case class Cylinder(
 /** Sponge type enumeration for DSL */
 enum SpongeType(val objectTypeName: String):
   case VolumeFilling extends SpongeType("sponge-volume")
-  case SurfaceUnfolding extends SpongeType("sponge-surface")
   case CubeSponge extends SpongeType("cube-sponge")
   case RecursiveIAS extends SpongeType("sponge-recursive-ias")
 
@@ -379,7 +378,7 @@ case class Sponge(
   require(
     (edgeRadius.isEmpty && edgeMaterial.isEmpty) ||
       ObjectSpec.Edge3DTypes.contains(ObjectType.normalize(spongeType.objectTypeName)),
-    "edge tubes (edgeRadius, edgeMaterial) exist on VolumeFilling and SurfaceUnfolding " +
+    "edge tubes (edgeRadius, edgeMaterial) exist on VolumeFilling " +
       s"sponges, not on $spongeType (menger#132)"
   )
 
@@ -423,7 +422,7 @@ object Sponge:
 
 
 // Export SpongeType values for convenient imports
-export SpongeType.{VolumeFilling, SurfaceUnfolding, CubeSponge, RecursiveIAS}
+export SpongeType.{VolumeFilling, CubeSponge, RecursiveIAS}
 
 
 /** Tesseract sponge type enumeration for DSL */

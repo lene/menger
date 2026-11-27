@@ -14,7 +14,7 @@ import menger.video.VideoTexture
  *   type=sphere:pos=0,0,0:size=1.0:color=#FF0000:ior=1.5
  *   type=cube:pos=2,0,0:size=1.5:color=#0000FF
  *   type=sponge-volume:pos=-2,0,0:size=2.0:level=3:color=#00FF00
- *   type=sponge-surface:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
+ *   type=sponge-volume:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
  *   type=cube-sponge:pos=1,0,0:size=2.0:level=2:color=#FF00FF
  *   type=sphere:pos=0,0,0:material=glass:ior=1.7
  *   type=sphere:pos=0,0,0:material=glass:ior=1.5:dispersion=33
@@ -145,7 +145,7 @@ object ObjectSpec:
   /** The 3D types with edge tubes: triangle meshes whose edges come from their faces
     * (MeshEdges3D, menger#132). A recursive-IAS sponge has no flat mesh to take them from. */
   val Edge3DTypes: Set[String] = Set(
-    "cube", "sponge-volume", "sponge-surface",
+    "cube", "sponge-volume",
     "tetrahedron", "octahedron", "dodecahedron", "icosahedron"
   )
 

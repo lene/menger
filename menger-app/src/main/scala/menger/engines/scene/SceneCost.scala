@@ -1,6 +1,5 @@
 package menger.engines.scene
 
-import menger.common.Const
 import menger.dsl.ResourceLimits
 import menger.geometry.LevelMix
 import menger.objects.SpongeByVolume
@@ -41,14 +40,8 @@ object SceneCost:
   object CausticsLoad:
     val None: CausticsLoad = CausticsLoad(0L, 0L)
 
-  /** Surface-subdivision sponge: 12^n cubes' worth of faces (AD-1), the estimate the
-    * interactive engine's slowness warning has always used. */
-  def surfaceSpongeTriangles(level: Int): Long =
-    math.pow(Const.Engine.trianglesPerCube, level).toLong * 6 * 2
-
   private val levelTriangles: Map[String, Int => Long] = Map(
     "sponge-volume"            -> SpongeByVolume.triangleCount,
-    "sponge-surface"           -> surfaceSpongeTriangles,
     "tesseract-sponge"         -> TesseractSpongeMesh.estimatedTriangles,
     "tesseract-sponge-volume"  -> TesseractSpongeMesh.estimatedTriangles,
     "tesseract-sponge-2"       -> TesseractSponge2Mesh.estimatedTriangles,

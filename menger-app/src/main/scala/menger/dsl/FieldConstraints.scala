@@ -43,7 +43,6 @@ object FieldConstraints:
   val bySubtype: Map[(String, String), BySubtype] = Map(
     ("Sponge", "level") -> BySubtype("spongeType", Map(
       "VolumeFilling"    -> Bounds.level(L.volumeSpongeLevel),
-      "SurfaceUnfolding" -> Bounds.level(L.surfaceSpongeLevel),
       "RecursiveIAS"     ->
         Bounds(Some(L.recursiveIasMinLevel.toDouble), Some(L.recursiveIasMaxLevel.toDouble))
     )),
@@ -58,9 +57,7 @@ object FieldConstraints:
   )
 
   val fields: Map[(String, String), Bounds] = Map(
-    ("Sponge", "level") -> Bounds(Some(0d),
-      Some(math.min(L.volumeSpongeLevel.max, L.surfaceSpongeLevel.max).toDouble),
-      Some(math.min(L.volumeSpongeLevel.warnAt, L.surfaceSpongeLevel.warnAt).toDouble)),
+    ("Sponge", "level") -> Bounds.level(L.volumeSpongeLevel),
     ("TesseractSponge", "level") -> Bounds(Some(0d),
       Some(math.min(L.tesseractSpongeVolumeLevel.max, L.tesseractSpongeSurfaceLevel.max).toDouble),
       Some(math.min(L.tesseractSpongeVolumeLevel.warnAt, L.tesseractSpongeSurfaceLevel.warnAt)

@@ -18,13 +18,9 @@ object ResourceLimits:
     * level (`require`/`Left`, not just a log line). */
   case class LevelLimit(warnAt: Int, max: Int)
 
-  // One limit per 3D sponge type: they draw the same sponge at very different costs (usability
-  // review 2026-10, session 4, F86). `Const.Engine.cubeSpongeMaxLevel` predates the split and
-  // names the 3D ("cube-based") sponges as a family, not the `cube-sponge` type.
-
-  /** `sponge-surface`: a mesh of the visible surface only. */
-  val surfaceSpongeLevel: LevelLimit =
-    LevelLimit(Const.Engine.spongeLevelWarningThreshold, Const.Engine.cubeSpongeMaxLevel)
+  // One limit per 3D sponge type (usability review 2026-10, session 4, F86).
+  // `Const.Engine.cubeSpongeMaxLevel` predates the split and names the 3D ("cube-based")
+  // sponges as a family, not the `cube-sponge` type.
 
   /** `sponge-volume`: one CPU mesh of the 20^level cubes' visible faces. Level 5 (13.1M
     * triangles) used to run the render window out of memory while it was merged level by
@@ -95,7 +91,6 @@ object ResourceLimits:
     * `InteractiveEngine`'s level table and `ObjectSpecParser.validateSpongeLevel`. */
   val levelLimitByObjectType: Map[String, LevelLimit] = Map(
     "sponge-volume"            -> volumeSpongeLevel,
-    "sponge-surface"           -> surfaceSpongeLevel,
     "cube-sponge"              -> cubeSpongeInstancedLevel,
     "tesseract-sponge-volume"  -> tesseractSpongeVolumeLevel,
     "tesseract-sponge-surface" -> tesseractSpongeSurfaceLevel,

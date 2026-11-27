@@ -10,7 +10,6 @@ import scala.util.Try
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.MeshSlot
-import menger.common.Const
 import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.config.CameraConfig
@@ -295,9 +294,6 @@ class InteractiveEngine(
     "sponge-volume"      -> LevelConfig(
       ResourceLimits.volumeSpongeLevel.warnAt, ResourceLimits.volumeSpongeLevel.max,
       menger.objects.SpongeByVolume.triangleCount),
-    "sponge-surface"     -> LevelConfig(
-      ResourceLimits.surfaceSpongeLevel.warnAt, ResourceLimits.surfaceSpongeLevel.max,
-      lvl => math.pow(Const.Engine.trianglesPerCube, lvl).toLong * 6 * 2),
     "tesseract-sponge"        -> LevelConfig(
       ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
       TesseractSpongeMesh.estimatedTriangles),
@@ -323,7 +319,7 @@ class InteractiveEngine(
         // (review 2026-10-14, menger#107).
         require(level <= cfg.maxLevel,
           s"${spec.objectType} level $level exceeds hard maximum ${cfg.maxLevel} " +
-          s"(~${triangles / 1000}K triangles). Use the surface variant or lower the level."
+          s"(~${triangles / 1000}K triangles). Lower the level."
         )
       }
     }

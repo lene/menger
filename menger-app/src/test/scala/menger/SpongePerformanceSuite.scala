@@ -12,7 +12,6 @@ import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.common.TriangleMeshData
 import menger.common.Vector
-import menger.objects.SpongeBySurface
 import menger.objects.SpongeByVolume
 import org.scalatest.BeforeAndAfterEach
 import org.scalatest.Outcome
@@ -27,7 +26,7 @@ object Slow extends Tag("Slow")
   * against a fixed CPU workload (uniform slowdowns) and one against the same generator a level
   * lower (scaling regressions). Rendering compares against the level-0 cube through the same
   * mesh path.
-  * Triangle counts are asserted by SpongeBySurfaceMeshSuite and SpongeByVolumeMeshSuite. */
+  * Triangle counts are asserted by SpongeByVolumeMeshSuite. */
 class SpongePerformanceSuite extends AnyFlatSpec
     with Matchers
     with LazyLogging
@@ -44,16 +43,12 @@ class SpongePerformanceSuite extends AnyFlatSpec
   // Probe gates catch a uniform slowdown, scaling gates (vs the level below) a level-dependent
   // one. Measured over 5 idle runs and 5 with all cores busy plus a 100% GPU burn (2026-10-03).
   // Highest bound -> limit:
-  private val MaxSlowdownSurfaceL2 = 0.36           // 0.239
-  private val MaxSlowdownSurfaceL3 = 26.0           // 17.27
   // Volume generation got ~8x faster after the 2026-10-03 calibration (level 2 now measures
   // 0.05 of the probe, not 0.32-0.46), so the old level-2 limit of 0.69 could no longer fail even
   // a 10x slowdown (menger#58). Level 3 is ~20x heavier and steady (CI +-3%): over 6 idle and 3
   // all-core-busy runs its highest upper bound is 0.981, and an injected 2x gives a lower bound
   // of at least 1.663 (18 of 18 runs), so 1.5 x 0.981 fails it conclusively (2026-10-30).
   private val MaxSlowdownVolumeL3 = 1.47            // 0.981 (loaded)
-  private val MaxScalingSurfaceL1ToL2 = 33.4        // 22.28
-  private val MaxScalingSurfaceL2ToL3 = 117.0       // 78.13
   // Volume scaling, re-measured 2026-10-30 (4 idle and 3 all-core-busy runs, with and without a
   // doubled workload at the upper level). There is no 1 -> 2 gate: level 1 is a tiny sample whose
   // ratio doubles under load (median ~5 idle, ~12 loaded), so it cannot tell a 2x slowdown from
@@ -65,9 +60,7 @@ class SpongePerformanceSuite extends AnyFlatSpec
   // Render limits: ~2x the highest upper confidence bound measured on the RTX A1000 laptop
   // (also the CI runner) over 3 idle runs and 5 runs under a 99% GPU burn plus CPU load
   // (2026-09-23). Highest bound -> limit:
-  private val MaxSlowdownRenderSurfaceL2 = 2.3      // 1.13 (loaded)
   private val MaxSlowdownRenderVolumeL2 = 2.4       // 1.16
-  private val MaxSlowdownRenderTransparentL1 = 3.9  // 1.91
 
   // A fixed, deterministic CPU workload (allocate and sort) to time mesh generation against.
   private val ProbeSize = 100_000
@@ -112,9 +105,6 @@ class SpongePerformanceSuite extends AnyFlatSpec
     )
     renderer.setLight(Vector[3](0.5f, 0.5f, -0.5f), 1.0f)
     renderer.setSphere(Vector[3](0.0f, 0.0f, 0.0f), 0.5f)
-
-  private def surface(level: Float): TriangleMeshData =
-    SpongeBySurface(center = Vector.Zero[3], scale = 2.0f, level = level).toTriangleMesh
 
   private def volume(level: Float): TriangleMeshData =
     SpongeByVolume(center = Vector.Zero[3], scale = 2.0f, level = level).toTriangleMesh
@@ -164,44 +154,16 @@ class SpongePerformanceSuite extends AnyFlatSpec
       BenchConfig.JvmCpu
     )
 
-  "Sponge generation" should "generate a level 2 surface sponge within its limit" taggedAs Perf in:
-    generationGate("level 2 surface sponge", surface(2f), MaxSlowdownSurfaceL2)
-
-  it should "generate a level 3 surface sponge within its limit" taggedAs Perf in:
-    generationGate("level 3 surface sponge", surface(3f), MaxSlowdownSurfaceL3)
-
-  it should "generate a level 3 volume sponge within its limit" taggedAs Perf in:
+  "Sponge generation" should "generate a level 3 volume sponge within its limit" taggedAs Perf in:
     generationGate("level 3 volume sponge", volume(3f), MaxSlowdownVolumeL3)
-
-  it should "scale a surface sponge from level 1 to 2 within its limit" taggedAs Perf in:
-    scalingGate("surface sponge", 2, surface, MaxScalingSurfaceL1ToL2)
-
-  it should "scale a surface sponge from level 2 to 3 within its limit" taggedAs Perf in:
-    scalingGate("surface sponge", 3, surface, MaxScalingSurfaceL2ToL3)
 
   it should "scale a volume sponge from level 2 to 3 within its limit" taggedAs Perf in:
     scalingGate("volume sponge", 3, volume, MaxScalingVolumeL2ToL3)
 
-  "Sponge rendering" should "render a level 2 surface sponge within its limit" taggedAs Perf in:
-    val grey = Color(0.8f, 0.8f, 0.8f)
-    gate(
-      rendering("level 0 cube render", surface(0f), grey, 1.0f),
-      rendering("level 2 surface sponge render", surface(2f), grey, 1.0f),
-      MaxSlowdownRenderSurfaceL2
-    )
-
-  it should "render a level 2 volume sponge within its limit" taggedAs Perf in:
+  "Sponge rendering" should "render a level 2 volume sponge within its limit" taggedAs Perf in:
     val grey = Color(0.8f, 0.8f, 0.8f)
     gate(
       rendering("level 0 cube render", volume(0f), grey, 1.0f),
       rendering("level 2 volume sponge render", volume(2f), grey, 1.0f),
       MaxSlowdownRenderVolumeL2
-    )
-
-  it should "render a transparent level 1 surface sponge within limit" taggedAs Perf in:
-    val glass = Color(0.9f, 0.9f, 1.0f, 0.5f)
-    gate(
-      rendering("transparent level 0 cube render", surface(0f), glass, 1.5f),
-      rendering("transparent level 1 surface sponge render", surface(1f), glass, 1.5f),
-      MaxSlowdownRenderTransparentL1
     )

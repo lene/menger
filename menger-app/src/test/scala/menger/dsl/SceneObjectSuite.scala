@@ -119,7 +119,6 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
 
   "SpongeType" should "have correct type names" in:
     SpongeType.VolumeFilling.objectTypeName shouldBe "sponge-volume"
-    SpongeType.SurfaceUnfolding.objectTypeName shouldBe "sponge-surface"
     SpongeType.CubeSponge.objectTypeName shouldBe "cube-sponge"
 
   "Sponge" should "be constructible with type and level" in:
@@ -129,7 +128,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     sponge.pos shouldBe Vec3.Zero
 
   it should "be constructible with type, level, and material" in:
-    val sponge = Sponge(SurfaceUnfolding, level = 3f, Material.Glass)
+    val sponge = Sponge(VolumeFilling, level = 3f, Material.Glass)
     sponge.material shouldBe Some(Material.Glass)
 
   it should "be constructible with type, level, material, and size" in:
@@ -137,7 +136,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     sponge.size shouldBe 2.0f
 
   it should "be constructible with position" in:
-    val sponge = Sponge(Vec3(4f, 0f, 0f), SurfaceUnfolding, level = 2f)
+    val sponge = Sponge(Vec3(4f, 0f, 0f), VolumeFilling, level = 2f)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
 
   it should "be constructible with position and material" in:
@@ -169,7 +168,6 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
   it should "apply each sponge type's own level maximum" in:
     noException should be thrownBy Sponge(VolumeFilling, level = 5f)
     an[IllegalArgumentException] should be thrownBy Sponge(VolumeFilling, level = 5.5f)
-    noException should be thrownBy Sponge(SurfaceUnfolding, level = 5f)
     noException should be thrownBy Sponge(CubeSponge, level = 3f)
     an[IllegalArgumentException] should be thrownBy Sponge(CubeSponge, level = 3.5f)
 
@@ -177,10 +175,10 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     an[IllegalArgumentException] should be thrownBy Sponge(VolumeFilling, level = 2f, size = 0f)
 
   "Sponge.toObjectSpec" should "create correct ObjectSpec" in:
-    val sponge = Sponge(Vec3(4f, 0f, 0f), SurfaceUnfolding, level = 2f, Material.Glass, size = 2.0f)
+    val sponge = Sponge(Vec3(4f, 0f, 0f), VolumeFilling, level = 2f, Material.Glass, size = 2.0f)
     val spec = sponge.toObjectSpec
 
-    spec.objectType shouldBe "sponge-surface"
+    spec.objectType shouldBe "sponge-volume"
     spec.x shouldBe 4f
     spec.y shouldBe 0f
     spec.z shouldBe 0f
@@ -230,7 +228,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
   "The DSL" should "have a class for every command-line object type" in:
     val written = List[SceneObject](
       Sphere(), Cube(), Tetrahedron(), Octahedron(), Dodecahedron(), Icosahedron(), Cone(),
-      Cylinder(), Sponge(VolumeFilling, 1f), Sponge(SurfaceUnfolding, 1f), Sponge(CubeSponge, 1f),
+      Cylinder(), Sponge(VolumeFilling, 1f), Sponge(CubeSponge, 1f),
       Sponge(RecursiveIAS, 1f), Tesseract(), Pentachoron(), Hexadecachoron(),
       Icositetrachoron(), Hecatonicosachoron(), Hexacosichoron(), Hypercube(5),
       HypercubeSponge(5, VolumeRemoving, 1f), HypercubeSponge(5, SurfaceSubdividing, 1f),

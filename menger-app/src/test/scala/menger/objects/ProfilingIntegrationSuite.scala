@@ -1,6 +1,5 @@
 package menger.objects
 
-import menger.common.Vector
 import menger.common.ProfilingConfig
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -14,15 +13,6 @@ class ProfilingIntegrationSuite extends AnyFlatSpec with Matchers:
     val cube = Cube()
 
     cube shouldBe a[Cube]
-
-  "SpongeBySurface" should "propagate ProfilingConfig to child instances" in:
-    given ProfilingConfig = ProfilingConfig.enabled(5)
-
-    val sponge = SpongeBySurface(Vector.Zero[3], 1f, 1.5f)
-
-    // Should be able to create the sponge with fractional level
-    // which creates child SpongeBySurface instances internally
-    sponge.level shouldBe 1.5f
 
   "Different ProfilingConfigs" should "not interfere with each other in different scopes" in:
     val result1 = {

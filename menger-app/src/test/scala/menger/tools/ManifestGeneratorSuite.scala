@@ -101,9 +101,7 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     sponge.values("VolumeFilling").max shouldBe Some(
       menger.dsl.ResourceLimits.volumeSpongeLevel.max.toDouble
     )
-    sponge.values("SurfaceUnfolding").max shouldBe Some(
-      menger.dsl.ResourceLimits.surfaceSpongeLevel.max.toDouble
-    )
+    sponge.values.keySet should not contain "SurfaceUnfolding"
     // Deprecated (menger#76): left out so the agent never chooses it.
     sponge.values.keySet should not contain "CubeSponge"
     val tesseract = level("TesseractSponge").limitsBy.get
@@ -205,7 +203,8 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     val manifest = manifestFor(freshTempPath())
     val enums = manifest.enums.map(e => e.name -> e.values).toMap
     enums("TesseractSpongeType") should contain allOf ("VolumeRemoving", "SurfaceSubdividing")
-    enums("SpongeType") should contain allOf ("VolumeFilling", "SurfaceUnfolding", "RecursiveIAS")
+    enums("SpongeType") should contain allOf ("VolumeFilling", "RecursiveIAS")
+    enums("SpongeType") should not contain "SurfaceUnfolding" // removed, AD-38
     enums("SpongeType") should not contain "CubeSponge" // deprecated, menger#76
     enums("AreaLightShape") should not be empty
     enums("DenoiseMode") should not be empty
@@ -319,10 +318,8 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     val manifest = manifestFor(freshTempPath())
     def level(typeName: String) =
       manifest.objects.find(_.name == typeName).get.fields.find(_.name == "level").get
-    level("Sponge").warnAt shouldBe Some(math.min(
-      menger.dsl.ResourceLimits.volumeSpongeLevel.warnAt,
-      menger.dsl.ResourceLimits.surfaceSpongeLevel.warnAt
-    ).toDouble)
+    level("Sponge").warnAt shouldBe
+      Some(menger.dsl.ResourceLimits.volumeSpongeLevel.warnAt.toDouble)
     level("TesseractSponge").warnAt shouldBe Some(math.min(
       menger.dsl.ResourceLimits.tesseractSpongeVolumeLevel.warnAt,
       menger.dsl.ResourceLimits.tesseractSpongeSurfaceLevel.warnAt

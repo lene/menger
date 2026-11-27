@@ -14,7 +14,6 @@ object ObjectType:
     "dodecahedron",
     "icosahedron",
     "sponge-volume",
-    "sponge-surface",
     "cube-sponge",
     "sponge-recursive-ias",
     "tesseract",
@@ -45,7 +44,6 @@ object ObjectType:
 
   val SPONGE_TYPES: Set[String] = Set(
     "sponge-volume",
-    "sponge-surface",
     "cube-sponge",
     "sponge-recursive-ias"
   )
@@ -85,7 +83,6 @@ object ObjectType:
   // Deprecated names map to new canonical names
   private val DEPRECATED_ALIASES: Map[String, String] = Map(
     "sponge" -> "sponge-volume",
-    "sponge-2" -> "sponge-surface",
     "tesseract-sponge" -> "tesseract-sponge-volume",
     "tesseract-sponge-2" -> "tesseract-sponge-surface"
   )
