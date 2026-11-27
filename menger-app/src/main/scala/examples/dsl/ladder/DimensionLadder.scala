@@ -81,8 +81,11 @@ object Look:
   // E3, menger#167): the deepest levels the nD volume sponge's triangle budget allows (16M
   // triangles: 4D level 3 is 1.7M, level 4 is refused by SceneCost at 70M; 5D level 2 is 0.6M,
   // level 3 is refused; 6D level 2 is 9.1M). The surface sponge, which lacked most of its
-  // surface, allowed 4, 3, 2. Capped above 3D by `Choreography.breathDepthOf`. Not part of the
-  // lazy default look: the length of the cycle derives from them.
+  // surface, allowed 4, 3, 2. Building and projecting one frame, measured on 2026-11-27 (process
+  // CPU, first frame / the next one with the mesh memoised): 4D level 3 3.8 s / 1.4 s, 5D level 2
+  // 2.5 s / 0.6 s, 6D level 2 13.4 s / 7.2 s (6D level 1: 1.2 s / 0.3 s). Capped above 3D by
+  // `Choreography.breathDepthOf`. Not part of the lazy default look: the length of the cycle
+  // derives from them.
   val defaultDepths: Map[Int, Int] = Map(3 -> 5, 4 -> 3, 5 -> 2, 6 -> 2)
 
   // Lazy: measuring the map's sun reads the 4K file, and a scene index that only lists the ladder

@@ -5,25 +5,26 @@ package menger.engines.scene
   * still run the host out of memory, which is a crash, not a refusal. The budget the engine
   * uses is the smaller of this and [[VramBudget]]'s.
   *
-  * Measured 2026-11-16 as the smallest `-Xmx` that builds the mesh (bisected, 16 MiB steps; the
+  * Measured 2026-11-27 as the smallest `-Xmx` that builds the mesh (bisected, 16 MiB steps; the
   * mesh builders in a JVM without the renderer, which is where the heap goes before the upload,
-  * the arrays being copied to native memory by JNI):
-  *  - `sponge-volume` level 4 (672,768 triangles): 79 MiB; level 5 (13,062,144): 1,230 MiB, 99 B
-  *    per triangle (76 B of the finished arrays, the rest while it is built).
-  *  - `sponge-surface` level 4 (248,832 triangles): 142 MiB, 510 B per triangle with the JVM's
-  *    own 15 MiB; level 5 (3.1M) did not finish in 170 s at 6 GiB and held 1.4 GiB at its last
-  *    collection: the surface builder keeps its subdivision's intermediate faces.
-  *  - the old fixed budget came to the same: 16M triangles in the packaged launcher's 8 GiB
-  *    heap is 512 B per triangle, and the heap one level-5 volume sponge used in the app was
-  *    measured at about 4.5 GB when the heap was not constrained (2026-10-13, ResourceLimits).
+  * the arrays being copied to native memory by JNI; the nD sponges through
+  * `NdSpongeScene.triangleMesh`, the face keys, the mesh and its projection):
+  *  - `sponge-volume` level 5 (13,062,144 triangles): 960 MiB, 77 B per triangle.
+  *  - `n-sponge-volume` 6D level 2 (9,093,120 triangles): 1,136 MiB, 131 B per triangle.
+  *  - `n-sponge-volume` 4D level 3 (1,671,168 triangles): 256 MiB, 161 B per triangle, 151 B
+  *    without the JVM's own 15 MiB; the most, as the small mesh carries the fixed part.
+  *  - the 512 B per triangle this budget had until lene/menger#202 were measured on the
+  *    surface-subdivision sponge (2026-11-16: 510 B at `sponge-surface` level 4), which kept its
+  *    subdivision's intermediate faces and is gone. The old fixed budget came to the same: 16M
+  *    triangles in the packaged launcher's 8 GiB heap is 512 B per triangle.
   */
 object HostHeapBudget:
 
-  /** The heap one triangle takes at the peak of building its mesh: the surface sponge's 510 B,
-    * the most measured, rounded to a power of two. The volume sponge takes a fifth of that, so
-    * a scene of volume sponges is judged about five times too dear, which only matters on a
+  /** The heap one triangle takes at the peak of building its mesh: the 161 B of the 4D level-3
+    * sponge, the most measured, rounded to a power of two. The 3D sponge takes a third of that
+    * (77 B), so a scene of those is judged about three times too dear, which only matters on a
     * heap too small for it: raise `-Xmx`, the refusal says so. */
-  val BytesPerTriangle = 512L
+  val BytesPerTriangle = 256L
 
   /** Kept free for what the scene does not own: the JVM's own classes (15 MiB measured), libGDX,
     * the DSL scene and the builders' working data. */

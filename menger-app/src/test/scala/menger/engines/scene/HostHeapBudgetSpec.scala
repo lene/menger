@@ -21,7 +21,12 @@ class HostHeapBudgetSpec extends AnyFlatSpec with Matchers:
     triangleBudget(ReserveBytes / 2) shouldBe 0L
     triangleBudget(0L) shouldBe 0L
 
-  it should "hold one level-5 volume sponge in the packaged launcher's 8 GiB heap, but not two" in:
-    // 13,062,144 triangles each (menger.objects.SpongeByVolume.triangleCount(5))
-    triangleBudget(8 * GiB) should be >= 13_062_144L
-    triangleBudget(8 * GiB) should be < 2 * 13_062_144L
+  it should "hold two level-5 volume sponges in the packaged launcher's 8 GiB heap, but not three" in:
+    // 13,062,144 triangles each (menger.objects.SpongeByVolume.triangleCount(5)); 512 B per
+    // triangle, measured on the surface sponge, held one (lene/menger#202: 256 B, measured on the
+    // volume sponges)
+    triangleBudget(8 * GiB) should be >= 2 * 13_062_144L
+    triangleBudget(8 * GiB) should be < 3 * 13_062_144L
+
+  it should "be 32,505,856 triangles at 8 GiB, where it was 16,252,928 at 512 B" in:
+    triangleBudget(8 * GiB) shouldBe 32_505_856L
