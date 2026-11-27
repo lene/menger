@@ -74,6 +74,15 @@ class SceneCostSpec extends AnyFlatSpec with Matchers:
   it should "name no level for a scene within the budget" in:
     SceneCost.fittingLevel(List(sponge(5f))) shouldBe None
 
+  // lene/menger#202: 24 * 48^level costed level 3 at 5.3M triangles; the mesh has 1.67M
+  it should "cost a tesseract sponge by its exact faces, as the n-sponge's" in:
+    def tesseractSponge(level: Float) =
+      ObjectSpec(objectType = "tesseract-sponge", level = Some(level))
+    SceneCost.triangles(tesseractSponge(3f)) shouldBe 1_671_168L
+    SceneCost.triangles(tesseractSponge(3f)) shouldBe
+      NdSponge.faceCount(4, 3, NdSponge.DefaultMaxCentreCoordinates) * 2
+    SceneCost.triangles(tesseractSponge(2.5f)) shouldBe 39_936L + 1_671_168L
+
   "RenderSettings.accumulation" should "be capped" in:
     noException should be thrownBy RenderSettings(accumulation = ResourceLimits.renderAccumulationMax)
     an[IllegalArgumentException] should be thrownBy

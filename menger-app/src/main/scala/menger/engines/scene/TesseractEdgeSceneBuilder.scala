@@ -16,6 +16,7 @@ import menger.common.z
 import menger.failure.Fail
 import menger.objects.higher_d.LiftedProjection
 import menger.objects.higher_d.Mesh4D
+import menger.objects.higher_d.NdSponge
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.Rotation
 import menger.spec.Degrees
@@ -347,9 +348,14 @@ class TesseractEdgeSceneBuilder(
       case "120-cell"                                      => 1200L
       case "tesseract-sponge" =>
         val level = spec.level.map(_.toInt).getOrElse(0)
-        import menger.objects.higher_d.TesseractSpongeMesh
-        TesseractSpongeMesh.estimatedFaces(level) * 2
+        spongeEdgeEstimate(level)
       case _ => 32L
+
+  // Two edges per square face (four, each shared by two faces), so an upper bound of the edges;
+  // the faces are the tesseract sponge's, counted exactly.
+  private val EdgesPerFace = 2L
+  private def spongeEdgeEstimate(level: Int): Long =
+    NdSponge.faceCount(4, level, NdSponge.DefaultMaxCentreCoordinates) * EdgesPerFace
 
 object TesseractEdgeSceneBuilder:
 
@@ -365,9 +371,7 @@ object TesseractEdgeSceneBuilder:
     * which from level 3 up is too large to build just to count edges (usability review
     * 2026-09, session 2, F33/menger#53). 0 for everything that is cheap to count exactly. */
   def minEdgeInstances(spec: ObjectSpec): Long =
-    val isSponge = spec.objectType.toLowerCase match
-      case "tesseract-sponge" => true
-      case _ => false
+    val isSponge = spec.objectType.toLowerCase == ObjectType.TesseractSponge
     val level = spec.level.map(_.floor.toInt).getOrElse(0)
     if isSponge && spec.hasEdgeRendering && level >= SmallestUncountedLevel then
       1L + Level2Edges * math.pow(MinGrowthPerLevel.toDouble, level - 2).toLong

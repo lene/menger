@@ -2,6 +2,9 @@ package menger.spec
 
 object ObjectType:
 
+  val NSponge = "n-sponge"
+  val TesseractSponge = "tesseract-sponge"
+
   val VALID_TYPES: Set[String] = Set(
     "sphere",
     "cone",
@@ -18,13 +21,13 @@ object ObjectType:
     "sponge-recursive-ias",
     "tesseract",
     "n-cube",
-    "n-sponge",
+    NSponge,
     "pentachoron",
     "16-cell",
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge",
+    TesseractSponge,
     "menger4d",
     "sierpinski4d",
     "hexadecachoron4d",
@@ -53,7 +56,7 @@ object ObjectType:
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge"
+    TesseractSponge
   )
 
   /** The n-cube for N = 4..8 (menger#163): a mesh seen through a `ProjectionSpec` on the CPU
@@ -62,7 +65,7 @@ object ObjectType:
 
   /** The nD Menger sponge for N = 4..8 (menger#166): rule A, generalised by k. CPU path only,
     * like the n-cube; not edge-tubed. */
-  val NSPONGE_TYPES: Set[String] = Set("n-sponge")
+  val NSPONGE_TYPES: Set[String] = Set(NSponge)
 
   val ANALYTICAL_PRIMITIVE_TYPES: Set[String] = Set("sphere", "cone", "cylinder", "plane")
 
@@ -109,7 +112,7 @@ object ObjectType:
 
   def is4DSponge(objectType: String): Boolean =
     val normalized = normalize(objectType)
-    normalized == "tesseract-sponge" ||
+    normalized == TesseractSponge ||
     MENGER4D_TYPES.contains(normalized) || SIERPINSKI4D_TYPES.contains(normalized) ||
     HEXADECACHORON4D_TYPES.contains(normalized)
 

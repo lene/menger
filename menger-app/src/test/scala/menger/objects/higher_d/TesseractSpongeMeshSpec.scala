@@ -1,6 +1,7 @@
 package menger.objects.higher_d
 
 import menger.common.Vector
+import menger.engines.scene.SceneCost
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -68,40 +69,21 @@ class TesseractSpongeMeshSpec extends AnyFlatSpec with Matchers:
     )
     mesh.center shouldBe center
 
-  // === Face Count Estimation Tests ===
+  // === Triangle Count Tests ===
 
-  "TesseractSpongeMesh.estimatedFaces" should "calculate level 0 count" in:
-    TesseractSpongeMesh.estimatedFaces(0) shouldBe 24L
+  "SceneCost.tesseractSpongeTriangles" should "be exactly the triangles of the mesh drawn" in:
+    for level <- 0 to 2 do
+      withClue(s"level $level: "):
+        SceneCost.tesseractSpongeTriangles(level) shouldBe
+          TesseractSpongeMesh(level = level.toFloat).toTriangleMesh.numTriangles.toLong
 
-  it should "calculate level 1 count" in:
-    TesseractSpongeMesh.estimatedFaces(1) shouldBe 1152L
+  it should "be the faces where the boundary bends, twice, not 24 * 48^level" in:
+    // 24, 576, 19,968 and 835,584 faces (lene/menger#202); level 3 was costed 5.3M triangles
+    List(0, 1, 2, 3).map(SceneCost.tesseractSpongeTriangles) shouldBe
+      List(48L, 1152L, 39936L, 1671168L)
 
-  it should "calculate level 2 count" in:
-    TesseractSpongeMesh.estimatedFaces(2) shouldBe 55296L
-
-  it should "calculate level 3 count" in:
-    TesseractSpongeMesh.estimatedFaces(3) shouldBe 2654208L
-
-  it should "calculate level 4 count" in:
-    // 24 * 48^4 = 127,401,984
-    TesseractSpongeMesh.estimatedFaces(4) shouldBe 127401984L
-
-  // === Triangle Count Estimation Tests ===
-
-  "TesseractSpongeMesh.estimatedTriangles" should "be double the face count" in:
-    TesseractSpongeMesh.estimatedTriangles(0) shouldBe 48L
-    TesseractSpongeMesh.estimatedTriangles(1) shouldBe 2304L
-    TesseractSpongeMesh.estimatedTriangles(2) shouldBe 110592L
-
-  it should "match actual mesh triangle count at level 0" in:
-    val mesh = TesseractSpongeMesh(level = 0)
-    val triangleMesh = mesh.toTriangleMesh
-    TesseractSpongeMesh.estimatedTriangles(0) shouldBe triangleMesh.numTriangles
-
-  it should "be an upper bound of the actual mesh triangle count at level 1" in:
-    val mesh = TesseractSpongeMesh(level = 1)
-    val triangleMesh = mesh.toTriangleMesh
-    TesseractSpongeMesh.estimatedTriangles(1) should be >= triangleMesh.numTriangles.toLong
+  it should "saturate at a level whose faces cannot be counted" in:
+    SceneCost.tesseractSpongeTriangles(40) shouldBe Long.MaxValue
 
   // === Mesh Quality Tests ===
 
@@ -131,15 +113,7 @@ class TesseractSpongeMeshSpec extends AnyFlatSpec with Matchers:
 
   // === Growth Pattern Tests ===
 
-  "Level growth" should "follow 48x pattern" in:
-    val level0Faces = TesseractSpongeMesh.estimatedFaces(0)
-    val level1Faces = TesseractSpongeMesh.estimatedFaces(1)
-    val level2Faces = TesseractSpongeMesh.estimatedFaces(2)
-
-    level1Faces shouldBe level0Faces * 48
-    level2Faces shouldBe level1Faces * 48
-
-  it should "produce more faces at each level" in:
+  "Level growth" should "produce more faces at each level" in:
     val mesh0 = TesseractSpongeMesh(level = 0).toTriangleMesh
     val mesh1 = TesseractSpongeMesh(level = 1).toTriangleMesh
 

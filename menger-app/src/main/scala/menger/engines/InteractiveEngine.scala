@@ -23,6 +23,7 @@ import menger.dsl.ResourceLimits
 import menger.engines.scene.InstanceId
 import menger.engines.scene.Instanced4DSceneBuilder
 import menger.engines.scene.SceneBuilder
+import menger.engines.scene.SceneCost
 import menger.engines.scene.TesseractEdgeSceneBuilder
 import menger.engines.scene.TrackedEdges4D
 import menger.engines.scene.TriangleMeshSceneBuilder
@@ -37,7 +38,6 @@ import menger.input.Vector3Extensions.toGdxVector3
 import menger.input.Vector3Extensions.toVector3
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.RotationProjectionParameters
-import menger.objects.higher_d.TesseractSpongeMesh
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
 import menger.spec.Degrees
@@ -295,7 +295,7 @@ class InteractiveEngine(
       menger.objects.SpongeMesh.triangleCount),
     "tesseract-sponge"   -> LevelConfig(
       ResourceLimits.tesseractSpongeLevel.warnAt, ResourceLimits.tesseractSpongeLevel.max,
-      TesseractSpongeMesh.estimatedTriangles),
+      SceneCost.tesseractSpongeTriangles),
   )
 
   private def warnIfHighLevel(spec: ObjectSpec): Unit =

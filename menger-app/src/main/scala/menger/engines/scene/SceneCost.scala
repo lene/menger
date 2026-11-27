@@ -5,7 +5,6 @@ import menger.geometry.LevelMix
 import menger.objects.SpongeMesh
 import menger.objects.higher_d.NCube
 import menger.objects.higher_d.NdSponge
-import menger.objects.higher_d.TesseractSpongeMesh
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
 
@@ -38,9 +37,19 @@ object SceneCost:
   object CausticsLoad:
     val None: CausticsLoad = CausticsLoad(0L, 0L)
 
+  private val TesseractDimension = 4
+
+  /** The triangles of a `tesseract-sponge` at a whole level: its faces are the n-sponge's, which
+    * a recurrence counts exactly without building a mesh (24 * 48^level over-counted them 3.2
+    * times at level 3). Saturates, as the faces do. */
+  def tesseractSpongeTriangles(level: Int): Long =
+    saturatingTimes(
+      NdSponge.faceCount(TesseractDimension, level, NdSponge.DefaultMaxCentreCoordinates),
+      ResourceLimits.TrianglesPerFace)
+
   private val levelTriangles: Map[String, Int => Long] = Map(
     "sponge"                   -> SpongeMesh.triangleCount,
-    "tesseract-sponge"         -> TesseractSpongeMesh.estimatedTriangles,
+    "tesseract-sponge"         -> tesseractSpongeTriangles,
   )
 
   /** Triangles one object holds. A fractional level keeps both whole levels (the level mix

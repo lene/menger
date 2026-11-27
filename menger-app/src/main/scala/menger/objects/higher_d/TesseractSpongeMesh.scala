@@ -8,15 +8,9 @@ import menger.common.Vector
   * similar to the 3D Menger sponge approach. At each level, the tesseract
   * is divided into 3^4 = 81 sub-tesseracts, and interior cubes are removed.
   *
-  * Face count growth, an upper bound: 24 * 48^level
-  * - Level 0: 24 faces (basic tesseract)
-  * - Level 1: 1,152 faces
-  * - Level 2: 55,296 faces
-  * - Level 3: 2,654,208 faces
-  * - Level 4: 127,401,984 faces
-  *
   * The mesh draws each face once, and only where the boundary of the sponge bends
-  * (lene/menger#202): 24, 576, 19,968 and 835,584 faces at levels 0 to 3.
+  * (lene/menger#202): 24, 576, 19,968 and 835,584 faces at levels 0 to 3, counted exactly by
+  * `NdSponge.faceCount(4, level, 1)` (`SceneCost.tesseractSpongeTriangles` doubles it).
   */
 object TesseractSpongeMesh:
 
@@ -51,27 +45,3 @@ object TesseractSpongeMesh:
       rotYW = rotYW,
       rotZW = rotZW
     )
-
-  /** Estimate number of 4D faces for a given level.
-    *
-    * Formula: 24 * 48^level
-    * where 24 is the base tesseract face count and 48 is the branching factor.
-    *
-    * @param level Recursion depth
-    * @return Estimated number of 4D quad faces
-    */
-  def estimatedFaces(level: Int): Long =
-    if level == 0 then 24L
-    else 24L * math.pow(48, level).toLong
-
-  /** Estimate number of triangles after projection to 3D.
-    *
-    * Each 4D quad face projects to a 3D quad, which is tessellated into 2 triangles.
-    * An upper bound from level 1 on: the mesh keeps shared faces once and drops interior ones
-    * (F55), which this closed form doesn't account for.
-    *
-    * @param level Recursion depth
-    * @return Estimated number of triangles
-    */
-  def estimatedTriangles(level: Int): Long =
-    estimatedFaces(level) * 2
