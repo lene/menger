@@ -204,7 +204,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
       Cube(videoTexture = Some(videoTexture)),
       Sponge(VolumeFilling, level = 1f, videoTexture = Some(videoTexture)),
       Tesseract(videoTexture = Some(videoTexture)),
-      TesseractSponge(VolumeRemoving, level = 1f, videoTexture = Some(videoTexture)),
+      TesseractSponge(level = 1f, videoTexture = Some(videoTexture)),
       PentachoronGasket(level = 1f, videoTexture = Some(videoTexture)),
       Menger4D(level = 1f, videoTexture = Some(videoTexture)),
       HexadecachoronGasket(level = 1f, videoTexture = Some(videoTexture)),
@@ -231,8 +231,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
       Cylinder(), Sponge(VolumeFilling, 1f), Sponge(CubeSponge, 1f),
       Sponge(RecursiveIAS, 1f), Tesseract(), Pentachoron(), Hexadecachoron(),
       Icositetrachoron(), Hecatonicosachoron(), Hexacosichoron(), Hypercube(5),
-      HypercubeSponge(5, VolumeRemoving, 1f), HypercubeSponge(5, SurfaceSubdividing, 1f),
-      TesseractSponge(VolumeRemoving, 1f), TesseractSponge(SurfaceSubdividing, 1f),
+      HypercubeSponge(5, 1f), TesseractSponge(1f),
       Menger4D(level = 1f), PentachoronGasket(level = 1f), HexadecachoronGasket(level = 1f),
       ParametricSurface(f = (_, _) => Vec3.Zero, uSteps = 1, vSteps = 1),
       Curve(points = Seq(Vec3(0f, 0f, 0f), Vec3(1f, 0f, 0f), Vec3(1f, 1f, 0f), Vec3(0f, 1f, 0f))),
@@ -302,17 +301,13 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     old shouldBe PentachoronGasket(level = 2f)
     old.toObjectSpec.objectType shouldBe "sierpinski4d"
 
-  "TesseractSpongeType" should "have correct type names" in:
-    TesseractSpongeType.VolumeRemoving.objectTypeName shouldBe "tesseract-sponge-volume"
-    TesseractSpongeType.SurfaceSubdividing.objectTypeName shouldBe "tesseract-sponge-surface"
-
   "The 4D objects' scale" should "reach the spec as one factor per axis" in:
     val scale = Some(Scale[4](1f, 1f, 1f, 0.5f))
     val expected = Some(IndexedSeq(1f, 1f, 1f, 0.5f))
     Seq[SceneObject](
       Tesseract(scale = scale), Pentachoron(scale = scale), Hexadecachoron(scale = scale),
       Icositetrachoron(scale = scale), Hexacosichoron(scale = scale),
-      Hecatonicosachoron(scale = scale), TesseractSponge(VolumeRemoving, level = 1f, scale = scale)
+      Hecatonicosachoron(scale = scale), TesseractSponge(level = 1f, scale = scale)
     ).foreach(_.toObjectSpec.scale shouldBe expected)
 
   it should "be absent by default and for an identity Scale" in:
@@ -384,52 +379,51 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     spec.edgeRadius shouldBe Some(0.02f)
     spec.edgeMaterial shouldBe Some(Material.Chrome.toCoreMaterial)
 
-  "TesseractSponge" should "be constructible with type and level" in:
-    val sponge = TesseractSponge(VolumeRemoving, level = 1f)
-    sponge.spongeType shouldBe VolumeRemoving
+  "TesseractSponge" should "be constructible with level" in:
+    val sponge = TesseractSponge(level = 1f)
     sponge.level shouldBe 1f
     sponge.pos shouldBe Vec3.Zero
 
-  it should "be constructible with type, level, and material" in:
-    val sponge = TesseractSponge(SurfaceSubdividing, level = 2f, Material.Glass)
+  it should "be constructible with level and material" in:
+    val sponge = TesseractSponge(level = 2f, Material.Glass)
     sponge.material shouldBe Some(Material.Glass)
 
-  it should "be constructible with type, level, material, and size" in:
-    val sponge = TesseractSponge(VolumeRemoving, level = 1f, Material.Glass, size = 2.0f)
+  it should "be constructible with level, material, and size" in:
+    val sponge = TesseractSponge(level = 1f, Material.Glass, size = 2.0f)
     sponge.size shouldBe 2.0f
 
   it should "be constructible with position" in:
-    val sponge = TesseractSponge(Vec3(4f, 0f, 0f), SurfaceSubdividing, level = 1f)
+    val sponge = TesseractSponge(Vec3(4f, 0f, 0f), level = 1f)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
 
   it should "be constructible with position and material" in:
-    val sponge = TesseractSponge(Vec3(4f, 0f, 0f), VolumeRemoving, level = 1f, Material.Glass)
+    val sponge = TesseractSponge(Vec3(4f, 0f, 0f), level = 1f, Material.Glass)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
     sponge.material shouldBe Some(Material.Glass)
 
   it should "accept projection parameters" in:
     import menger.spec.Projection4DSpec
     val projection = Projection4DSpec(eyeW = 3.0f, screenW = 1.5f)
-    val sponge = TesseractSponge(VolumeRemoving, level = 1f, projection = Some(projection))
+    val sponge = TesseractSponge(level = 1f, projection = Some(projection))
     sponge.projection shouldBe Some(projection)
 
   it should "validate non-negative level" in:
-    an[IllegalArgumentException] should be thrownBy TesseractSponge(VolumeRemoving, level = -1f)
+    an[IllegalArgumentException] should be thrownBy TesseractSponge(level = -1f)
 
   // Usability review 2026-09 (T1#3): the DSL had no upper bound at all -- only the CLI path did.
   it should "reject a level above the hard maximum" in:
     an[IllegalArgumentException] should be thrownBy
-      TesseractSponge(VolumeRemoving, level = (ResourceLimits.tesseractSpongeVolumeLevel.max + 1).toFloat)
+      TesseractSponge(level = (ResourceLimits.tesseractSpongeVolumeLevel.max + 1).toFloat)
 
   it should "accept a level at the hard maximum" in:
     noException should be thrownBy
-      TesseractSponge(VolumeRemoving, level = ResourceLimits.tesseractSpongeVolumeLevel.max.toFloat)
+      TesseractSponge(level = ResourceLimits.tesseractSpongeVolumeLevel.max.toFloat)
 
   it should "validate positive size" in:
-    an[IllegalArgumentException] should be thrownBy TesseractSponge(VolumeRemoving, level = 1f, size = 0f)
+    an[IllegalArgumentException] should be thrownBy TesseractSponge(level = 1f, size = 0f)
 
-  "TesseractSponge.toObjectSpec" should "create correct ObjectSpec with VolumeRemoving type" in:
-    val sponge = TesseractSponge(Vec3(4f, 0f, 0f), VolumeRemoving, level = 1f, Material.Glass, size = 2.0f)
+  "TesseractSponge.toObjectSpec" should "create correct ObjectSpec" in:
+    val sponge = TesseractSponge(Vec3(4f, 0f, 0f), level = 1f, Material.Glass, size = 2.0f)
     val spec = sponge.toObjectSpec
 
     spec.objectType shouldBe "tesseract-sponge-volume"
@@ -440,15 +434,10 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     spec.level shouldBe Some(1f)
     spec.material shouldBe Some(Material.Glass.toCoreMaterial)
 
-  it should "create correct ObjectSpec with SurfaceSubdividing type" in:
-    val sponge = TesseractSponge(SurfaceSubdividing, level = 2f)
-    val spec = sponge.toObjectSpec
-    spec.objectType shouldBe "tesseract-sponge-surface"
-
   it should "include projection when specified" in:
     import menger.spec.Projection4DSpec
     val projection = Projection4DSpec(eyeW = 3.0f, screenW = 1.5f)
-    val sponge = TesseractSponge(VolumeRemoving, level = 1f, projection = Some(projection))
+    val sponge = TesseractSponge(level = 1f, projection = Some(projection))
     val spec = sponge.toObjectSpec
     spec.projection4D shouldBe Some(projection)
 
@@ -463,7 +452,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
       Icositetrachoron(projection = Some(view)),
       Hexacosichoron(projection = Some(view)),
       Hecatonicosachoron(projection = Some(view)),
-      TesseractSponge(VolumeRemoving, level = 1f, projection = Some(view))
+      TesseractSponge(level = 1f, projection = Some(view))
     ).foreach { obj =>
       val spec = obj.toObjectSpec
       withClue(spec.objectType) {
@@ -492,12 +481,12 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     import menger.spec.ProjectionSpec
     val view = Some(ProjectionSpec(5))
     val message = intercept[IllegalArgumentException] {
-      TesseractSponge(VolumeRemoving, level = 1.5f, projection = view)
+      TesseractSponge(level = 1.5f, projection = view)
     }.getMessage
     message should include ("tesseract-sponge-volume with a ProjectionSpec needs a whole level")
     message should include ("1.5")
-    TesseractSponge(VolumeRemoving, level = 2f, projection = view).level shouldBe 2f
-    TesseractSponge(VolumeRemoving, level = 1.5f).level shouldBe 1.5f
+    TesseractSponge(level = 2f, projection = view).level shouldBe 2f
+    TesseractSponge(level = 1.5f).level shouldBe 1.5f
 
   "A 4D IFS object" should "still take the 4D shorthand" in:
     import menger.spec.Projection4DSpec

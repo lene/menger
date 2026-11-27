@@ -364,7 +364,7 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
     spec.edgeRadius should not be empty
     spec.material should not be empty
 
-  it should "load PenteractSpongeBreath as an animated 5D surface sponge (menger#166)" in:
+  it should "load PenteractSpongeBreath as an animated 5D sponge (menger#166)" in:
     val fn = extractAnimatedFn(SceneLoader.load("examples.dsl.PenteractSpongeBreath"))
     val duration = examples.dsl.PenteractSpongeBreath.durationSeconds
     duration shouldBe 16f
@@ -374,7 +374,7 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
       scene.lights should have length 2
       val spec = scene.objects.head.toObjectSpec
       (spec.objectType, spec.dimension, spec.maxCentreCoordinates) shouldBe
-        (("n-sponge-surface", Some(5), Some(1)))
+        (("n-sponge-volume", Some(5), Some(1)))
       spec.edgeRadius shouldBe None
       spec.material should not be empty
 
@@ -407,11 +407,9 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
       material.color.a shouldBe 1f
     }
 
-  it should "keep PenteractSpongeBreath within the level limit of a 5D surface sponge" in:
+  it should "keep PenteractSpongeBreath within the level limit of a 5D sponge" in:
     val fn = extractAnimatedFn(SceneLoader.load("examples.dsl.PenteractSpongeBreath"))
-    val limit = menger.dsl.ResourceLimits.ndSpongeLevel(
-      menger.objects.higher_d.NdSpongeVariant.Surface, 5
-    ).max
+    val limit = menger.dsl.ResourceLimits.ndSpongeLevel(5).max
     limit should be >= 2
     (0 to 160).foreach { step =>
       val level = fn(step * 0.1f).objects.head.toObjectSpec.level.get

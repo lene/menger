@@ -14,14 +14,14 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.isValid("cube-sponge") shouldBe true
     ObjectType.isValid("tesseract") shouldBe true
     ObjectType.isValid("tesseract-sponge") shouldBe true
-    ObjectType.isValid("tesseract-sponge-2") shouldBe true
+    ObjectType.isValid("tesseract-sponge-volume") shouldBe true
     ObjectType.isValid("menger4d") shouldBe true
 
   it should "be case-insensitive" in:
     ObjectType.isValid("SPHERE") shouldBe true
     ObjectType.isValid("Tesseract") shouldBe true
     ObjectType.isValid("TESSERACT-SPONGE") shouldBe true
-    ObjectType.isValid("Tesseract-Sponge-2") shouldBe true
+    ObjectType.isValid("Tesseract-Sponge-Volume") shouldBe true
 
   it should "reject invalid types" in:
     ObjectType.isValid("unknown") shouldBe false
@@ -30,7 +30,10 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.isValid("tesseract-cube") shouldBe false
 
   it should "reject the removed sponge types, which are not even aliases (RemovedTypesSuite)" in:
-    Seq("sponge-surface", "sponge-2").foreach { removed =>
+    Seq(
+      "sponge-surface", "sponge-2", "tesseract-sponge-surface", "tesseract-sponge-2",
+      "n-sponge-surface"
+    ).foreach { removed =>
       ObjectType.isValid(removed) shouldBe false
       ObjectType.isDeprecated(removed) shouldBe false
     }
@@ -50,19 +53,19 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.isSponge("cube") shouldBe false
     ObjectType.isSponge("tesseract") shouldBe false
     ObjectType.isSponge("tesseract-sponge") shouldBe false
-    ObjectType.isSponge("tesseract-sponge-2") shouldBe false
+    ObjectType.isSponge("tesseract-sponge-volume") shouldBe false
 
   // === Hypercube Classification Tests ===
 
   "ObjectType.isProjected4D" should "identify 4D hypercube types" in:
     ObjectType.isProjected4D("tesseract") shouldBe true
     ObjectType.isProjected4D("tesseract-sponge") shouldBe true
-    ObjectType.isProjected4D("tesseract-sponge-2") shouldBe true
+    ObjectType.isProjected4D("tesseract-sponge-volume") shouldBe true
 
   it should "be case-insensitive" in:
     ObjectType.isProjected4D("TESSERACT") shouldBe true
     ObjectType.isProjected4D("Tesseract-Sponge") shouldBe true
-    ObjectType.isProjected4D("TESSERACT-SPONGE-2") shouldBe true
+    ObjectType.isProjected4D("TESSERACT-SPONGE-VOLUME") shouldBe true
 
   it should "not classify 3D types as hypercubes" in:
     ObjectType.isProjected4D("sphere") shouldBe false
@@ -74,12 +77,12 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
 
   "ObjectType.is4DSponge" should "identify 4D sponge types" in:
     ObjectType.is4DSponge("tesseract-sponge") shouldBe true
-    ObjectType.is4DSponge("tesseract-sponge-2") shouldBe true
+    ObjectType.is4DSponge("tesseract-sponge-volume") shouldBe true
 
   it should "be case-insensitive" in:
     ObjectType.is4DSponge("TESSERACT-SPONGE") shouldBe true
-    ObjectType.is4DSponge("Tesseract-Sponge-2") shouldBe true
-    ObjectType.is4DSponge("TESSERACT-SPONGE-2") shouldBe true
+    ObjectType.is4DSponge("Tesseract-Sponge-Volume") shouldBe true
+    ObjectType.is4DSponge("TESSERACT-SPONGE-VOLUME") shouldBe true
 
   it should "not classify non-4D-sponge types" in:
     ObjectType.is4DSponge("tesseract") shouldBe false
@@ -99,7 +102,7 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.isSpongeOrCube("sphere") shouldBe false
     ObjectType.isSpongeOrCube("tesseract") shouldBe false
     ObjectType.isSpongeOrCube("tesseract-sponge") shouldBe false
-    ObjectType.isSpongeOrCube("tesseract-sponge-2") shouldBe false
+    ObjectType.isSpongeOrCube("tesseract-sponge-volume") shouldBe false
 
   // === Valid Types String Tests ===
 
@@ -112,7 +115,7 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     validStr should include("tesseract")
     validStr should include("parametric")
     validStr should include("tesseract-sponge-volume")
-    validStr should include("tesseract-sponge-surface")
+    validStr should not include "tesseract-sponge-surface"
 
   // === Mutual Exclusivity Tests ===
 
@@ -135,8 +138,8 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.is4DSponge("tesseract-sponge") shouldBe true
     ObjectType.isProjected4D("tesseract-sponge") shouldBe true
 
-    ObjectType.is4DSponge("tesseract-sponge-2") shouldBe true
-    ObjectType.isProjected4D("tesseract-sponge-2") shouldBe true
+    ObjectType.is4DSponge("tesseract-sponge-volume") shouldBe true
+    ObjectType.isProjected4D("tesseract-sponge-volume") shouldBe true
 
   // === Constants Access Tests ===
 
@@ -148,7 +151,6 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.VALID_TYPES should contain("tesseract")
     ObjectType.VALID_TYPES should contain("parametric")
     ObjectType.VALID_TYPES should contain("tesseract-sponge-volume")
-    ObjectType.VALID_TYPES should contain("tesseract-sponge-surface")
     ObjectType.VALID_TYPES should contain("sponge-recursive-ias")
     ObjectType.VALID_TYPES should contain("tetrahedron")
     ObjectType.VALID_TYPES should contain("octahedron")
@@ -168,8 +170,7 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.VALID_TYPES should contain("curve")
     ObjectType.VALID_TYPES should contain("lsystem")
     ObjectType.VALID_TYPES should contain("n-sponge-volume")
-    ObjectType.VALID_TYPES should contain("n-sponge-surface")
-    ObjectType.VALID_TYPES.size shouldBe 29
+    ObjectType.VALID_TYPES.size shouldBe 27
 
   // menger#156: a cylinder mixes with meshes like the other analytic primitives, and only it
   // is shaded opaque whatever its material.
@@ -194,15 +195,13 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
     ObjectType.PROJECTED_4D_TYPES should contain("120-cell")
     ObjectType.PROJECTED_4D_TYPES should contain("600-cell")
     ObjectType.PROJECTED_4D_TYPES should contain("tesseract-sponge-volume")
-    ObjectType.PROJECTED_4D_TYPES should contain("tesseract-sponge-surface")
-    ObjectType.PROJECTED_4D_TYPES.size shouldBe 8
+    ObjectType.PROJECTED_4D_TYPES.size shouldBe 7
 
   // === Deprecated Aliases Tests ===
 
   "ObjectType.normalize" should "map deprecated names to canonical names" in:
     ObjectType.normalize("sponge") shouldBe "sponge-volume"
     ObjectType.normalize("tesseract-sponge") shouldBe "tesseract-sponge-volume"
-    ObjectType.normalize("tesseract-sponge-2") shouldBe "tesseract-sponge-surface"
 
   it should "leave canonical names unchanged" in:
     ObjectType.normalize("sponge-volume") shouldBe "sponge-volume"
@@ -211,12 +210,11 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
 
   it should "be case-insensitive" in:
     ObjectType.normalize("SPONGE") shouldBe "sponge-volume"
-    ObjectType.normalize("Tesseract-Sponge-2") shouldBe "tesseract-sponge-surface"
+    ObjectType.normalize("Tesseract-Sponge") shouldBe "tesseract-sponge-volume"
 
   "ObjectType.isDeprecated" should "identify deprecated names" in:
     ObjectType.isDeprecated("sponge") shouldBe true
     ObjectType.isDeprecated("tesseract-sponge") shouldBe true
-    ObjectType.isDeprecated("tesseract-sponge-2") shouldBe true
 
   it should "not flag canonical names as deprecated" in:
     ObjectType.isDeprecated("sponge-volume") shouldBe false

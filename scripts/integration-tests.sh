@@ -549,7 +549,6 @@ test_basic_objects() {
     run_test "sphere" --objects type=sphere:size=0.5 --plane y:-2
     run_test "cube" --objects type=cube:size=0.5 --plane y:-2
     run_test "sponge-volume" --objects type=sponge-volume:level=1:size=0.5 --plane y:-2
-    run_test "sponge-surface" --objects type=sponge-surface:level=1:size=0.5 --plane y:-2
     run_test "sponge-recursive-ias" --objects type=sponge-recursive-ias:level=2:size=0.5 --plane y:-2
     # menger#55: a fractional level fades only the coarse level's hole caps
     # (seen from above a corner, so the half-faded level-2 holes on two faces show)
@@ -940,23 +939,17 @@ test_4d_sponges() {
     # constant-wrong-normal bug ship undetected.
     run_test "tesseract-sponge level 2" --plane y:-2 \
         --objects type=tesseract-sponge:level=2:pos=0,0,0:size=0.8
-    run_test "tesseract-sponge-2 level 0" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=0:pos=0,0,0:size=0.8
-    run_test "tesseract-sponge-2 level 1" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=1:pos=0,0,0:size=0.8
     run_test "tesseract-sponge with rotation" --plane y:-2 \
         --objects type=tesseract-sponge:level=1:rot-xw=45:rot-yw=30:size=0.8
     run_test_hd "tesseract-sponge with material" --plane y:-2 \
         --objects type=tesseract-sponge:level=1:material=glass:size=1.6
-    run_test "tesseract-sponge-2 with color" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=1:color=#FF4488:size=0.8
     run_test "tesseract-sponge with edges" --plane y:-2 \
         --objects type=tesseract-sponge:level=1:edge-material=chrome:edge-radius=0.015:size=0.8
     run_test "mixed 4D sponge + tesseract" --plane y:-2 \
         --objects type=tesseract-sponge:level=1:pos=-1.5,0,0:size=0.5 \
         --objects type=tesseract:pos=1.5,0,0:size=0.5
     run_test "mixed 4D sponge + 3D sphere" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=1:pos=-0.9,0,0:size=1.2 \
+        --objects type=tesseract-sponge:level=1:pos=-0.9,0,0:size=1.2 \
         --objects type=sphere:pos=1.5,0,0:size=0.5
 
     # Fractional level tests (hole caps fading in, F35). The tesseract-sponge scenes are
@@ -967,14 +960,10 @@ test_4d_sponges() {
         --objects type=tesseract-sponge:level=1.25:size=1.6
     run_test "fractional level 1.5 (tesseract-sponge)" --plane y:-2 \
         --objects type=tesseract-sponge:level=1.5:size=1.6
-    run_test "fractional level 1.75 (tesseract-sponge-2)" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=1.75:size=1.2
-    run_test "fractional level 0.9 (tesseract-sponge-2)" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=0.9:size=1.2
     run_test_hd "fractional level with material" --plane y:-2 \
         --objects type=tesseract-sponge:level=1.5:material=glass:size=1.6
     run_test "fractional level with rotation" --plane y:-2 \
-        --objects type=tesseract-sponge-2:level=1.3:rot-xw=30:rot-yw=20:size=1.2
+        --objects type=tesseract-sponge:level=1.3:rot-xw=30:rot-yw=20:size=1.2
     run_test "mixed fractional + integer levels" --plane y:-2 \
         --objects type=tesseract-sponge:level=1.5:pos=-1.2,0,0:size=0.5 \
         --objects type=tesseract-sponge:level=1:pos=1.2,0,0:size=0.5
@@ -1109,21 +1098,9 @@ test_3d_fractional_sponges() {
     run_test "sponge-volume fractional level 1.75" --plane y:-2 \
         --objects type=sponge-volume:level=1.75:size=0.8
 
-    # SpongeBySurface fractional levels
-    run_test "sponge-surface fractional level 0.5" --plane y:-2 \
-        --objects type=sponge-surface:level=0.5:size=0.8
-    run_test "sponge-surface fractional level 1.25" --plane y:-2 \
-        --objects type=sponge-surface:level=1.25:size=0.8
-    run_test "sponge-surface fractional level 1.5" --plane y:-2 \
-        --objects type=sponge-surface:level=1.5:size=0.8
-    run_test "sponge-surface fractional level 1.75" --plane y:-2 \
-        --objects type=sponge-surface:level=1.75:size=0.8
-
     # Fractional levels with materials
     run_test "sponge-volume fractional with glass" --plane y:-2 \
         --objects type=sponge-volume:level=1.5:material=glass:size=0.8
-    run_test "sponge-surface fractional with chrome" --plane y:-2 \
-        --objects type=sponge-surface:level=1.5:material=chrome:size=0.8
     run_test "sponge-volume fractional with color" --plane y:-2 \
         --objects type=sponge-volume:level=1.3:color=#FF4488:size=0.8
 
@@ -1133,22 +1110,17 @@ test_3d_fractional_sponges() {
     # the Platonic fractals exist (backlog B-PLATOFRAC).
     run_test "two crossing glass sponges fractional 0.2 and 1.3" --plane y:-1.2 \
         --objects type=sponge-volume:level=0.2:size=1.6:material=glass:color=#7799FF \
-        --objects type=sponge-surface:level=1.3:pos=0.35,0.15,1.3:size=1.0:material=glass:color=#FF7777 \
+        --objects type=sponge-volume:level=1.3:pos=0.35,0.15,1.3:size=1.0:material=glass:color=#FF7777 \
         --camera-pos 0.5,0.8,4.4 --camera-lookat 0,0,0
 
     # Mixed fractional and integer levels
     run_test "mixed sponge-volume fractional + integer" --plane y:-2 \
         --objects type=sponge-volume:level=1.5:pos=-1.2,0,0:size=0.5 \
         --objects type=sponge-volume:level=1:pos=1.2,0,0:size=0.5
-    run_test "mixed sponge-surface types different levels" --plane y:-2 \
-        --objects type=sponge-surface:level=1.25:pos=-1.2,0,0:size=0.5 \
-        --objects type=sponge-surface:level=1.75:pos=1.2,0,0:size=0.5
 
     # Edge cases
     run_test "sponge-volume very small fractional part" --plane y:-2 \
         --objects type=sponge-volume:level=1.01:size=0.8
-    run_test "sponge-surface fractional near 1.0" --plane y:-2 \
-        --objects type=sponge-surface:level=1.99:size=0.8
 }
 
 test_file_output() {
@@ -1273,7 +1245,7 @@ test_t_animation() {
         --scene examples.dsl.PenteractFold --t 3
     run_test "t-animation freeze-frame PenteractFold scale 1" \
         --scene examples.dsl.PenteractFold --t 6
-    # The 5D surface sponge breathing between level 0 and 2 (menger#166), opaque throughout:
+    # The 5D sponge breathing between level 0 and 2 (menger#166), opaque throughout:
     # level 0.5 (chrome turning grey, hole caps fading in), level 1 and level 2 (grey plastic),
     # at t = 2.6108146, 4 and 8 of the 16 s loop. The level is 2 * smoothstep(t / 8) up to
     # t = 8, so level 1 is at t = 4 and level 0.5 where 3x^2 - 2x^3 = 0.25, x = t / 8.
@@ -1287,14 +1259,10 @@ test_t_animation() {
     # a film with gold edges, the sponges in blue-tinted glass so the inner cells show.
     run_test "DSL PenteractStill" --scene examples.dsl.stills.PenteractStill
     run_test "DSL HexeractStill" --scene examples.dsl.stills.HexeractStill
-    run_test "DSL PenteractSpongeSurface1" --scene examples.dsl.stills.PenteractSpongeSurface1
-    run_test "DSL PenteractSpongeSurface2" --scene examples.dsl.stills.PenteractSpongeSurface2
     run_test "DSL PenteractSpongeVolume1" --scene examples.dsl.stills.PenteractSpongeVolume1
-    run_test "DSL HexeractSpongeSurface1" --scene examples.dsl.stills.HexeractSpongeSurface1
-    run_test "DSL HexeractSpongeSurface2" --scene examples.dsl.stills.HexeractSpongeSurface2
     run_test "DSL HexeractSpongeVolume1" --scene examples.dsl.stills.HexeractSpongeVolume1
 
-    # The dimension ladder (menger#160, top dimension 6, a cycle of 202.74 s): t = 0 and the middle of
+    # The dimension ladder (menger#160, top dimension 6, a cycle of 187.58 s): t = 0 and the middle of
     # each segment worth a frame, in seconds. These t values are the one place the frames are
     # defined: DimensionLadderSuite checks that each falls in the segment its name says, and
     # manual-test.sh uses the same values. The scene needs the Kiara HDRI, so each frame is
@@ -1307,13 +1275,13 @@ test_t_animation() {
     name="t-animation freeze-frame DimensionLadder fold 4D"        # Fold(4), middle
     require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 51.15789
     name="t-animation freeze-frame DimensionLadder breath 4D"      # Breath(4), middle
-    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 75.78947
+    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 72
     name="t-animation freeze-frame DimensionLadder fold 5D"        # Fold(5), middle
-    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 100.42105
+    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 92.84211
     name="t-animation freeze-frame DimensionLadder breath 6D"      # Breath(6), the top, middle
-    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 159.15789
+    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 144
     name="t-animation freeze-frame DimensionLadder descent"        # the descent, middle (Collapse 5)
-    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 184.73684
+    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 169.57895
 
     # Multi-frame animation: 3 frames for speed
     local temp_dir
@@ -1695,8 +1663,11 @@ test_error_handling() {
         --objects type=tesseract:eye-w=1.0:screen-w=2.0 --plane y:-2
     run_test_should_fail "tesseract-sponge missing level" \
         --objects type=tesseract-sponge:pos=0,0,0 --plane y:-2
-    run_test_should_fail "tesseract-sponge-2 missing level" \
-        --objects type=tesseract-sponge-2:pos=0,0,0 --plane y:-2
+    # The removed surface-subdivision sponges (lene/menger#202, AD-38) are refused with a hint
+    run_test_should_fail "removed type sponge-surface" \
+        --objects type=sponge-surface:level=1 --plane y:-2
+    run_test_should_fail "removed type tesseract-sponge-2" \
+        --objects type=tesseract-sponge-2:level=1 --plane y:-2
     run_test_should_fail "tesseract-sponge negative level" \
         --objects type=tesseract-sponge:level=-1 --plane y:-2
     run_test_should_fail "headless with timeout" \

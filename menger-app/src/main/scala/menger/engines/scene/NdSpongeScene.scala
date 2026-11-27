@@ -6,10 +6,9 @@ import menger.dsl.ResourceLimits
 import menger.failure.Fail
 import menger.objects.higher_d.IndexedMeshN
 import menger.objects.higher_d.NdSponge
-import menger.objects.higher_d.NdSpongeVariant
 import menger.spec.ObjectSpec
 
-/** What the engines draw of an `n-sponge-volume` or `n-sponge-surface` spec (menger#166): the
+/** What the engines draw of an `n-sponge-volume` spec (menger#166): the
   * nD Menger sponge of the spec's dimension, level and `maxCentreCoordinates`, seen through the
   * spec's [[menger.spec.ProjectionSpec]] on the CPU path.
   *
@@ -18,8 +17,8 @@ import menger.spec.ObjectSpec
   * it once and only projects it again. */
 object NdSpongeScene:
 
-  // variant, dimension, whole level, k, whether it is the hole-cap mesh
-  private type Key = (NdSpongeVariant, Int, Int, Int, Boolean)
+  // dimension, whole level, k, whether it is the hole-cap mesh
+  private type Key = (Int, Int, Int, Boolean)
 
   // Bounded by the faces retained, not by a count of entries: a scene of several sponges, or
   // an animation through levels 0 to 2 and their hole caps, keeps every mesh it re-projects,
@@ -30,11 +29,6 @@ object NdSpongeScene:
 
   /** The faces the memo holds now. */
   private[scene] def retainedFaces: Long = memo.retainedWeight
-
-  def variantOf(spec: ObjectSpec): NdSpongeVariant =
-    NdSpongeVariant.fromObjectType(spec.objectType).getOrElse(
-      Fail.internal(s"${spec.objectType} is not an n-sponge type")
-    )
 
   def maxCentreCoordinatesOf(spec: ObjectSpec): Int =
     spec.maxCentreCoordinates.getOrElse(NdSponge.DefaultMaxCentreCoordinates)
@@ -48,10 +42,9 @@ object NdSpongeScene:
     * memo when a recent call built them. */
   def mesh(spec: ObjectSpec, holeCaps: Boolean): IndexedMeshN =
     val n = NCubeScene.dimensionOf(spec)
-    val key: Key =
-      (variantOf(spec), n, wholeLevelOf(spec), maxCentreCoordinatesOf(spec), holeCaps)
+    val key: Key = (n, wholeLevelOf(spec), maxCentreCoordinatesOf(spec), holeCaps)
     memo.getOrElseUpdate(key) {
-      val sponge = NdSponge(key._1, n, key._3, key._4)
+      val sponge = NdSponge.volume(n, key._2, key._3)
       if holeCaps then sponge.holeCaps else sponge
     }
 

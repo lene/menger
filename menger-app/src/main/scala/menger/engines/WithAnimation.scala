@@ -604,8 +604,8 @@ object WithAnimation:
 
     override def close(): Unit = loader.close()
 
-  /** Eligibility: every spec is a 4D-projected type (tesseract, tesseract-sponge,
-    * tesseract-sponge-2). Recursive-IAS sponges and non-4D meshes block the
+  /** Eligibility: every spec is a 4D-projected type (tesseract, tesseract-sponge).
+    * Recursive-IAS sponges and non-4D meshes block the
     * fast path because their slot mapping isn't 1:1. */
   def is4DOnlyTriangleMeshScene(specs: List[ObjectSpec]): Boolean =
     specs.nonEmpty && specs.forall(s =>

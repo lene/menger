@@ -9,9 +9,11 @@ import menger.spec.Projection4DSpec
  * Animated 4D Menger sponge (glass) with HDR environment map and Reinhard tone mapping.
  *
  * Animation (t: 0 → 3):
- *   t ∈ [0,1]: level 1→2, XW rotation sweeps 0°→90°
- *   t ∈ [1,2]: level 2→3, YW rotation sweeps 0°→90° (XW held at 90°)
- *   t ∈ [2,3]: level 3→4, ZW rotation sweeps 0°→90° (XW+YW held at 90°)
+ *   t ∈ [0,1]: XW rotation sweeps 0°→90°
+ *   t ∈ [1,2]: YW rotation sweeps 0°→90° (XW held at 90°)
+ *   t ∈ [2,3]: ZW rotation sweeps 0°→90° (XW+YW held at 90°)
+ *   the level grows steadily from 1 to 3 over the whole animation (level 4 of the volume
+ *   sponge is 35M faces, over the scene's triangle budget)
  *
  * The glass material reveals the 4D projection geometry through refraction.
  * Cliffside HDR (high-contrast midday sun) makes tone mapping visible.
@@ -29,7 +31,7 @@ object FractalWithHDR:
 
   def scene(t: Float): Scene =
     val tClamped = math.max(0f, math.min(t, 3f))
-    val level = 1f + tClamped
+    val level = 1f + 2f * tClamped / 3f
     val rotXW = if tClamped < 1f then tClamped * 90f else 90f
     val rotYW = if tClamped < 1f then 0f else if tClamped < 2f then (tClamped - 1f) * 90f else 90f
     val rotZW = if tClamped < 2f then 0f else (tClamped - 2f) * 90f
@@ -41,7 +43,6 @@ object FractalWithHDR:
       ),
       objects = List(
         TesseractSponge(
-          spongeType = SurfaceSubdividing,
           level      = level,
           material   = Some(Material.Glass),
           size       = 2.0f,

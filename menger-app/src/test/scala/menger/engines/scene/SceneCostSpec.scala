@@ -9,7 +9,6 @@ import menger.dsl.RenderSettings
 import menger.dsl.ResourceLimits
 import menger.objects.SpongeByVolume
 import menger.objects.higher_d.NdSponge
-import menger.objects.higher_d.NdSpongeVariant
 import menger.spec.ObjectSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -86,44 +85,33 @@ class SceneCostSpec extends AnyFlatSpec with Matchers:
     an[IllegalArgumentException] should be thrownBy Menger4D(level = tooHigh)
     an[IllegalArgumentException] should be thrownBy HexadecachoronGasket(level = tooHigh)
 
-  // menger#166: an n-sponge's triangles are two per face. The volume's faces are counted
-  // exactly; the surface's cost is the bound of its faces below the budget, and above it, within
-  // the bound's headroom, the faces counted on keys (menger#183: nothing is built).
-  private def ndSponge(
-    variant: NdSpongeVariant, n: Int, level: Float, k: Int = 1
-  ): ObjectSpec =
+  // menger#166: an n-sponge's triangles are two per face, and its faces are counted exactly
+  // (menger#183: nothing is built).
+  private def ndSponge(n: Int, level: Float, k: Int = 1): ObjectSpec =
     ObjectSpec(
-      objectType = variant.objectTypeName,
+      objectType = "n-sponge-volume",
       level = Some(level), dimension = Some(n), maxCentreCoordinates = Some(k)
     )
 
   private val TrianglesPerFace = ResourceLimits.TrianglesPerFace
   private val Budget = ResourceLimits.sceneMaxTriangles
 
-  "SceneCost for an n-sponge" should "cost its bound of faces when that is within the budget" in:
-    val spec = ndSponge(NdSpongeVariant.Surface, 5, 2f)
-    val bound = NdSponge.upperBoundFaces(NdSpongeVariant.Surface, 5, 2, 1)
-    bound * TrianglesPerFace should be <= Budget
-    SceneCost.triangles(spec) shouldBe TrianglesPerFace * bound
-    SceneCost.triangles(spec) should be >= TrianglesPerFace * 28160L
-
-  it should "count the faces exactly when only the sum of the bounds is over the budget" in:
-    // 6D surface, level 3: the bound is 3,317,760 faces (6.6M triangles, within the 16M budget),
-    // the sponge has 2,426,880 faces. Three of them: 19.9M triangles by their bounds, over the
-    // budget, and 14.6M in fact, which fits.
-    val spec = ndSponge(NdSpongeVariant.Surface, 6, 3f)
-    val bound = NdSponge.upperBoundFaces(NdSpongeVariant.Surface, 6, 3, 1)
-    bound * TrianglesPerFace should be <= Budget
-    SceneCost.triangles(spec) shouldBe TrianglesPerFace * bound
-    val scene = List.fill(3)(spec)
-    scene.map(SceneCost.triangles).sum should be > Budget
-    SceneCost.estimate(scene, 1, SceneCost.CausticsLoad.None).triangles shouldBe
-      3 * TrianglesPerFace * 2426880L
+  "SceneCost for an n-sponge" should "count the faces exactly, however loose the bound" in:
+    // 5D, level 2: 1,003,520 faces by the bound, 320,000 in fact (the squares where the boundary
+    // bends, menger#202), so that nine of them are 5.8M triangles, 18M by their bounds.
+    val spec = ndSponge(5, 2f)
+    NdSponge.upperBoundFaces(5, 2, 1) should be > 320000L
+    SceneCost.triangles(spec) shouldBe TrianglesPerFace * 320000L
+    val scene = List.fill(9)(spec)
+    val estimate = SceneCost.estimate(scene, 1, SceneCost.CausticsLoad.None)
+    estimate.triangles shouldBe 9 * TrianglesPerFace * 320000L
+    estimate.fittingLevel shouldBe None
     fits(scene) shouldBe true
+    SceneCost.checkTriangles(scene) shouldBe Right(())
 
   it should "refuse a level whose exact count is over the budget, and name the level that fits" in:
     // 6D volume, level 2, has 4,546,560 faces: one fits, two do not (18.2M triangles).
-    val spec = ndSponge(NdSpongeVariant.Volume, 6, 2f)
+    val spec = ndSponge(6, 2f)
     SceneCost.triangles(spec) shouldBe TrianglesPerFace * 4546560L
     fits(List(spec)) shouldBe true
     fits(List(spec, spec)) shouldBe false
@@ -135,104 +123,58 @@ class SceneCostSpec extends AnyFlatSpec with Matchers:
 
   it should "refuse a level past the bound's headroom without building it" in:
     // 7D volume, level 2: 223M faces by the bound, far over 4x the budget; a build would not fit.
-    val spec = ndSponge(NdSpongeVariant.Volume, 7, 2f)
-    val bound = NdSponge.upperBoundFaces(NdSpongeVariant.Volume, 7, 2, 1)
+    val spec = ndSponge(7, 2f)
+    val bound = NdSponge.upperBoundFaces(7, 2, 1)
     ResourceLimits.ndSpongeBoundAdmits(bound) shouldBe false
     SceneCost.triangles(spec) should be > Budget
     fits(List(spec)) shouldBe false
     SceneCost.fittingLevel(List(spec)).map(_.level) shouldBe Some(1)
 
   it should "count a fractional level as both whole levels, the upper one too" in:
-    val lower = ndSponge(NdSpongeVariant.Surface, 5, 1f)
-    val upper = ndSponge(NdSpongeVariant.Surface, 5, 2f)
-    SceneCost.triangles(ndSponge(NdSpongeVariant.Surface, 5, 1.4f)) shouldBe
+    val lower = ndSponge(5, 1f)
+    val upper = ndSponge(5, 2f)
+    SceneCost.triangles(ndSponge(5, 1.4f)) shouldBe
       SceneCost.triangles(lower) + SceneCost.triangles(upper)
 
   it should "not build a mesh to cost a sponge" in:
     // the counter is per thread and `estimate` runs on this one: no other suite moves it
     val before = NdSponge.meshesBuiltOnThisThread
-    SceneCost.estimate(
-      List.fill(3)(ndSponge(NdSpongeVariant.Surface, 6, 3f)), 1, SceneCost.CausticsLoad.None
-    )
-    SceneCost.estimate(
-      List(ndSponge(NdSpongeVariant.Volume, 6, 2f)), 1, SceneCost.CausticsLoad.None
-    )
+    SceneCost.estimate(List(ndSponge(6, 2f)), 1, SceneCost.CausticsLoad.None)
+    SceneCost.estimate(List.fill(3)(ndSponge(5, 2f)), 1, SceneCost.CausticsLoad.None)
     NdSponge.meshesBuiltOnThisThread shouldBe before
 
-  it should "stop counting surface sponges once the counted sum is over the budget" in:
-    // a 6D volume sponge of level 2 (9.1M triangles, exact) and four 5D ones (2.6M) then two
-    // surface sponges (k = 1, 2) whose bounds sum over the budget: the first count (4.9M) takes
-    // the sum over it, the second is not counted and costs its bound; lowering the 6D volume
-    // sponge still makes the scene fit
-    val volume = ndSponge(NdSpongeVariant.Volume, 6, 2f)
-    val smallVolumes = List.fill(4)(ndSponge(NdSpongeVariant.Volume, 5, 2f))
-    val surfaces = (1 to 2).toList.map(k => ndSponge(NdSpongeVariant.Surface, 6, 3f, k))
-    val scene = volume :: smallVolumes ::: surfaces
-    val before = NdSponge.surfaceCountRequestsOnThisThread
-    val estimate = SceneCost.estimate(scene, 1, SceneCost.CausticsLoad.None)
-    NdSponge.surfaceCountRequestsOnThisThread - before shouldBe 1
-    estimate.triangles should be > Budget
-    estimate.fittingLevel should not be empty
-    fits(scene) shouldBe false
-
   it should "fail with a configuration error for a spec without a dimension" in:
-    val spec = ndSponge(NdSpongeVariant.Surface, 5, 1f).copy(dimension = None)
+    val spec = ndSponge(5, 1f).copy(dimension = None)
     a[ConfigurationException] should be thrownBy SceneCost.triangles(spec)
-
-  // The volume is counted exactly however loose its bound is: 5D volume at level 2 has 1,003,520
-  // faces by the bound and 320,000 in fact (the squares where the boundary bends, menger#202).
-  // Nine of them are 5.8M triangles, 18M by their bounds.
-  it should "count volume sponges exactly, however loose their bound" in:
-    val spec = ndSponge(NdSpongeVariant.Volume, 5, 2f)
-    val scene = List.fill(9)(spec)
-    val estimate = SceneCost.estimate(scene, 1, SceneCost.CausticsLoad.None)
-    estimate.triangles shouldBe 9 * TrianglesPerFace * 320000L
-    estimate.fittingLevel shouldBe None
-    fits(scene) shouldBe true
-    SceneCost.checkTriangles(scene) shouldBe Right(())
 
   it should "still refuse a scene whose exact counts are over the budget" in:
     // 26 x 640,000 = 16.6M triangles in fact; without the 25 others no level of the last fits
-    val scene = List.fill(26)(ndSponge(NdSpongeVariant.Volume, 5, 2f))
+    val scene = List.fill(26)(ndSponge(5, 2f))
     val estimate = SceneCost.estimate(scene, 1, SceneCost.CausticsLoad.None)
     estimate.triangles shouldBe 26 * TrianglesPerFace * 320000L
     SceneCost.check(estimate).left.getOrElse("") should include("triangles in total")
 
   // k > 1 keeps more sub-cubes: the faces differ from k = 1 at the same level (menger#166).
-  it should "count a larger k exactly: 6D surface, level 3, k = 3" in:
-    val spec = ndSponge(NdSpongeVariant.Surface, 6, 3f, k = 3)
-    SceneCost.triangles(spec) shouldBe TrianglesPerFace * 3317760L
-    NdSponge.faceCount(NdSpongeVariant.Surface, 6, 3, 3) should be >
-      NdSponge.faceCount(NdSpongeVariant.Surface, 6, 3, 1)
+  it should "count another k exactly: 5D, level 1, k = 2" in:
+    val spec = ndSponge(5, 1f, k = 2)
+    SceneCost.triangles(spec) shouldBe TrianglesPerFace * NdSponge.faceCount(5, 1, 2)
+    // 2,880 faces, not more than k = 1's 4,160: the squares where the boundary bends
+    NdSponge.faceCount(5, 1, 2) shouldBe 2880L
     fits(List(spec)) shouldBe true
-
-  it should "refuse three of them by their exact count, and name the level that fits" in:
-    val spec = ndSponge(NdSpongeVariant.Surface, 6, 3f, k = 3)
-    fits(List(spec, spec)) shouldBe true
-    val scene = List(spec, spec, spec)
-    SceneCost.estimate(scene, 1, SceneCost.CausticsLoad.None).triangles shouldBe
-      3 * TrianglesPerFace * 3317760L
-    fits(scene) shouldBe false
-    SceneCost.fittingLevel(scene).map(_.level) shouldBe Some(2)
 
   it should "refuse a larger k whose bound is past the headroom, and name the level that fits" in:
     // 6D volume, level 2, k = 2: 59M faces by the bound, which a k = 1 sponge would not have
-    val spec = ndSponge(NdSpongeVariant.Volume, 6, 2f, k = 2)
-    ResourceLimits.ndSpongeBoundAdmits(
-      NdSponge.upperBoundFaces(NdSpongeVariant.Volume, 6, 2, 2)
-    ) shouldBe false
+    val spec = ndSponge(6, 2f, k = 2)
+    ResourceLimits.ndSpongeBoundAdmits(NdSponge.upperBoundFaces(6, 2, 2)) shouldBe false
     fits(List(spec)) shouldBe false
-    fits(List(ndSponge(NdSpongeVariant.Volume, 6, 2f))) shouldBe true
+    fits(List(ndSponge(6, 2f))) shouldBe true
     SceneCost.fittingLevel(List(spec)).map(_.level) shouldBe Some(1)
 
   "The n-sponge level limit" should "admit the highest level by its bound and no higher one" in:
-    for
-      variant <- NdSpongeVariant.values
-      n <- 4 to 8
-    do
-      val max = ResourceLimits.ndSpongeLevel(variant, n).max
-      def boundAt(level: Int) = NdSponge.upperBoundFaces(variant, n, level, 1)
+    for n <- 4 to 8 do
+      val max = ResourceLimits.ndSpongeLevel(n).max
+      def boundAt(level: Int) = NdSponge.upperBoundFaces(n, level, 1)
       ResourceLimits.ndSpongeBoundAdmits(boundAt(max)) shouldBe true
       val next = max + 1
-      if NdSponge.isBuildable(variant, n, next, 1) then
+      if NdSponge.isBuildable(n, next, 1) then
         ResourceLimits.ndSpongeBoundAdmits(boundAt(next)) shouldBe false

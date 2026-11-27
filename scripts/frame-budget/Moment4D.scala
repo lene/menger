@@ -28,8 +28,9 @@ object Moment4D:
   private val objectCentre = Vec3(0f, plinthTopY + 0.01f + objectSize / 2f, 0f)
   // Low, on the far side from the sun, 15 degrees to one side.
   private val cameraOffset = Vec3(-4.0f, -0.25f, -2.04f)
-  // t is the level. It should lie on the 0.25 grid and is valid for 0 to 5; larger values exceed
-  // the level limit of the object type (tesseract-sponge-surface). The level is floored, with a margin
+  // t is the level. It should lie on the 0.25 grid and is valid for 0 to 4; larger values exceed
+  // the level limit of the object type (tesseract-sponge-volume), and level 4 is over the scene's
+  // triangle budget. The level is floored, with a margin
   // for float error, so that the 3 frames of one measurement (t, t + 1/30, t + 2/30) draw the
   // same geometry: a rounded level would step up inside them just below a half step.
   private val levelStepsPerUnit = 4f
@@ -51,7 +52,6 @@ object Moment4D:
           material = Some(Material.matte(Color(0.85f, 0.82f, 0.76f)))
         ),
         TesseractSponge(
-          spongeType = SurfaceSubdividing,
           pos = objectCentre,
           level = quantisedLevel(t),
           material = Some(Material.Glass),

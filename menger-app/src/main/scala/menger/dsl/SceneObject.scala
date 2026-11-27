@@ -3,7 +3,6 @@ package menger.dsl
 import scala.annotation.targetName
 
 import menger.objects.LSystemPresets
-import menger.objects.higher_d.NdSpongeVariant
 import menger.spec.ConeGeometry
 import menger.spec.CurveData
 import menger.spec.CylinderGeometry
@@ -425,11 +424,6 @@ object Sponge:
 export SpongeType.{VolumeFilling, CubeSponge, RecursiveIAS}
 
 
-/** Tesseract sponge type enumeration for DSL */
-enum TesseractSpongeType(val objectTypeName: String):
-  case VolumeRemoving extends TesseractSpongeType("tesseract-sponge-volume")
-  case SurfaceSubdividing extends TesseractSpongeType("tesseract-sponge-surface")
-
 /** Tesseract (4D hypercube) object */
 case class Tesseract(
   pos: Vec3 = Vec3.Zero,
@@ -527,16 +521,15 @@ case class Hypercube(
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** The Menger sponge of `dimension` 4..8 (menger#166): `VolumeRemoving` keeps the sub-cubes of
-  * each 3-split that have at most `maxCentreCoordinates` (k) coordinates in the middle third (1:
-  * rule A, N-2: rule B), `SurfaceSubdividing` is rule S. Level 0 is the n-cube. Drawn on the CPU
+/** The Menger sponge of `dimension` 4..8 (menger#166): it keeps the sub-cubes of each 3-split
+  * that have at most `maxCentreCoordinates` (k) coordinates in the middle third (1: rule A, N-2:
+  * rule B), and draws the squares where its boundary bends. Level 0 is the n-cube. Drawn on the CPU
   * through `projection` (`ProjectionSpec(dimension)` when absent) and re-projected every frame;
   * a fractional level fades the new holes in. The constructor rejects a level above
   * `ResourceLimits.ndSpongeLevel` for the dimension, an upper limit from a cheap bound; whether
   * a scene fits the triangle budget is decided when it loads (`SceneCost`). No edge tubes. */
 case class HypercubeSponge(
   dimension: Int,
-  spongeType: TesseractSpongeType,
   level: Float,
   maxCentreCoordinates: Int = 1,
   pos: Vec3 = Vec3.Zero,
@@ -561,11 +554,11 @@ case class HypercubeSponge(
       s"got $maxCentreCoordinates"
   )
   require(level >= 0f, s"Level must be non-negative, got $level")
-  private val levelLimit = ResourceLimits.ndSpongeLevel(variant, dimension)
+  private val levelLimit = ResourceLimits.ndSpongeLevel(dimension)
   require(
     level <= levelLimit.max,
     s"HypercubeSponge level $level exceeds the maximum ${levelLimit.max} for dimension " +
-      s"$dimension (${spongeType.toString}, an upper limit from the scene's triangle budget; " +
+      s"$dimension (an upper limit from the scene's triangle budget; " +
       "a scene is checked against the budget when it loads)"
   )
   require(size > 0f, s"Size must be positive, got $size")
@@ -585,21 +578,13 @@ case class HypercubeSponge(
     )
   }
 
-  private def variant: NdSpongeVariant = HypercubeSponge.variantOf(spongeType)
-
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
-      variant.objectTypeName,
+      "n-sponge-volume",
       level = Some(level),
       projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
       scale = ScaleRules.toSpec(scale)
     ).copy(dimension = Some(dimension), maxCentreCoordinates = Some(maxCentreCoordinates))
-
-object HypercubeSponge:
-  /** The DSL's choice of rule as the engine's variant, which names the object type. */
-  def variantOf(spongeType: TesseractSpongeType): NdSpongeVariant = spongeType match
-    case TesseractSpongeType.VolumeRemoving => NdSpongeVariant.Volume
-    case TesseractSpongeType.SurfaceSubdividing => NdSpongeVariant.Surface
 
 // The other regular 4D polytopes, with the same fields and 4D handling as Tesseract. The
 // renderer supported them all along, but only the CLI could create them -- a DSL scene (and so
@@ -760,7 +745,6 @@ case class Hecatonicosachoron(
 
 /** Tesseract sponge fractal object (4D) */
 case class TesseractSponge(
-  spongeType: TesseractSpongeType,
   pos: Vec3 = Vec3.Zero,
   level: Float,
   material: Option[Material] = None,
@@ -782,18 +766,19 @@ case class TesseractSponge(
   require(level >= 0f, s"Level must be non-negative, got $level")
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
-  ResourceLimits.levelLimitByObjectType.get(ObjectType.normalize(spongeType.objectTypeName)).foreach { limit =>
-    require(level <= limit.max,
-      s"${spongeType.objectTypeName} level $level exceeds hard maximum ${limit.max}")
-  }
+  require(
+    level <= ResourceLimits.tesseractSpongeVolumeLevel.max,
+    s"${TesseractSponge.ObjectTypeName} level $level exceeds hard maximum " +
+      ResourceLimits.tesseractSpongeVolumeLevel.max
+  )
   require(
     level == level.floor || !ProjectionRules.hasProjectionSpec(projection),
-    ProjectionSpec.wholeLevelMessage(ObjectType.normalize(spongeType.objectTypeName), level)
+    ProjectionSpec.wholeLevelMessage(TesseractSponge.ObjectTypeName, level)
   )
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
-      ObjectType.normalize(spongeType.objectTypeName),
+      TesseractSponge.ObjectTypeName,
       level = Some(level),
       projection = projection,
       edgeRadius = edgeRadius,
@@ -804,38 +789,36 @@ case class TesseractSponge(
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
 object TesseractSponge:
-  // Type + level (at origin, no material)
-  def apply(spongeType: TesseractSpongeType, level: Float): TesseractSponge =
-    TesseractSponge(spongeType, Vec3.Zero, level)
+  private val ObjectTypeName = "tesseract-sponge-volume"
 
-  // Type + level + material (at origin)
-  @targetName("tesseractSpongeTypeLevelMat")
-  def apply(spongeType: TesseractSpongeType, level: Float, material: Material): TesseractSponge =
-    TesseractSponge(spongeType, Vec3.Zero, level, Some(material))
+  // Level (at origin, no material)
+  def apply(level: Float): TesseractSponge =
+    TesseractSponge(Vec3.Zero, level, None)
 
-  // Type + level + material + size (at origin)
-  @targetName("tesseractSpongeTypeLevelMatSize")
-  def apply(spongeType: TesseractSpongeType, level: Float, material: Material, size: Float): TesseractSponge =
-    TesseractSponge(spongeType, Vec3.Zero, level, Some(material), size = size)
+  // Level + material (at origin)
+  @targetName("tesseractSpongeLevelMat")
+  def apply(level: Float, material: Material): TesseractSponge =
+    TesseractSponge(Vec3.Zero, level, Some(material))
 
-  // Position + type + level
-  @targetName("tesseractSpongePosTypeLevel")
-  def apply(pos: Vec3, spongeType: TesseractSpongeType, level: Float): TesseractSponge =
-    TesseractSponge(spongeType, pos, level)
+  // Level + material + size (at origin)
+  @targetName("tesseractSpongeLevelMatSize")
+  def apply(level: Float, material: Material, size: Float): TesseractSponge =
+    TesseractSponge(Vec3.Zero, level, Some(material), size = size)
 
-  // Position + type + level + material
-  @targetName("tesseractSpongePosTypeLevelMat")
-  def apply(pos: Vec3, spongeType: TesseractSpongeType, level: Float, material: Material): TesseractSponge =
-    TesseractSponge(spongeType, pos, level, Some(material))
+  // Position + level
+  @targetName("tesseractSpongePosLevel")
+  def apply(pos: Vec3, level: Float): TesseractSponge =
+    TesseractSponge(pos, level, None)
 
-  // Position + type + level + material + size
-  @targetName("tesseractSpongePosTypeLevelMatSize")
-  def apply(pos: Vec3, spongeType: TesseractSpongeType, level: Float, material: Material, size: Float): TesseractSponge =
-    TesseractSponge(spongeType, pos, level, Some(material), size = size)
+  // Position + level + material
+  @targetName("tesseractSpongePosLevelMat")
+  def apply(pos: Vec3, level: Float, material: Material): TesseractSponge =
+    TesseractSponge(pos, level, Some(material))
 
-
-// Export TesseractSpongeType values for convenient imports
-export TesseractSpongeType.{VolumeRemoving, SurfaceSubdividing}
+  // Position + level + material + size
+  @targetName("tesseractSpongePosLevelMatSize")
+  def apply(pos: Vec3, level: Float, material: Material, size: Float): TesseractSponge =
+    TesseractSponge(pos, level, Some(material), size = size)
 
 /** 4D Sierpinski gasket of the pentachoron (5-cell), an IFS fractal; was `Sierpinski4D`. */
 case class PentachoronGasket(

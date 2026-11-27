@@ -4,7 +4,6 @@ import scala.annotation.tailrec
 
 import menger.common.Const
 import menger.objects.higher_d.NdSponge
-import menger.objects.higher_d.NdSpongeVariant
 
 /** Central resource ceilings, enforced identically wherever a scene can request them: DSL
   * object constructors' `require`s, the CLI `ObjectSpecParser`, and
@@ -44,37 +43,30 @@ object ResourceLimits:
   val edgeTubeSpongeMaxLevel = 3
   val tesseractSpongeVolumeLevel: LevelLimit =
     LevelLimit(Const.Engine.tesseractSpongeWarnLevel, Const.Engine.tesseractSpongeMaxLevel)
-  val tesseractSpongeSurfaceLevel: LevelLimit =
-    LevelLimit(Const.Engine.tesseractSponge2WarnLevel, Const.Engine.tesseractSponge2MaxLevel)
 
   /** Every face of a mesh sponge or n-cube is a square: two triangles. */
   val TrianglesPerFace = 2L
 
   /** How many times over the budget the cheap face-count bound may run before an n-sponge level
-    * is refused without counting. For the surface, a level whose bound is over the budget but
-    * within this headroom is counted at load (on face keys, no mesh is built); for the volume,
-    * whose count is exact and free, it only caps the key array that a build allocates. */
+    * is refused without counting. The count is exact and free, so this only caps the key array
+    * that a build allocates. */
   val NdSpongeBoundHeadroom = 4L
 
   /** The upper limit of an n-sponge's level (`HypercubeSponge.level`) in `n` dimensions at the
     * default k: the highest level whose cheap bound of faces is within [[NdSpongeBoundHeadroom]]
     * times the scene's triangle budget and which the build can allocate. It is a limit on what a
-    * constructor accepts, not a promise that the level fits: the volume's bound is up to about
-    * 2x above its true face count and the surface's about 1.4x, so `SceneCost` decides a scene
-    * at load time, counting exactly where the bound does not settle it. At 16M triangles the
-    * surface limits are 5, 4, 3, 3, 2 (4D to 8D), the volume's 3, 2, 2, 1, 1. The highest level
-    * offered is no promise that it fits: the surface at 4D level 5 (22,732,800 triangles) and
-    * 7D level 3 (22,084,608) is over the budget and refused by the cost check after an exact
-    * count of 10 to 20 s; 5D level 4 (14,364,160) fits.
-    * `sceneMaxTriangles` is read on every call, so a budget made
-    * configurable (menger#179) moves the limit with it. */
-  def ndSpongeLevel(variant: NdSpongeVariant, n: Int): LevelLimit =
+    * constructor accepts, not a promise that the level fits: the bound is up to about 2x above
+    * the true face count, so `SceneCost` decides a scene at load time, counting exactly. At 16M
+    * triangles the limits are 3, 2, 2, 1, 1 (4D to 8D). The highest level offered is no promise
+    * that it fits. `sceneMaxTriangles` is read on every call, so a budget made configurable
+    * (menger#179) moves the limit with it. */
+  def ndSpongeLevel(n: Int): LevelLimit =
     // ponytail: the 4x headroom lets the exact count in SceneCost decide the levels between the
     // bound and the budget; it is no promise that a level up to the bound fits.
     def admitted(level: Int): Boolean =
-      NdSponge.isBuildable(variant, n, level, NdSponge.DefaultMaxCentreCoordinates) &&
+      NdSponge.isBuildable(n, level, NdSponge.DefaultMaxCentreCoordinates) &&
         ndSpongeBoundAdmits(
-          NdSponge.upperBoundFaces(variant, n, level, NdSponge.DefaultMaxCentreCoordinates)
+          NdSponge.upperBoundFaces(n, level, NdSponge.DefaultMaxCentreCoordinates)
         )
     @tailrec
     def highest(level: Int): Int = if admitted(level + 1) then highest(level + 1) else level
@@ -93,7 +85,6 @@ object ResourceLimits:
     "sponge-volume"            -> volumeSpongeLevel,
     "cube-sponge"              -> cubeSpongeInstancedLevel,
     "tesseract-sponge-volume"  -> tesseractSpongeVolumeLevel,
-    "tesseract-sponge-surface" -> tesseractSpongeSurfaceLevel,
   )
 
   /** `sponge-recursive-ias` accepts levels from `recursiveIasMinLevel` up to (excluding)

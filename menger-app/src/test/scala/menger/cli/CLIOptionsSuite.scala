@@ -179,7 +179,7 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
     an[ScallopException] should be thrownBy
       SafeMengerCLIOptions(Seq("--animate", "frames=10:invalid=0-10"))
 
-  Seq("tesseract", "tesseract-sponge", "tesseract-sponge-2").foreach { obj =>
+  Seq("tesseract", "tesseract-sponge").foreach { obj =>
     it should s"succeed if a 4D parameter is specified for --objects type=$obj" in:
       SafeMengerCLIOptions(Seq(
         "--objects", s"type=$obj:level=2",
@@ -200,7 +200,7 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
         SafeMengerCLIOptions(Seq("--objects", s"type=$sponge", "--animate", "frames=10:level=0-1"))
   }
 
-  Seq("tesseract-sponge", "tesseract-sponge-2", "cube").foreach { sponge =>
+  Seq("tesseract-sponge", "cube").foreach { sponge =>
     it should s"succeed when level is specified for fractal sponge type $sponge" in:
       SafeMengerCLIOptions(Seq("--objects", s"type=$sponge:level=1", "--animate", "frames=10:level=0-1"))
   }

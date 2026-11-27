@@ -65,13 +65,14 @@ object Stage:
   private[ladder] val plinthClearance = 0.01f
   // How far below its centre the object reaches, edge tubes included, in the lowest frame of the
   // cycle of each top dimension: the minimum over every frame at 30 fps and both ends of every
-  // segment, for `Look.default`'s breath depths (the Deep ones, menger#167) and edge radius,
-  // rounded up to 1e-5. RestHeightSuite recomputes it. Recomputed over the derived 202.74 s cycle
-  // (menger#160, the old pace): unchanged, as the deepest frames are segment ends.
+  // segment, for `Look.default`'s breath depths (the interim ones of lene/menger#202, 5, 3, 2, 2)
+  // and edge radius, rounded up to 1e-5. RestHeightSuite recomputes it. Recomputed over the
+  // derived 187.58 s cycle (menger#160, the old pace): the tops 4 and 5 moved, with the turns of
+  // the shorter cycle.
   // The lowest point of a frame is its n-cube's lowest corner, and the cycle's lowest frame is a
   // solidifying cube mid-turn, so the object touches the plinth once per cycle and floats above
   // it otherwise.
-  private val restDepths = Map(4 -> 0.95848f, 5 -> 1.11713f, 6 -> 1.34740f, 7 -> 1.66853f,
+  private val restDepths = Map(4 -> 0.96035f, 5 -> 1.12766f, 6 -> 1.34740f, 7 -> 1.66850f,
     8 -> 2.22143f)
 
   /** The depth below the centre to rest on for `top`; a thicker tube than the default look's

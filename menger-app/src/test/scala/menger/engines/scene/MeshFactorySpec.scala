@@ -70,10 +70,6 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     val plan = MeshFactory.createUpload(ObjectSpec("tesseract-sponge", level = Some(1f)))
     plan shouldBe a[MeshUploadPlan.Gpu4D]
 
-  it should "return Gpu4D plan for tesseract-sponge-2 with level" in:
-    val plan = MeshFactory.createUpload(ObjectSpec("tesseract-sponge-2", level = Some(1f)))
-    plan shouldBe a[MeshUploadPlan.Gpu4D]
-
   // --- buffer contents ---
 
   it should "produce non-empty quad buffer for tesseract" in:

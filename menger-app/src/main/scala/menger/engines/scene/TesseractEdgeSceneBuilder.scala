@@ -26,7 +26,7 @@ import menger.spec.Projection4DSpec
 /**
  * Scene builder for 4D hypercube objects with cylinder edge rendering.
  *
- * Renders 4D hypercube objects (tesseract, tesseract-sponge, tesseract-sponge-2) with:
+ * Renders 4D hypercube objects (tesseract, tesseract-sponge) with:
  * - Faces rendered as triangle meshes (existing functionality)
  * - Edges rendered as cylinders (new functionality)
  *
@@ -42,7 +42,6 @@ import menger.spec.Projection4DSpec
  * Edge counts:
  * - Tesseract: 32 edges
  * - TesseractSponge level 1: 768 edges (level 2: 26,112)
- * - TesseractSponge2 level 1: 384 edges
  */
 class TesseractEdgeSceneBuilder(
   textureDir: String,
@@ -214,7 +213,6 @@ class TesseractEdgeSceneBuilder(
    * Edge counts vary by mesh type:
    * - Tesseract: 32 edges
    * - TesseractSponge: grows exponentially with level
-   * - TesseractSponge2: grows exponentially with level
    *
    * Each edge is projected from 4D to 3D using the same rotation and projection as the faces.
    */
@@ -332,7 +330,6 @@ class TesseractEdgeSceneBuilder(
     // Edge counts vary by type:
     // - Tesseract: 32 edges
     // - TesseractSponge level 1: 768 edges
-    // - TesseractSponge2 level 1: ~384 edges
     specs.map { spec =>
       val edgeCount = estimateEdgeCount(spec)
       1L + edgeCount  // 1 face mesh + N edge cylinders
@@ -352,36 +349,31 @@ class TesseractEdgeSceneBuilder(
         val level = spec.level.map(_.toInt).getOrElse(0)
         import menger.objects.higher_d.TesseractSpongeMesh
         TesseractSpongeMesh.estimatedFaces(level) * 2
-      case "tesseract-sponge-2" | "tesseract-sponge-surface" =>
-        val level = spec.level.map(_.toInt).getOrElse(0)
-        import menger.objects.higher_d.TesseractSponge2Mesh
-        TesseractSponge2Mesh.estimatedFaces(level) * 2
       case _ => 32L
 
 object TesseractEdgeSceneBuilder:
 
   val DefaultEdgeRadius = 0.02f
 
-  /** Measured edge counts at level 2, and the smallest per-level growth seen from level 0 up
-    * (volume 24x, then 34x and 41.5x, surface 21x then 16.1x; surface rounded down to 12 for margin). */
-  private val Level2Edges = Map("volume" -> 26112L, "surface" -> 10848L)
-  private val MinGrowthPerLevel = Map("volume" -> 24L, "surface" -> 12L)
+  /** Measured edge count at level 2, and the smallest per-level growth seen from level 0 up
+    * (24x, then 34x and 41.5x). */
+  private val Level2Edges = 26112L
+  private val MinGrowthPerLevel = 24L
   private val SmallestUncountedLevel = 3
 
   /** Instances an edge-rendered tesseract sponge needs at least -- without building its mesh,
     * which from level 3 up is too large to build just to count edges (usability review
     * 2026-09, session 2, F33/menger#53). 0 for everything that is cheap to count exactly. */
   def minEdgeInstances(spec: ObjectSpec): Long =
-    val variant = spec.objectType.toLowerCase match
-      case "tesseract-sponge" | "tesseract-sponge-volume" => Some("volume")
-      case "tesseract-sponge-2" | "tesseract-sponge-surface" => Some("surface")
-      case _ => None
+    val isSponge = spec.objectType.toLowerCase match
+      case "tesseract-sponge" | "tesseract-sponge-volume" => true
+      case _ => false
     val level = spec.level.map(_.floor.toInt).getOrElse(0)
-    variant.filter(_ => spec.hasEdgeRendering && level >= SmallestUncountedLevel) match
-      case Some(v) => 1L + Level2Edges(v) * math.pow(MinGrowthPerLevel(v).toDouble, level - 2).toLong
-      case None => 0L
+    if isSponge && spec.hasEdgeRendering && level >= SmallestUncountedLevel then
+      1L + Level2Edges * math.pow(MinGrowthPerLevel.toDouble, level - 2).toLong
+    else 0L
 
-  /** Highest level whose edges cross-fade with the next one's: level 3 needs 130177 cylinders,
+  /** Highest level whose edges cross-fade with the next one's: level 3 needs 1,082,881 cylinders,
     * more than the instance limit, so from 2.x the edges stay those of the integer part. */
   private val MaxCrossFadeLevel = 2
 

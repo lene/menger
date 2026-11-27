@@ -1,9 +1,7 @@
 package menger.tools
 
 import menger.dsl.FieldConstraints
-import menger.dsl.HypercubeSponge
 import menger.dsl.ResourceLimits
-import menger.dsl.TesseractSpongeType
 import menger.objects.higher_d.NdSponge
 
 /** What the DSL's fields *mean* -- units, conventions and interactions that reflection cannot
@@ -17,17 +15,13 @@ import menger.objects.higher_d.NdSponge
   */
 object DslSemantics:
 
-  /** The upper limit of the level of each n-sponge rule per dimension at k = 1, from the scene's
+  /** The upper limit of the level of the n-sponge per dimension at k = 1, from the scene's
     * triangle budget as it stands when the manifest is made (the budget is a constant today; a
-    * configurable one, menger#179, must make this and `FieldConstraints.bySubtype` follow it). */
+    * configurable one, menger#179, must make this and `FieldConstraints.fields` follow it). */
   private def hypercubeSpongeLevels: String =
-    TesseractSpongeType.values.map { spongeType =>
-      val variant = HypercubeSponge.variantOf(spongeType)
-      val perDimension = (NdSponge.MinDimension to NdSponge.MaxDimension).map(n =>
-        s"N=$n: ${ResourceLimits.ndSpongeLevel(variant, n).max}"
-      ).mkString(", ")
-      s"${spongeType.toString} ($perDimension)"
-    }.mkString("; ")
+    (NdSponge.MinDimension to NdSponge.MaxDimension).map(n =>
+      s"N=$n: ${ResourceLimits.ndSpongeLevel(n).max}"
+    ).mkString(", ")
 
   /** Cross-cutting rules that belong to no single field. */
   val conventions: List[String] = List(
@@ -192,27 +186,25 @@ object DslSemantics:
       "`edgeRadius`/`edgeMaterial` it has one tube per edge: 1024 on an 8-cube, which the " +
       "renderer's instance limit is raised for. Hypercube is DSL-only: the command line has " +
       "only the 4D `tesseract` (menger#163; example: HexeractTurning).",
-    "HypercubeSponge: `HypercubeSponge(dimension = N, spongeType, level, " +
+    "HypercubeSponge: `HypercubeSponge(dimension = N, level, " +
       "maxCentreCoordinates = k)` is the Menger sponge of N = 4..8 dimensions, built from the " +
-      "N-cube by splitting every axis in thirds, `level` times over. `VolumeRemoving` keeps " +
+      "N-cube by splitting every axis in thirds, `level` times over. It keeps " +
       "the sub-cubes with at most k coordinates in the middle third: k = 1 (default) is rule " +
       "A, the generalisation of the TesseractSponge, k = N - 2 is rule B, which removes only " +
-      "the middle cell and its axis neighbours, and k may be 1..N - 1. `SurfaceSubdividing` " +
-      "is rule S: every square face splits into nine and its middle one is replaced by walls " +
-      "one square deep around a hole, along each of the N - 2 normals of the face; with a " +
-      "`Film` material it looks calmer than the volume sponge. Level 0 is the n-cube " +
+      "the middle cell and its axis neighbours, and k may be 1..N - 1. It draws the squares " +
+      "where the boundary of the sponge bends, each once: a square inside the solid, or " +
+      "inside a flat 3D piece of its boundary, is not drawn. Level 0 is the n-cube " +
       "with the same view and size, so an animation can hand over to `Hypercube(N)` there " +
       "(the sponge itself has no edge tubes). The " +
       "upper limit of `level` per dimension at k = 1, at today's " +
       s"${ResourceLimits.sceneMaxTriangles}-triangle budget, is " +
       hypercubeSpongeLevels + ": a level above it is rejected when the object is made. A " +
-      "whole level costs 2 triangles per face (surface, N = 5, level 2: 28,160 faces). A " +
+      "whole level costs 2 triangles per face (N = 5, level 2: 320,000 faces). A " +
       "level within the limit still has to fit the scene's budget, which is checked when the " +
-      "scene loads: the limit comes from a cheap upper bound of the faces, so the check counts " +
-      "the faces exactly where the bound is not enough, and refuses a scene over the budget " +
+      "scene loads: the limit comes from a cheap upper bound of the faces, and the check " +
+      "counts the faces exactly, and refuses a scene over the budget " +
       "with the level that fits (a larger k keeps far more faces: a level that fits at k = 1 " +
-      "may not at k = 3). The top surface level of N = 4 and N = 7 exceeds the triangle " +
-      "budget and is always refused: use one level lower. It takes a " +
+      "may not at k = 3). It takes a " +
       "`ProjectionSpec` of dimension N or more as `projection = Some(...)` (absent: " +
       "`ProjectionSpec(N)`) and a `Scale[N]` as `scale`. It is rendered on the CPU: " +
       "the unprojected sponge is built once and kept, so an animation that only turns, " +
@@ -334,11 +326,8 @@ object DslSemantics:
       "vertices; see conventions."),
     ("HypercubeSponge", "dimension") -> ("Number of dimensions N, 4 to 8; see conventions " +
       "for the highest level of each."),
-    ("HypercubeSponge", "spongeType") -> ("VolumeRemoving keeps the sub-cubes with at most " +
-      "`maxCentreCoordinates` middle coordinates (rule A for 1); SurfaceSubdividing is rule " +
-      "S, walls one square deep around the holes."),
     ("HypercubeSponge", "level") -> ("0 is the n-cube; the maximum depends on the dimension " +
-      "and the variant (see conventions); a fractional level fades the new holes in."),
+      "(see conventions); a fractional level fades the new holes in."),
     ("HypercubeSponge", "maxCentreCoordinates") -> ("k, 1..N-1: the most middle-third " +
       "coordinates a kept sub-cube may have; 1 = rule A (default), N-2 = rule B. Higher k " +
       "keeps more and costs far more faces, so a level that fits at k = 1 may not at k = 3."),
@@ -378,7 +367,7 @@ object DslSemantics:
       "up to 2.x, like the 4D types (menger#132)."),
     ("TesseractSponge", "edgeRadius") -> ("Draws the edges as tubes of this radius. A " +
       "fractional level blends the tubes of its two levels up to 2.x; edge tubes fit only up to " +
-      "level 2: one tube per edge, so level 3 needs 130177 instances, more than the 65536 the " +
+      "level 2: one tube per edge, so level 3 needs 1082881 instances, more than the 65536 the " +
       "renderer has, and from 2.x the level stays at its integer part (usability review 2026-10, " +
       "session 4, F94; menger#70).")
   )
@@ -408,9 +397,9 @@ object DslSemantics:
       "HexadecachoronGasket")
 
   // Bounds are `menger.dsl.FieldConstraints` (review 2026-10-14, menger#114): these were three
-  // string-keyed tables parallel to the DSL `require`s. `Sponge`/`TesseractSponge` have a
-  // ceiling per `spongeType`; their plain max is the smaller of the mesh types' -- never wrong
-  // to reject, only sometimes more conservative than the per-variant limit.
+  // string-keyed tables parallel to the DSL `require`s. `Sponge` has a ceiling per
+  // `spongeType`; its plain max is the volume sponge's -- never wrong to reject, only more
+  // conservative than the recursive-IAS limit.
   def limitsOf(typeName: String, fieldName: String): (Option[Double], Option[Double]) =
     FieldConstraints.fields.get((typeName, fieldName)).fold((None, None))(b => (b.min, b.max))
 

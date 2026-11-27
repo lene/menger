@@ -143,15 +143,6 @@ class Mesh4DProjectionSpec extends AnyFlatSpec with Matchers:
     mesh.numTriangles should be > 48
     mesh.numVertices should be > 96
 
-  "Mesh4DProjection with TesseractSponge2" should "project surface-based sponge" in:
-    val sponge = TesseractSponge2(level = 1, size = 1.0f)
-    val projection = Mesh4DProjection(mesh4D = sponge)
-    val mesh = projection.toTriangleMesh
-
-    // Level 1 TesseractSponge2 has more faces than basic tesseract
-    mesh.numTriangles should be > 48
-    mesh.numVertices should be > 96
-
   // === Mesh Quality Tests ===
 
   "Generated mesh" should "have consistent vertex format" in:

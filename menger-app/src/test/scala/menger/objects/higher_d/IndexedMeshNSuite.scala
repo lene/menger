@@ -58,7 +58,7 @@ class IndexedMeshNSuite extends AnyFlatSpec with Matchers:
     mesh.holeCaps.faceCount shouldBe mesh.faceCount
 
   it should "make each cap a ninth of its face's area around the face's centroid" in:
-    val mesh = NdSponge.surface(5, 1, 1)
+    val mesh = NdSponge.volume(5, 1, 1)
     val caps = mesh.holeCaps
     (0 until mesh.faceCount).foreach { face =>
       val whole = mesh.faceVertices(face)

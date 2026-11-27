@@ -19,14 +19,12 @@ object ObjectType:
     "tesseract",
     "n-cube",
     "n-sponge-volume",
-    "n-sponge-surface",
     "pentachoron",
     "16-cell",
     "24-cell",
     "120-cell",
     "600-cell",
     "tesseract-sponge-volume",
-    "tesseract-sponge-surface",
     "menger4d",
     "sierpinski4d",
     "hexadecachoron4d",
@@ -55,17 +53,16 @@ object ObjectType:
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge-volume",
-    "tesseract-sponge-surface"
+    "tesseract-sponge-volume"
   )
 
   /** The n-cube for N = 4..8 (menger#163): a mesh seen through a `ProjectionSpec` on the CPU
     * path, never on the 4D fast paths, which is why it is not one of the projected 4D types. */
   val NCUBE_TYPES: Set[String] = Set("n-cube")
 
-  /** The nD Menger sponges for N = 4..8 (menger#166): volume (rule A, generalised by k) and
-    * surface (rule S). CPU path only, like the n-cube; not edge-tubed. */
-  val NSPONGE_TYPES: Set[String] = Set("n-sponge-volume", "n-sponge-surface")
+  /** The nD Menger sponge for N = 4..8 (menger#166): rule A, generalised by k. CPU path only,
+    * like the n-cube; not edge-tubed. */
+  val NSPONGE_TYPES: Set[String] = Set("n-sponge-volume")
 
   val ANALYTICAL_PRIMITIVE_TYPES: Set[String] = Set("sphere", "cone", "cylinder", "plane")
 
@@ -83,8 +80,7 @@ object ObjectType:
   // Deprecated names map to new canonical names
   private val DEPRECATED_ALIASES: Map[String, String] = Map(
     "sponge" -> "sponge-volume",
-    "tesseract-sponge" -> "tesseract-sponge-volume",
-    "tesseract-sponge-2" -> "tesseract-sponge-surface"
+    "tesseract-sponge" -> "tesseract-sponge-volume"
   )
 
   /** Normalize a type name by mapping deprecated aliases to canonical names */
@@ -125,7 +121,7 @@ object ObjectType:
 
   def is4DSponge(objectType: String): Boolean =
     val normalized = normalize(objectType)
-    normalized == "tesseract-sponge-volume" || normalized == "tesseract-sponge-surface" ||
+    normalized == "tesseract-sponge-volume" ||
     MENGER4D_TYPES.contains(normalized) || SIERPINSKI4D_TYPES.contains(normalized) ||
     HEXADECACHORON4D_TYPES.contains(normalized)
 

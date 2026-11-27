@@ -37,7 +37,6 @@ import menger.input.Vector3Extensions.toGdxVector3
 import menger.input.Vector3Extensions.toVector3
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.RotationProjectionParameters
-import menger.objects.higher_d.TesseractSponge2Mesh
 import menger.objects.higher_d.TesseractSpongeMesh
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
@@ -300,12 +299,6 @@ class InteractiveEngine(
     "tesseract-sponge-volume" -> LevelConfig(
       ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
       TesseractSpongeMesh.estimatedTriangles),
-    "tesseract-sponge-2"       -> LevelConfig(
-      ResourceLimits.tesseractSpongeSurfaceLevel.warnAt, ResourceLimits.tesseractSpongeSurfaceLevel.max,
-      TesseractSponge2Mesh.estimatedTriangles),
-    "tesseract-sponge-surface" -> LevelConfig(
-      ResourceLimits.tesseractSpongeSurfaceLevel.warnAt, ResourceLimits.tesseractSpongeSurfaceLevel.max,
-      TesseractSponge2Mesh.estimatedTriangles),
   )
 
   private def warnIfHighLevel(spec: ObjectSpec): Unit =

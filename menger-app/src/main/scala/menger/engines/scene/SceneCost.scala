@@ -5,8 +5,6 @@ import menger.geometry.LevelMix
 import menger.objects.SpongeByVolume
 import menger.objects.higher_d.NCube
 import menger.objects.higher_d.NdSponge
-import menger.objects.higher_d.NdSpongeVariant
-import menger.objects.higher_d.TesseractSponge2Mesh
 import menger.objects.higher_d.TesseractSpongeMesh
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
@@ -44,49 +42,38 @@ object SceneCost:
     "sponge-volume"            -> SpongeByVolume.triangleCount,
     "tesseract-sponge"         -> TesseractSpongeMesh.estimatedTriangles,
     "tesseract-sponge-volume"  -> TesseractSpongeMesh.estimatedTriangles,
-    "tesseract-sponge-2"       -> TesseractSponge2Mesh.estimatedTriangles,
-    "tesseract-sponge-surface" -> TesseractSponge2Mesh.estimatedTriangles,
   )
 
   /** Triangles one object holds. A fractional level keeps both whole levels (the level mix
     * draws both; the cap fade builds level n+1 plus level n's caps), so both are counted. Objects
     * without a CPU mesh (analytical primitives, GPU-procedural 4D, instanced sponges bounded by
     * the instance table) count zero; a pre-tessellated mesh counts its own triangles. An
-    * n-sponge volume counts exactly, an n-sponge surface by its cheap bound while that is within
-    * the budget, else exactly, both without building a mesh (see [[ndSpongeTriangles]]); a scene
-    * of them is judged by [[costs]]. */
-  def triangles(spec: ObjectSpec): Long =
-    triangles(spec, exact = false, ResourceLimits.sceneMaxTriangles)
+    * n-sponge counts exactly, without building a mesh (see [[ndSpongeTriangles]]). */
+  def triangles(spec: ObjectSpec): Long = triangles(spec, ResourceLimits.sceneMaxTriangles)
 
-  private def triangles(spec: ObjectSpec, exact: Boolean, budget: Long): Long =
+  private def triangles(spec: ObjectSpec, budget: Long): Long =
     if ObjectType.isNCube(spec.objectType) then nCubeTriangles(spec)
-    else meshTriangles(spec, exact, budget)
+    else meshTriangles(spec, budget)
 
   /** An n-cube's square faces, two triangles each (those clipped at an eye count too). */
   private def nCubeTriangles(spec: ObjectSpec): Long =
     spec.dimension.fold(0L)(n => ResourceLimits.TrianglesPerFace * NCube.faceCount(n))
 
-  /** The triangles of an n-sponge at a whole level; no mesh is built to find out. The volume's
-    * faces are always counted exactly, by a recurrence that costs nothing. The surface's cost is
-    * its cheap upper bound while that is within the budget (or, with `exact`, never), else its
-    * faces counted on face keys alone. A level past `ResourceLimits`' headroom, or one a build
-    * could not allocate, is not counted: it costs its bound, which is over the budget. */
-  private def ndSpongeTriangles(spec: ObjectSpec, level: Int, exact: Boolean, budget: Long): Long =
-    val variant = NdSpongeScene.variantOf(spec)
+  /** The triangles of an n-sponge at a whole level; no mesh is built to find out. Its faces are
+    * counted exactly, by a recurrence that costs nothing. A level past `ResourceLimits`'
+    * headroom, or one a build could not allocate, is not counted: it costs its bound, which is
+    * over the budget. */
+  private def ndSpongeTriangles(spec: ObjectSpec, level: Int, budget: Long): Long =
     val k = NdSpongeScene.maxCentreCoordinatesOf(spec)
     val n = NCubeScene.dimensionOf(spec)
-    val bound = NdSponge.upperBoundFaces(variant, n, level, k)
-    val boundTriangles = saturatingTimes(bound, ResourceLimits.TrianglesPerFace)
+    val bound = NdSponge.upperBoundFaces(n, level, k)
     val countable = ResourceLimits.ndSpongeBoundAdmits(bound, budget) &&
-      NdSponge.isBuildable(variant, n, level, k)
-    def counted =
-      saturatingTimes(NdSponge.faceCount(variant, n, level, k), ResourceLimits.TrianglesPerFace)
-    if !countable then math.min(Long.MaxValue / RefusedSummands, boundTriangles)
-    else variant match
-      case NdSpongeVariant.Volume => counted
-      case NdSpongeVariant.Surface =>
-        if !exact && boundTriangles <= budget then boundTriangles
-        else counted
+      NdSponge.isBuildable(n, level, k)
+    if countable then
+      saturatingTimes(NdSponge.faceCount(n, level, k), ResourceLimits.TrianglesPerFace)
+    else
+      val boundTriangles = saturatingTimes(bound, ResourceLimits.TrianglesPerFace)
+      math.min(Long.MaxValue / RefusedSummands, boundTriangles)
 
   // a refused sponge costs about this much, kept small enough to add a few of them up
   private val RefusedSummands = 1024L
@@ -95,43 +82,22 @@ object SceneCost:
     if a > Long.MaxValue / b then Long.MaxValue else a * b
 
   /** The triangles per whole level of a levelled mesh type, None for the other types. */
-  private def trianglesAtLevel(
-    spec: ObjectSpec, exact: Boolean, budget: Long
-  ): Option[Int => Long] =
-    if ObjectType.isNdSponge(spec.objectType) then Some(ndSpongeTriangles(spec, _, exact, budget))
+  private def trianglesAtLevel(spec: ObjectSpec, budget: Long): Option[Int => Long] =
+    if ObjectType.isNdSponge(spec.objectType) then Some(ndSpongeTriangles(spec, _, budget))
     else levelTriangles.get(ObjectType.normalize(spec.objectType))
 
-  private def meshTriangles(spec: ObjectSpec, exact: Boolean, budget: Long): Long =
+  private def meshTriangles(spec: ObjectSpec, budget: Long): Long =
     val byLevel = for
-      estimate <- trianglesAtLevel(spec, exact, budget)
+      estimate <- trianglesAtLevel(spec, budget)
       level    <- spec.level
     yield
       val lower = level.floor.toInt
       if level == level.floor then estimate(lower) else estimate(lower) + estimate(lower + 1)
     byLevel.getOrElse(spec.meshData.map(_.indices.length.toLong / 3).getOrElse(0L))
 
-  /** The triangles of each object of a scene, and whether n-sponges were counted exactly. Their
-    * surface bound is loose (about 1.4 times the count for the 6D surface at level 3), so when
-    * the bounds add up to more than the budget they are counted exactly (within the bound's
-    * headroom) before the scene is judged: sponges that fit must not be refused for the sum of
-    * their bounds. The exact pass stops counting once the running sum is over the budget: the
-    * scene is refused anyway, and a count takes seconds. The specs after that point cost their
-    * bound, so the total stays over the budget and `fittingLevel` still names a level. */
-  private def costs(specs: List[ObjectSpec], budget: Long): (List[Long], Boolean) =
-    val byBound = specs.map(triangles(_, exact = false, budget))
-    val hasNdSponge = specs.exists(spec => ObjectType.isNdSponge(spec.objectType))
-    if byBound.sum <= budget || !hasNdSponge then (byBound, false)
-    else (countUntilOverBudget(specs, budget), true)
-
-  private def countUntilOverBudget(specs: List[ObjectSpec], budget: Long): List[Long] =
-    val (costsReversed, _) = specs.foldLeft((List.empty[Long], 0L)) { case ((done, sum), spec) =>
-      val cost = triangles(spec, exact = sum <= budget, budget)
-      (cost :: done, saturatingPlus(sum, cost))
-    }
-    costsReversed.reverse
-
-  private def saturatingPlus(a: Long, b: Long): Long =
-    if a > Long.MaxValue - b then Long.MaxValue else a + b
+  /** The triangles of each object of a scene. */
+  private def costs(specs: List[ObjectSpec], budget: Long): List[Long] =
+    specs.map(triangles(_, budget))
 
   /** Whole renders per displayed frame: one per level-mix world, each repeated per accumulation
     * frame. */
@@ -148,13 +114,12 @@ object SceneCost:
   ): Option[FittingLevel] = fittingLevelOf(specs, costs(specs, budget), budget)
 
   private def fittingLevelOf(
-    specs: List[ObjectSpec], scene: (List[Long], Boolean), budget: Long
+    specs: List[ObjectSpec], perObject: List[Long], budget: Long
   ): Option[FittingLevel] =
-    val (perObject, exact) = scene
     val total = perObject.sum
     val levelled = for
       (spec, cost) <- specs.zip(perObject)
-      perLevel     <- trianglesAtLevel(spec, exact, budget)
+      perLevel     <- trianglesAtLevel(spec, budget)
       level        <- spec.level
     yield (spec, cost, perLevel, level)
     if total <= budget then None
@@ -173,9 +138,9 @@ object SceneCost:
     triangleBudget: Long = ResourceLimits.sceneMaxTriangles
   ): Estimate =
     val renders = rendersPerFrame(specs, accumulation)
-    val scene = costs(specs, triangleBudget)
-    Estimate(scene._1.sum, renders, caustics.photonsPerRender * renders,
-      edgeTubeSpongeLevel(specs), fittingLevelOf(specs, scene, triangleBudget), triangleBudget)
+    val perObject = costs(specs, triangleBudget)
+    Estimate(perObject.sum, renders, caustics.photonsPerRender * renders,
+      edgeTubeSpongeLevel(specs), fittingLevelOf(specs, perObject, triangleBudget), triangleBudget)
 
   /** `Left` names every budget the scene exceeds and what to lower; `Right` when it fits. */
   def check(estimate: Estimate): Either[String, Unit] =
@@ -206,6 +171,6 @@ object SceneCost:
   def checkTriangles(
     specs: List[ObjectSpec], budget: Long = ResourceLimits.sceneMaxTriangles
   ): Either[String, Unit] =
-    val scene = costs(specs, budget)
-    check(Estimate(scene._1.sum, 1L, 0L,
-      fittingLevel = fittingLevelOf(specs, scene, budget), triangleBudget = budget))
+    val perObject = costs(specs, budget)
+    check(Estimate(perObject.sum, 1L, 0L,
+      fittingLevel = fittingLevelOf(specs, perObject, budget), triangleBudget = budget))

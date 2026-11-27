@@ -44,8 +44,8 @@ object HypercubeStills:
       edgeRadius = Some(edgeRadius), edgeMaterial = Some(Material.Gold),
       projection = Some(view(dimension))))
 
-  def sponge(dimension: Int, spongeType: TesseractSpongeType, level: Float): Scene = scene(
-    HypercubeSponge(dimension, spongeType, level, material = Some(spongeGlass), size = size,
+  def sponge(dimension: Int, level: Float): Scene = scene(
+    HypercubeSponge(dimension, level, material = Some(spongeGlass), size = size,
       projection = Some(view(dimension))))
 
   private def scene(obj: SceneObject): Scene = Scene(
@@ -66,20 +66,8 @@ object PenteractStill:
 object HexeractStill:
   val scene: Scene = HypercubeStills.cube(6)
 
-object PenteractSpongeSurface1:
-  val scene: Scene = HypercubeStills.sponge(5, TesseractSpongeType.SurfaceSubdividing, 1f)
-
-object PenteractSpongeSurface2:
-  val scene: Scene = HypercubeStills.sponge(5, TesseractSpongeType.SurfaceSubdividing, 2f)
-
 object PenteractSpongeVolume1:
-  val scene: Scene = HypercubeStills.sponge(5, TesseractSpongeType.VolumeRemoving, 1f)
-
-object HexeractSpongeSurface1:
-  val scene: Scene = HypercubeStills.sponge(6, TesseractSpongeType.SurfaceSubdividing, 1f)
-
-object HexeractSpongeSurface2:
-  val scene: Scene = HypercubeStills.sponge(6, TesseractSpongeType.SurfaceSubdividing, 2f)
+  val scene: Scene = HypercubeStills.sponge(5, 1f)
 
 object HexeractSpongeVolume1:
-  val scene: Scene = HypercubeStills.sponge(6, TesseractSpongeType.VolumeRemoving, 1f)
+  val scene: Scene = HypercubeStills.sponge(6, 1f)

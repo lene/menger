@@ -8,10 +8,10 @@ import menger.spec.ProjectionSpec
 import menger.spec.ProjectionStage
 
 /**
- * Example: a surface sponge of five dimensions, built from the penteract, that breathes between
+ * Example: a sponge of five dimensions, built from the penteract, that breathes between
  * level 0 and level 2 (menger#166). At level 0 it is the penteract itself, in chrome; the level
  * rises smoothly to 2 while the chrome turns into a grey plastic, and it falls back, so the loop
- * is seamless. Level 2 has 28,160 faces; each whole level is built once and kept, so a frame
+ * is seamless. Level 2 has 320,000 faces; each whole level is built once and kept, so a frame
  * only projects it again.
  *
  * The material stays opaque (IOR 1) throughout: a glass sponge refracts through the many dense
@@ -75,7 +75,7 @@ object PenteractSpongeBreath:
     Scene(
       camera = Camera(position = (2.5f, 2f, 4f), lookAt = (0f, 0f, 0f)),
       objects = List(
-        HypercubeSponge(dimension, TesseractSpongeType.SurfaceSubdividing, breath,
+        HypercubeSponge(dimension, breath,
           material = Some(material(breath)), size = size, projection = Some(view))
       ),
       lights = List(

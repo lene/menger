@@ -46,7 +46,7 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
     val sponge = Sponge(SpongeType.VolumeFilling, 2f, Material.Copper)
     val tesseract = Tesseract(material = Some(Material.Glass), edgeMaterial = Some(Material.Gold))
     val tesseractSponge = TesseractSponge(
-      TesseractSpongeType.VolumeRemoving, level = 1f,
+      level = 1f,
       material = Some(Material.Copper), edgeMaterial = Some(Material.Copper)
     )
     val scene = Scene(Camera.Default, List(sphere, cube, sponge, tesseract, tesseractSponge))
@@ -132,6 +132,6 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
     val cube = Cube()
     val sponge = Sponge(SpongeType.VolumeFilling, 2f)
     val tesseract = Tesseract()
-    val tesseractSponge = TesseractSponge(TesseractSpongeType.SurfaceSubdividing, level = 1f)
+    val tesseractSponge = TesseractSponge(level = 1f)
     val scene = Scene(Camera.Default, List(sphere, cube, sponge, tesseract, tesseractSponge))
     noException should be thrownBy SceneConverter.convert(scene, fallbackCaustics)

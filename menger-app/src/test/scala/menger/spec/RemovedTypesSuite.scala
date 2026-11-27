@@ -10,7 +10,10 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
 
   private val removedObjectTypes: Map[String, String] = Map(
     "sponge-surface" -> "sponge-volume",
-    "sponge-2" -> "sponge-volume"
+    "sponge-2" -> "sponge-volume",
+    "tesseract-sponge-surface" -> "tesseract-sponge-volume",
+    "tesseract-sponge-2" -> "tesseract-sponge-volume",
+    "n-sponge-surface" -> "n-sponge-volume"
   )
 
   "A removed object type" should "be refused by the CLI parser with the type to use instead" in:
@@ -24,6 +27,10 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
         )
       }
     }
+
+  it should "leave no removed name in the table without a test here" in:
+    val objectTypeNames = RemovedTypes.advice.keySet.filter(_.contains('-'))
+    objectTypeNames shouldBe removedObjectTypes.keySet
 
   it should "be refused in any case" in:
     RemovedTypes.forObjectType("Sponge-Surface") should not be empty
@@ -44,3 +51,5 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
     RemovedTypes.mentionedIn("value SurfaceUnfolding is not a member of menger.dsl.SpongeType")
       .map(_.split(";").last.trim) shouldBe List("use VolumeFilling")
     RemovedTypes.mentionedIn("value VolumeFilling is not a member of Foo") shouldBe Nil
+    RemovedTypes.mentionedIn("Not found: SurfaceSubdividing").mkString should
+      include("leave out the spongeType argument")

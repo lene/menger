@@ -38,7 +38,6 @@ import menger.dsl.Scene
 import menger.dsl.SceneNode
 import menger.dsl.SceneObject
 import menger.dsl.SpongeType
-import menger.dsl.TesseractSpongeType
 import menger.dsl.Transform
 import menger.dsl.TransparentShadows
 import menger.dsl.Vec3
@@ -159,8 +158,8 @@ object ManifestGenerator extends LazyLogging:
   case class CompileSurfaceManifest(packages: List[String]) derives ReadWriter
 
   /** An enum's admissible values. Without these the manifest names a field's *type*
-    * (`spongeType : menger.dsl.TesseractSpongeType`) but never what may be written there, and
-    * for the mandatory-argument enums that makes the flagship 4D objects unconstructable from
+    * (`spongeType : menger.dsl.SpongeType`) but never what may be written there, and
+    * for the mandatory-argument enums that makes the objects unconstructable from
     * the manifest alone -- CAP-7's "absence is decidable" fails on the very capability the
     * MVP acceptance scene needs (review round 2). */
   case class EnumManifest(name: String, values: List[String]) derives ReadWriter
@@ -461,7 +460,6 @@ object ManifestGenerator extends LazyLogging:
           "SpongeType",
           sealedSubtypeNames[SpongeType].filterNot(DslSemantics.deprecatedEnumValues)
         ),
-        EnumManifest("TesseractSpongeType", sealedSubtypeNames[TesseractSpongeType]),
         EnumManifest("AreaLightShape", sealedSubtypeNames[AreaLightShape]),
         EnumManifest("DenoiseMode", sealedSubtypeNames[DenoiseMode]),
         EnumManifest("TransparentShadows", sealedSubtypeNames[TransparentShadows]),

@@ -16,7 +16,7 @@ STATUS=0
 for spec in \
   "type=cube-sponge:level=1" "type=sponge-volume:level=1" \
   "type=sponge-volume:level=2" "type=tesseract" \
-  "type=tesseract-sponge-volume:level=1" "type=tesseract-sponge-surface:level=2"; do
+  "type=tesseract-sponge-volume:level=1" "type=tesseract-sponge-volume:level=2"; do
   if ! xvfb-run -a sbt "mengerApp / run --objects $spec --timeout 0.1"; then
     STATUS=1
     echo "smoke: FAILED - $spec"

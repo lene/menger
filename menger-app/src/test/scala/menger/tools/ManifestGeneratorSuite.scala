@@ -104,13 +104,12 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     sponge.values.keySet should not contain "SurfaceUnfolding"
     // Deprecated (menger#76): left out so the agent never chooses it.
     sponge.values.keySet should not contain "CubeSponge"
-    val tesseract = level("TesseractSponge").limitsBy.get
-    tesseract.values("VolumeRemoving").max shouldBe Some(
+    // the sponges of 4D and up have no spongeType any more: one limit, no limitsBy
+    level("TesseractSponge").limitsBy shouldBe None
+    level("TesseractSponge").max shouldBe Some(
       menger.dsl.ResourceLimits.tesseractSpongeVolumeLevel.max.toDouble
     )
-    tesseract.values("SurfaceSubdividing").max shouldBe Some(
-      menger.dsl.ResourceLimits.tesseractSpongeSurfaceLevel.max.toDouble
-    )
+    level("HypercubeSponge").limitsBy shouldBe None
 
   it should "leave limitsBy empty for a field whose limits do not depend on another field" in:
     val manifest = manifestFor(freshTempPath())
@@ -195,14 +194,14 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     fields("material").description.get should include("opaque")
     manifest.conventions.mkString("\n") should include(SceneValidator.OpaqueOnlyInvariant)
 
-  // CAP-7 ("absence is decidable"): a field typed `menger.dsl.TesseractSpongeType` is
-  // unusable unless the manifest also says which values that type admits. These are mandatory
-  // constructor arguments, so without them the MVP acceptance scene's own flagship object
-  // cannot be constructed from the manifest alone (review round 2).
+  // CAP-7 ("absence is decidable"): a field typed `menger.dsl.SpongeType` is unusable unless
+  // the manifest also says which values that type admits. These are mandatory constructor
+  // arguments, so without them the object cannot be constructed from the manifest alone
+  // (review round 2).
   it should "enumerate the admissible values of every mandatory-argument enum" in:
     val manifest = manifestFor(freshTempPath())
     val enums = manifest.enums.map(e => e.name -> e.values).toMap
-    enums("TesseractSpongeType") should contain allOf ("VolumeRemoving", "SurfaceSubdividing")
+    enums.keySet should not contain "TesseractSpongeType" // removed, AD-38
     enums("SpongeType") should contain allOf ("VolumeFilling", "RecursiveIAS")
     enums("SpongeType") should not contain "SurfaceUnfolding" // removed, AD-38
     enums("SpongeType") should not contain "CubeSponge" // deprecated, menger#76
@@ -320,10 +319,8 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
       manifest.objects.find(_.name == typeName).get.fields.find(_.name == "level").get
     level("Sponge").warnAt shouldBe
       Some(menger.dsl.ResourceLimits.volumeSpongeLevel.warnAt.toDouble)
-    level("TesseractSponge").warnAt shouldBe Some(math.min(
-      menger.dsl.ResourceLimits.tesseractSpongeVolumeLevel.warnAt,
-      menger.dsl.ResourceLimits.tesseractSpongeSurfaceLevel.warnAt
-    ).toDouble)
+    level("TesseractSponge").warnAt shouldBe
+      Some(menger.dsl.ResourceLimits.tesseractSpongeVolumeLevel.warnAt.toDouble)
     manifest.objects.find(_.name == "Sphere").get.fields.find(_.name == "size").get
       .warnAt shouldBe None
 

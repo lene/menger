@@ -77,11 +77,13 @@ object Look:
 
   private val envMapPath = "assets/hdri/kiara_4_mid-morning_4k.hdr"
 
-  // The costed breath levels, the "Deep" variant, measured in E3 (menger#167) at about 8
-  // GPU-hours for the three nD breaths. Capped above 3D by the surface sponge's triangle
-  // budget: 4D level 5 is refused by SceneCost (22.7M triangles > 16M). Not part of the lazy
-  // default look: the length of the cycle derives from them.
-  val defaultDepths: Map[Int, Int] = Map(3 -> 5, 4 -> 4, 5 -> 3, 6 -> 2)
+  // The breath levels, an interim choice (lene/menger#202; the final depths are the artist's,
+  // E3, menger#167): the deepest levels the nD volume sponge's triangle budget allows (16M
+  // triangles: 4D level 3 is 1.7M, level 4 is refused by SceneCost at 70M; 5D level 2 is 0.6M,
+  // level 3 is refused; 6D level 2 is 9.1M). The surface sponge, which lacked most of its
+  // surface, allowed 4, 3, 2. Capped above 3D by `Choreography.breathDepthOf`. Not part of the
+  // lazy default look: the length of the cycle derives from them.
+  val defaultDepths: Map[Int, Int] = Map(3 -> 5, 4 -> 3, 5 -> 2, 6 -> 2)
 
   // Lazy: measuring the map's sun reads the 4K file, and a scene index that only lists the ladder
   // must not need the map.
@@ -217,7 +219,7 @@ object DimensionLadder:
       Sponge(sponge3D, pos = pos, level = level, material = Some(material),
         size = baseSize, rotation = turntable(planes))
     else
-      HypercubeSponge(n, TesseractSpongeType.SurfaceSubdividing, level, pos = pos,
+      HypercubeSponge(n, level, pos = pos,
         material = Some(material), size = sizeOf(n), projection = Some(viewOf(n, planes)))
 
   /** The object in `segment`, `u` of the way through. While the newest axis of a fold or

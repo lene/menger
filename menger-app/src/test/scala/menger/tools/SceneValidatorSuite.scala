@@ -95,7 +95,6 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  def scene(t: Float): Scene = Scene(
         |    camera = Camera(position = (0f, 0f, 6f), lookAt = (0f, 0f, 0f)),
         |    objects = List(TesseractSponge(
-        |      spongeType = SurfaceSubdividing,
         |      level = 3f * (1f - math.abs(t - 6f) / 6f),
         |      edgeRadius = Some(0.02f)
         |    )),
@@ -257,7 +256,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
         |    objects = List(
-        |      HypercubeSponge(6, TesseractSpongeType.VolumeRemoving, 1f, maxCentreCoordinates = 4)
+        |      HypercubeSponge(6, 1f, maxCentreCoordinates = 4)
         |    ),
         |    lights  = List()
         |  )
@@ -276,7 +275,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |object TallSpongeScene:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
-        |    objects = List(HypercubeSponge(8, TesseractSpongeType.VolumeRemoving, 3f)),
+        |    objects = List(HypercubeSponge(8, 3f)),
         |    lights  = List()
         |  )
         |""".stripMargin
@@ -405,7 +404,6 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     )
 
   private val edgedSponge = menger.dsl.TesseractSponge(
-    spongeType = menger.dsl.TesseractSpongeType.VolumeRemoving,
     level = 0f,
     material = Some(menger.dsl.Material.Film),
     edgeRadius = Some(0.005f)
@@ -433,24 +431,16 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
   // edges built its whole mesh, which exhausted the validator's memory from level 3 up. Those
   // levels need more edge cylinders than the instance limit allows; say so without building.
   it should "reject edge-rendered tesseract sponges from level 3 up without building them" in:
-    for
-      (spongeType, levels) <- List(
-        menger.dsl.TesseractSpongeType.VolumeRemoving -> List(3f, 4f),
-        menger.dsl.TesseractSpongeType.SurfaceSubdividing -> List(3f, 5f)
-      )
-      level <- levels
-    do
-      val sponge = edgedSponge.copy(spongeType = spongeType, level = level)
-      withClue(s"$spongeType level $level: ") {
+    for level <- List(3f, 4f) do
+      val sponge = edgedSponge.copy(level = level)
+      withClue(s"level $level: ") {
         val findings = SceneValidator.buildFindings(sceneOf(sponge))
         findings.map(_.invariant) shouldBe List("scene-build")
         findings.head.message should include("instances")
       }
 
-  it should "still accept an edge-rendered surface sponge at level 2" in:
-    val sponge = edgedSponge.copy(
-      spongeType = menger.dsl.TesseractSpongeType.SurfaceSubdividing, level = 2f
-    )
+  it should "still accept an edge-rendered sponge at level 2" in:
+    val sponge = edgedSponge.copy(level = 2f)
     SceneValidator.buildFindings(sceneOf(sponge)) shouldBe empty
 
   it should "find nothing to object to in any of the renderer's own registered example scenes" in:
@@ -466,15 +456,13 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
   // noticed that `MeshFactory.mesh4D` also routes the 4D *fractals* into a check written for
   // regular polytopes. A sponge at level >= 1 has vertex norms spanning [0.33, 1.0] and was
   // reported `lint-findings`, including for the renderer's own shipped corpus exemplars.
-  it should "return Ok for a volume-removing tesseract sponge at level 1 (a fractal, not a regular polytope)" in:
+  it should "return Ok for a tesseract sponge at level 1 (a fractal, not a regular polytope)" in:
     val file = writeTempScene(
       """import menger.dsl._
         |object SpongeScene:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
-        |    objects = List(TesseractSponge(
-        |      spongeType = TesseractSpongeType.VolumeRemoving, level = 1f
-        |    )),
+        |    objects = List(TesseractSponge(level = 1f)),
         |    lights  = List()
         |  )
         |""".stripMargin
@@ -482,21 +470,38 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.Ok
 
-  it should "return Ok for a surface-subdividing tesseract sponge at level 1" in:
+  it should "return Ok for a sized tesseract sponge at level 1" in:
     val file = writeTempScene(
       """import menger.dsl._
-        |object Sponge2Scene:
+        |object SizedSpongeScene:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
-        |    objects = List(TesseractSponge(
-        |      spongeType = TesseractSpongeType.SurfaceSubdividing, level = 1f, size = 1.5f
-        |    )),
+        |    objects = List(TesseractSponge(level = 1f, size = 1.5f)),
         |    lights  = List()
         |  )
         |""".stripMargin
     )
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.Ok
+
+  // lene/menger#202 (AD-38): a scene written for the removed surface sponges fails to compile,
+  // and the compiler's message names what to write instead.
+  it should "tell a scene that uses a removed sponge value what to use instead" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object RemovedSpongeScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Sponge(SurfaceUnfolding, level = 1f)),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.CompileErrors
+    result.messages.mkString("\n") should (
+      include("SurfaceUnfolding was removed in 0.10.0") and include("use VolumeFilling")
+    )
 
   // Usability review 2026-09, session 2 (F31): the geometric check built the full 4D mesh of
   // every sponge just to check its vertices, so any sponge from level 3 up (level 4 has ~127M
@@ -511,7 +516,6 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
         |    objects = List(TesseractSponge(
-        |      spongeType = TesseractSpongeType.VolumeRemoving,
         |      level = ${menger.common.Const.Engine.tesseractSpongeMaxLevel - 1}f
         |    )),
         |    lights  = List()

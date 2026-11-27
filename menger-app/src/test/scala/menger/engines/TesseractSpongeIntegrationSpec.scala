@@ -17,12 +17,12 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     spec.objectType shouldBe "tesseract-sponge"
     spec.level shouldBe Some(1.0f)
 
-  it should "parse tesseract-sponge-2 with level" in:
-    val result = ObjectSpecParser.parse("type=tesseract-sponge-2:level=2")
+  it should "parse tesseract-sponge-volume with level" in:
+    val result = ObjectSpecParser.parse("type=tesseract-sponge-volume:level=2")
     result shouldBe a[Right[?, ?]]
 
     val spec = result.toOption.get
-    spec.objectType shouldBe "tesseract-sponge-2"
+    spec.objectType shouldBe "tesseract-sponge-volume"
     spec.level shouldBe Some(2.0f)
 
   it should "parse tesseract-sponge with fractional level" in:
@@ -68,8 +68,8 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     result shouldBe a[Left[?, ?]]
     result.left.getOrElse("") should include("level")
 
-  it should "require level for tesseract-sponge-2" in:
-    val result = ObjectSpecParser.parse("type=tesseract-sponge-2")
+  it should "require level for tesseract-sponge-volume" in:
+    val result = ObjectSpecParser.parse("type=tesseract-sponge-volume")
     result shouldBe a[Left[?, ?]]
     result.left.getOrElse("") should include("level")
 
@@ -88,25 +88,25 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     ObjectType.isProjected4D("tesseract-sponge") shouldBe true
     ObjectType.isProjected4D("TESSERACT-SPONGE") shouldBe true
 
-  it should "identify tesseract-sponge-2 as hypercube" in:
-    ObjectType.isProjected4D("tesseract-sponge-2") shouldBe true
-    ObjectType.isProjected4D("TESSERACT-SPONGE-2") shouldBe true
+  it should "identify tesseract-sponge-volume as hypercube" in:
+    ObjectType.isProjected4D("tesseract-sponge-volume") shouldBe true
+    ObjectType.isProjected4D("TESSERACT-SPONGE-VOLUME") shouldBe true
 
   it should "identify tesseract-sponge as 4D sponge" in:
     ObjectType.is4DSponge("tesseract-sponge") shouldBe true
     ObjectType.is4DSponge("TESSERACT-SPONGE") shouldBe true
 
-  it should "identify tesseract-sponge-2 as 4D sponge" in:
-    ObjectType.is4DSponge("tesseract-sponge-2") shouldBe true
-    ObjectType.is4DSponge("TESSERACT-SPONGE-2") shouldBe true
+  it should "identify tesseract-sponge-volume as 4D sponge" in:
+    ObjectType.is4DSponge("tesseract-sponge-volume") shouldBe true
+    ObjectType.is4DSponge("TESSERACT-SPONGE-VOLUME") shouldBe true
 
   it should "not classify tesseract-sponge as 3D sponge" in:
     ObjectType.isSponge("tesseract-sponge") shouldBe false
-    ObjectType.isSponge("tesseract-sponge-2") shouldBe false
+    ObjectType.isSponge("tesseract-sponge-volume") shouldBe false
 
-  it should "classify both sponge types as valid" in:
+  it should "classify the sponge type and its alias as valid" in:
     ObjectType.isValid("tesseract-sponge") shouldBe true
-    ObjectType.isValid("tesseract-sponge-2") shouldBe true
+    ObjectType.isValid("tesseract-sponge-volume") shouldBe true
 
   // === Material Support Tests ===
 
@@ -212,17 +212,17 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     objects(0).objectType shouldBe "tesseract"
     objects(1).objectType shouldBe "tesseract-sponge"
 
-  it should "parse both sponge types together" in:
+  it should "parse the sponge type and its alias together" in:
     val specs = List(
       "type=tesseract-sponge:level=1:pos=-2,0,0",
-      "type=tesseract-sponge-2:level=2:pos=2,0,0"
+      "type=tesseract-sponge-volume:level=2:pos=2,0,0"
     )
     val result = ObjectSpecParser.parseAll(specs)
     result shouldBe a[Right[?, ?]]
 
     val objects = result.toOption.get
     objects(0).objectType shouldBe "tesseract-sponge"
-    objects(1).objectType shouldBe "tesseract-sponge-2"
+    objects(1).objectType shouldBe "tesseract-sponge-volume"
 
   // === 4D Projection Compatibility Tests ===
 
@@ -276,15 +276,15 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     proj.eyeW shouldBe 4.0f
     proj.screenW shouldBe 1.5f
 
-  it should "parse tesseract-sponge-2 with all parameters" in:
+  it should "parse tesseract-sponge-volume with all parameters" in:
     val result = ObjectSpecParser.parse(
-      "type=tesseract-sponge-2:level=2:pos=1,2,3:size=2.0:color=#FF44FF:" +
+      "type=tesseract-sponge-volume:level=2:pos=1,2,3:size=2.0:color=#FF44FF:" +
       "rot-xw=45:rot-yw=30:eye-w=5.0:screen-w=2.0"
     )
     result shouldBe a[Right[?, ?]]
 
     val spec = result.toOption.get
-    spec.objectType shouldBe "tesseract-sponge-2"
+    spec.objectType shouldBe "tesseract-sponge-volume"
     spec.level shouldBe Some(2.0f)
     spec.size shouldBe 2.0f
 
@@ -316,8 +316,10 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     spec.edgeMaterial shouldBe defined
     spec.edgeRadius shouldBe Some(0.015f)
 
-  it should "support edge rendering parameters for tesseract-sponge-2" in:
-    val result = ObjectSpecParser.parse("type=tesseract-sponge-2:level=1:edge-material=chrome:edge-radius=0.02")
+  it should "support edge rendering parameters for tesseract-sponge-volume" in:
+    val result = ObjectSpecParser.parse(
+      "type=tesseract-sponge-volume:level=1:edge-material=chrome:edge-radius=0.02"
+    )
     result shouldBe a[Right[?, ?]]
 
     val spec = result.toOption.get
@@ -325,24 +327,11 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     spec.edgeMaterial shouldBe defined
     spec.edgeRadius shouldBe Some(0.02f)
 
-  it should "parse multiple different 4D sponge types together" in:
-    // Issue 3: Mix different 4D types
-    val specs = ObjectSpecParser.parseAll(List(
-      "type=tesseract-sponge:level=1:pos=-1,0,0",
-      "type=tesseract-sponge-2:level=1:pos=1,0,0"
-    ))
-    specs shouldBe a[Right[?, ?]]
-
-    val specList = specs.toOption.get
-    specList should have length 2
-    specList(0).objectType shouldBe "tesseract-sponge"
-    specList(1).objectType shouldBe "tesseract-sponge-2"
-
   it should "parse tesseract with tesseract-sponge types together" in:
     val specs = ObjectSpecParser.parseAll(List(
       "type=tesseract:pos=-2,0,0",
       "type=tesseract-sponge:level=1:pos=0,0,0",
-      "type=tesseract-sponge-2:level=1:pos=2,0,0"
+      "type=tesseract-sponge-volume:level=1:pos=2,0,0"
     ))
     specs shouldBe a[Right[?, ?]]
 
@@ -355,7 +344,7 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
   it should "parse mixed 4D sponge and sphere objects" in:
     // Issue 4: Mix 4D + 3D objects
     val specs = ObjectSpecParser.parseAll(List(
-      "type=tesseract-sponge-2:level=1:pos=-1.5,0,0:material=glass",
+      "type=tesseract-sponge-volume:level=1:pos=-1.5,0,0:material=glass",
       "type=sphere:pos=1.5,0,0:material=chrome"
     ))
     specs shouldBe a[Right[?, ?]]
@@ -375,6 +364,7 @@ class TesseractSpongeIntegrationSpec extends AnyFlatSpec with Matchers:
     spongeResult shouldBe a[Right[?, ?]]
     spongeResult.toOption.get.projection4D.get.rotXW.value shouldBe 45f
 
-    val sponge2Result = ObjectSpecParser.parse("type=tesseract-sponge-2:level=1:rot-xw=45:rot-yw=30")
-    sponge2Result shouldBe a[Right[?, ?]]
-    sponge2Result.toOption.get.projection4D.get.rotXW.value shouldBe 45f
+    val volumeResult =
+      ObjectSpecParser.parse("type=tesseract-sponge-volume:level=1:rot-xw=45:rot-yw=30")
+    volumeResult shouldBe a[Right[?, ?]]
+    volumeResult.toOption.get.projection4D.get.rotXW.value shouldBe 45f

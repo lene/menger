@@ -3,7 +3,6 @@ package examples.dsl.ladder
 import scala.language.implicitConversions
 
 import menger.dsl._
-import menger.objects.higher_d.NdSpongeVariant
 import menger.spec.PlaneRotation
 import menger.spec.ProjectionSpec
 import menger.spec.ProjectionStage
@@ -71,12 +70,12 @@ object Choreography:
   val ascentSecondsPerWeight = 36f / 19f
   val descentSeconds = 36f
 
-  /** The costed levels of a breath, capped above 3D by the surface sponge's triangle budget. */
+  /** The costed levels of a breath, capped above 3D by the volume sponge's triangle budget. */
   def breathDepthOf(depths: Map[Int, Int], n: Int): Int =
     require(n >= 3 && n <= maxTop, s"breathDepth needs a dimension from 3 to $maxTop, got $n")
     val costed = depths.getOrElse(n, 1)
     if n == 3 then costed
-    else math.min(costed, ResourceLimits.ndSpongeLevel(NdSpongeVariant.Surface, n).max)
+    else math.min(costed, ResourceLimits.ndSpongeLevel(n).max)
 
   // The ascent's segments with their weights, the seconds each takes at one weight unit's pace.
   private def ascentWeights(top: Int, depths: Map[Int, Int]): List[(Kind, Int, Float)] =
