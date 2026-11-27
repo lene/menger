@@ -8,12 +8,15 @@ import menger.common.Vector
   * similar to the 3D Menger sponge approach. At each level, the tesseract
   * is divided into 3^4 = 81 sub-tesseracts, and interior cubes are removed.
   *
-  * Face count growth: 24 * 48^level
+  * Face count growth, an upper bound: 24 * 48^level
   * - Level 0: 24 faces (basic tesseract)
   * - Level 1: 1,152 faces
   * - Level 2: 55,296 faces
   * - Level 3: 2,654,208 faces
   * - Level 4: 127,401,984 faces
+  *
+  * The mesh draws each face once, and only where the boundary of the sponge bends
+  * (lene/menger#202): 24, 576, 19,968 and 835,584 faces at levels 0 to 3.
   */
 object TesseractSpongeMesh:
 

@@ -38,8 +38,8 @@ class TesseractSpongeSuite extends AnyFlatSpec with Matchers:
     }
 
   Seq(1, 2).foreach { level =>
-    it should s"consist of exactly the faces between a filled and an empty hypercube (level $level)" in:
-      TesseractSponge(level).faces.map(faceKey).toSet shouldBe boundaryFaceKeys(level)
+    it should s"consist of exactly the faces where the boundary bends (level $level)" in:
+      TesseractSponge(level).faces.map(faceKey).toSet shouldBe bendFaceKeys(level)
   }
 
   private type Key = Seq[(Int, Int, Int, Int)]
@@ -55,9 +55,11 @@ class TesseractSpongeSuite extends AnyFlatSpec with Matchers:
 
   /** Independent oracle: the unit sponge as a grid of 3^level cells per axis, a cell filled
     * unless, at some base-3 digit, two or more of its coordinates are "middle" (digit 1). A
-    * 2-face of the grid is on the surface iff the four cells around it are neither all filled
-    * nor all empty. */
-  private def boundaryFaceKeys(level: Int): Set[Key] =
+    * 2-face of the grid is drawn iff the four cells around it, as a function of the side on
+    * each of the two axes the face does not span, depend on both: not all filled or all empty,
+    * and not the same on both sides of an axis (a face inside a flat 3D piece of the boundary,
+    * an internal wall of the projection, lene/menger#202). */
+  private def bendFaceKeys(level: Int): Set[Key] =
     val n = math.pow(3, level).toInt
     def filled(cell: Seq[Int]): Boolean =
       cell.forall(i => i >= 0 && i < n) &&
@@ -72,14 +74,15 @@ class TesseractSpongeSuite extends AnyFlatSpec with Matchers:
       if p(a) < n && p(b) < n
     yield
       val Seq(c, d) = axes.filterNot(i => i == a || i == b)
-      val around = for dc <- Seq(-1, 0); dd <- Seq(-1, 0) yield
-        p.updated(c, p(c) + dc).updated(d, p(d) + dd)
-      val filledCount = around.count(filled)
+      def filledAt(dc: Int, dd: Int): Boolean =
+        filled(p.updated(c, p(c) + dc).updated(d, p(d) + dd))
+      val dependsOnC = Seq(-1, 0).exists(dd => filledAt(-1, dd) != filledAt(0, dd))
+      val dependsOnD = Seq(-1, 0).exists(dc => filledAt(dc, -1) != filledAt(dc, 0))
       val corners = Seq((0, 0), (1, 0), (1, 1), (0, 1)).map { (da, db) =>
         p.updated(a, p(a) + da).updated(b, p(b) + db).map(i => -0.5f + i.toFloat / n)
       }
-      (keyOf(corners), filledCount)
-    faces.collect { case (key, count) if count > 0 && count < 4 => key }.toSet
+      (keyOf(corners), dependsOnC && dependsOnD)
+    faces.collect { case (key, true) => key }.toSet
 
   it should "have no vertices with absolute value greater than 0.5" in new Sponge:
     forAll(sponge.faces) { rect => forAll(rect.asSeq) { v => v.forall(_.abs <= 0.5) } }

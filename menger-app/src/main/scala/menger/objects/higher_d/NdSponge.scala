@@ -87,22 +87,33 @@ object NdSponge:
       }
     }
 
-  /** Faces between a kept and a removed sub-cube: a face all 2^(n-2) cells around it keep is
-    * inside the sponge. */
+  /** The faces where the boundary of the sponge bends (lene/menger#202). A face has 2^(n-2) cells
+    * around it, one per side on each of the n - 2 axes it does not span; it is drawn iff the
+    * pattern of kept cells depends on each of those axes. A face inside the sponge (all cells
+    * kept) or outside it (none) depends on none; a face inside a flat piece of the boundary,
+    * for example between two cubes of the same 3D facet, does not depend on the axis along
+    * the facet, and an internal wall of the projection is no part of the object. */
   def volume(n: Int, level: Int, k: Int = DefaultMaxCentreCoordinates): IndexedMeshN =
     val keys = keysFor(n, level, k)
     requireBuildableFaces(NdSpongeVariant.Volume, n, level, k)
+    requireSidesFitKey(n, level)
     val cells = keptCells(n, level, k)
     val cellCount = cells.length / n
     val templates = faceTemplates(keys)
     val raw = new Array[Long](cellCount * templates.length)
+    // a face key with the emitting cell's side on each normal axis in its low bits: the
+    // template index runs through the sides fastest, as `faceTemplates` lists them
+    val normals = n - InPlaneAxes
+    val sidesPerFace = 1 << normals
     (0 until cellCount).foreach { cell =>
       val base = keys.cellBase(cells, cell)
-      templates.indices.foreach(t => raw(cell * templates.length + t) = base + templates(t))
+      templates.indices.foreach { template =>
+        raw(cell * templates.length + template) =
+          ((base + templates(template)) << normals) | (template % sidesPerFace).toLong
+      }
     }
     Arrays.sort(raw)
-    val interior = 1 << (n - 2)
-    meshOf(keys, uniqueRuns(raw, _ < interior))
+    meshOf(keys, bendFaces(raw, normals))
 
   /** The surface rule S: every face splits into nine squares, the middle one is replaced by walls
     * around its hole along each of the face's normals, and faces outside the sponge are dropped. */
@@ -144,8 +155,9 @@ object NdSponge:
     surfaceCounts.putIfAbsent((n, level, k), once).getOrElse(once).value
 
   /** A cheap bound on the number of faces, which is also the number of face keys the build
-    * handles before merging: for the volume the faces of all kept cells, for the surface the
-    * slots of the last step. Saturates at Long.MaxValue. */
+    * handles before merging: for the volume the faces of all kept cells (more than the faces
+    * drawn, which `faceCount` counts exactly), for the surface the slots of the last step.
+    * Saturates at Long.MaxValue. */
   def upperBoundFaces(variant: NdSpongeVariant, n: Int, level: Int, k: Int): Long =
     requireDimensionAndRange(n, k)
     require(level >= 0, s"level must not be negative, got $level")
@@ -174,15 +186,20 @@ object NdSponge:
     *
     * A face is a unit square of the finest grid: it spans two "in-plane" axes and has n - 2
     * "normal" axes, on each of which it sits between two neighbouring cells or on the outer
-    * boundary. The mesh keeps it when some cell around it is kept and not all 2^(n-2) are.
+    * boundary. The mesh draws it when the pattern of kept cells around it depends on every
+    * normal axis.
     *
     * On an interior normal axis, the base-3 digits of the two neighbouring cells agree down to
     * the "split level", where they are (0, 1) or (1, 2), and below it they are (2, 0): at the
     * split level exactly one side has the middle digit, above it both do or neither, below it
     * neither. With, at one level, c in-plane axes with the middle digit, a unsplit normal axes
-    * with it and m normal axes splitting there, some cell is kept iff a + c <= k at every
-    * level, and all are kept iff a + c + m <= k at every level. `unsplitWays` counts the digit
-    * choices level by level; boundary normal axes never have a middle digit. */
+    * with it and m normal axes splitting there, a cell is kept iff c + a + (the number of the
+    * m axes on whose middle side it lies) <= k at every level. So some cell is kept iff
+    * c + a <= k at every level, and the pattern depends on the m axes splitting at a level iff
+    * moreover c + a + m > k there (then the cells on the middle side of j of the axes are kept
+    * iff j <= k - c - a < m, so each axis matters). A boundary axis depends iff some cell is
+    * kept, and never has a middle digit. `unsplitWays` counts the digit choices level by
+    * level. */
   private[higher_d] def volumeFaceCount(n: Int, level: Int, k: Int): BigInt =
     require(
       n >= MinSpongeDimension && k >= 1 && k <= n - 1 && level >= 0,
@@ -190,35 +207,30 @@ object NdSponge:
         s"got n=$n, level=$level, k=$k"
     )
     val normals = n - InPlaneAxes
-    val anyKept = unsplitWays(level, normals, k, strict = false)
-    val allKept = unsplitWays(level, normals, k, strict = true)
+    val bendWays = unsplitWays(level, normals, k)
     val perAxisPair = (0 to normals).map { boundary =>
-      val allKeptFaces = if boundary == 0 then allKept(normals) else BigInt(0)
-      binomialBig(normals, boundary) * twoTo(boundary) *
-        (anyKept(normals - boundary) - allKeptFaces)
+      binomialBig(normals, boundary) * twoTo(boundary) * bendWays(normals - boundary)
     }.sum
     binomialBig(n, InPlaneAxes) * perAxisPair
 
   /** For each number u of unsplit interior normal axes, the ways to choose the digits of levels
-    * 1 to `level` of a face. `strict` counts the choices that keep every cell around the face. */
-  private def unsplitWays(
-    level: Int, normals: Int, k: Int, strict: Boolean
-  ): IndexedSeq[BigInt] =
+    * 1 to `level` of a face whose pattern depends on all of them. */
+  private def unsplitWays(level: Int, normals: Int, k: Int): IndexedSeq[BigInt] =
     val beyondFinest =
       IndexedSeq.tabulate(normals + 1)(u => if u == 0 then BigInt(1) else BigInt(0))
     (level to 1 by -1).foldLeft(beyondFinest) { (next, lv) =>
-      IndexedSeq.tabulate(normals + 1)(waysAtLevel(_, lv == level, k, strict, next))
+      IndexedSeq.tabulate(normals + 1)(waysAtLevel(_, lv == level, k, next))
     }
 
   private def waysAtLevel(
-    unsplit: Int, finest: Boolean, k: Int, strict: Boolean, next: IndexedSeq[BigInt]
+    unsplit: Int, finest: Boolean, k: Int, next: IndexedSeq[BigInt]
   ): BigInt =
     val terms = for
       splitting <- 0 to unsplit
       if !finest || splitting == unsplit
       middle <- 0 to unsplit - splitting
       inPlane <- 0 to InPlaneAxes
-      if middle + inPlane + (if strict then splitting else 0) <= k
+      if middle + inPlane <= k && (splitting == 0 || middle + inPlane + splitting > k)
     yield
       val rest = unsplit - splitting
       binomialBig(unsplit, splitting) * twoTo(splitting) *
@@ -243,6 +255,7 @@ object NdSponge:
     * `require`s of the build check the same predicates. */
   def isBuildable(variant: NdSpongeVariant, n: Int, level: Int, k: Int): Boolean =
     inRange(n, k) && level >= 0 && keyFits(n, level) &&
+      (variant != NdSpongeVariant.Volume || sidesFitKey(n, level)) &&
       upperBoundFaces(variant, n, level, k) <= FaceLimit &&
       (variant != NdSpongeVariant.Volume || keptCellCandidates(n, level, k) <= cellLimit(n))
 
@@ -289,6 +302,18 @@ object NdSponge:
   // 6 for n = 5 and 8 for n = 4; wider keys would need two Longs per face.
   private def keyFits(n: Int, level: Int): Boolean =
     n * coordinateBits(level) + 2 * AxisIndexBits <= KeyBitBudget
+
+  // the volume build appends the emitting cell's side on each of the n - 2 normal axes to the
+  // key; no buildable volume sponge comes close to this (the widest, 4D level 4, needs 40 bits)
+  private def sidesFitKey(n: Int, level: Int): Boolean =
+    n * coordinateBits(level) + 2 * AxisIndexBits + (n - InPlaneAxes) <= KeyBitBudget
+
+  private def requireSidesFitKey(n: Int, level: Int): Unit =
+    require(
+      sidesFitKey(n, level),
+      s"N=$n, L=$level: the face key is too wide ($n coordinates of ${coordinateBits(level)} " +
+        s"bits, two axis indices and ${n - InPlaneAxes} sides do not fit in $KeyBitBudget bits)"
+    )
 
   private def requireKeyFits(n: Int, level: Int, k: Int): Unit =
     requireDimensionAndRange(n, k)
@@ -503,6 +528,48 @@ object NdSponge:
         compact(end, if keep then written + 1 else written)
 
     Arrays.copyOf(sorted, compact(0, 0))
+
+  /** The faces the volume draws, from the sorted face keys with the side of the emitting cell
+    * in their low `normals` bits: of the keys of one face, the pattern of those sides (a bit per
+    * side) must depend on every normal axis. The array itself is overwritten. */
+  private def bendFaces(sorted: Array[Long], normals: Int): Array[Long] =
+    val flipMasks = lowSideMasks(normals)
+    val sidesMask = (1L << normals) - 1
+
+    @tailrec
+    def runEnd(face: Long, next: Int): Int =
+      if next < sorted.length && sorted(next) >>> normals == face then runEnd(face, next + 1)
+      else next
+
+    @tailrec
+    def emittingSides(index: Int, end: Int, pattern: Long): Long =
+      if index >= end then pattern
+      else emittingSides(index + 1, end, pattern | (1L << (sorted(index) & sidesMask).toInt))
+
+    @tailrec
+    def compact(from: Int, written: Int): Int =
+      if from >= sorted.length then written
+      else
+        val face = sorted(from) >>> normals
+        val end = runEnd(face, from + 1)
+        val keep = dependsOnEveryAxis(emittingSides(from, end, 0L), flipMasks)
+        if keep then sorted(written) = face
+        compact(end, if keep then written + 1 else written)
+
+    Arrays.copyOf(sorted, compact(0, 0))
+
+  /** Per normal axis, the sides (bit positions of a pattern) that are on its low side: with the
+    * pattern shifted by the axis' distance, the other side of each lines up with them. */
+  private def lowSideMasks(normals: Int): Array[Long] =
+    Array.tabulate(normals) { axis =>
+      (0 until (1 << normals)).filter(side => (side >> axis & 1) == 0)
+        .foldLeft(0L)((mask, side) => mask | (1L << side))
+    }
+
+  private def dependsOnEveryAxis(pattern: Long, lowSides: Array[Long]): Boolean =
+    lowSides.indices.forall { axis =>
+      ((pattern ^ (pattern >>> (1 << axis))) & lowSides(axis)) != 0L
+    }
 
   private def meshOf(keys: FaceKeys, faces: Array[Long]): IndexedMeshN =
     meshesBuilt.get.incrementAndGet()

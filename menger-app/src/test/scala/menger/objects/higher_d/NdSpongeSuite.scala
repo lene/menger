@@ -41,40 +41,42 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
       faceKey(face.vertices.map(_.toIndexedSeq))
     ).toSet
 
-  // The counts of the E2 prototype (_bmad-output/forge/dimension-ladder-scene/e2-prototype):
-  // counts.txt, and where that has none the prototype itself, run read-only from its directory:
+  // The surface counts are those of the E2 prototype
+  // (_bmad-output/forge/dimension-ladder-scene/e2-prototype): counts.txt, and where that has
+  // none the prototype itself, run read-only from its directory:
   //   uv run --no-project --with numpy python -c \
   //     "import ndsponge as m; print(len(m.volume_faces('B', 5, 2)))"
-  // The rule "A" is k = 1, "B" is k = n - 2.
+  // The rule "A" is k = 1, "B" is k = n - 2. The volume counts are the squares where the
+  // boundary bends (lene/menger#202), not the prototype's boundary squares: each is the size
+  // of the oracle's set for that sponge in NdSpongeBoundaryOracleSuite.
   private case class Row(variant: NdSpongeVariant, n: Int, level: Int, k: Int, faces: Int)
 
   private val prototypeRows: Seq[Row] =
-    val volumeA = Seq((5, 5120), (6, 30720), (7, 172032), (8, 917504)).map((n, count) =>
+    val volumeA = Seq((5, 4160), (6, 26880), (7, 158592), (8, 874496)).map((n, count) =>
       Row(Volume, n, 1, 1, count)
     )
-    // volume_faces('B', 8, 1) -> 1025024; counts.txt only has "~1.2e+07 raw" for it
-    val volumeB = Seq((5, 5440), (6, 33600), (7, 190848), (8, 1025024)).map((n, count) =>
+    val volumeB = Seq((5, 1360), (6, 4320), (7, 12768), (8, 35840)).map((n, count) =>
       Row(Volume, n, 1, n - 2, count)
     )
     val surface = Seq((5, 1600), (6, 5760), (7, 18816), (8, 57344)).flatMap((n, count) =>
       Seq(Row(Surface, n, 1, 1, count), Row(Surface, n, 1, n - 2, count))
     )
     val levelTwo = Seq(
-      Row(Volume, 5, 2, 1, 450560),
-      Row(Volume, 5, 2, 3, 539200), // volume_faces('B', 5, 2) -> 539200
+      Row(Volume, 5, 2, 1, 320000),
+      Row(Volume, 5, 2, 3, 126160),
       Row(Surface, 5, 2, 1, 28160),
       Row(Surface, 5, 2, 3, 32000),
       Row(Surface, 6, 2, 1, 122880),
       Row(Surface, 6, 2, 4, 138240)
     )
     val fourD = Seq(
-      Row(Volume, 4, 2, 2, 30336), Row(Surface, 4, 2, 2, 6144),
-      Row(Volume, 4, 1, 2, 768), Row(Surface, 4, 1, 2, 384)
+      Row(Volume, 4, 2, 2, 13632), Row(Surface, 4, 2, 2, 6144),
+      Row(Volume, 4, 1, 2, 384), Row(Surface, 4, 1, 2, 384)
     )
     volumeA ++ volumeB ++ surface ++ levelTwo ++ fourD
 
-  "volume(4, L, 1)" should "have the faces of TesseractSponge(L), 24 / 768 / 29,184 of them" in:
-    Seq(0 -> 24, 1 -> 768, 2 -> 29184).foreach { (level, count) =>
+  "volume(4, L, 1)" should "have the faces of TesseractSponge(L), 24 / 576 / 19,968 of them" in:
+    Seq(0 -> 24, 1 -> 576, 2 -> 19968).foreach { (level, count) =>
       val mesh = NdSponge.volume(4, level, 1)
       withClue(s"level $level: ") {
         mesh.faceCount shouldBe count
@@ -103,7 +105,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
       }
     }
 
-  "The sponges" should "have the face counts of the prototype" in:
+  "The sponges" should "have the face counts of the oracle (volume) and the prototype (surface)" in:
     prototypeRows.foreach { case Row(variant, n, level, k, faces) =>
       withClue(s"$variant n = $n, level $level, k = $k: ") {
         NdSponge(variant, n, level, k).faceCount shouldBe faces
@@ -197,21 +199,22 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     NdSponge.upperBoundFaces(Surface, 4, 2, 2) shouldBe 6144L
     NdSponge.upperBoundFaces(Surface, 5, 2, 3) shouldBe 32000L
 
-  // (n, level, k) -> faces. The first 14 rows are from the E2 prototype's counts.txt
-  // (_bmad-output/forge/dimension-ladder-scene/e2-prototype, workspace repo); the 15th is also
+  // (n, level, k) -> the squares where the boundary bends, as the oracle of
+  // NdSpongeBoundaryOracleSuite finds them. The 3D rows are the sponge's boundary squares (one
+  // normal axis: the same thing), as in the E2 prototype's counts.txt; the 15th is also
   // pinned in SceneCostSpec from a built mesh; the 16th is the 4D level 3 count.
   private val volumeCountRows = Seq(
     (3, 1, 1, 72L), (3, 2, 1, 1056L),
-    (4, 1, 1, 768L), (4, 2, 1, 29184L), (4, 1, 2, 768L), (4, 2, 2, 30336L),
-    (5, 1, 1, 5120L), (5, 2, 1, 450560L), (5, 1, 3, 5440L),
-    (6, 1, 1, 30720L), (6, 1, 4, 33600L),
-    (7, 1, 1, 172032L), (7, 1, 5, 190848L),
-    (8, 1, 1, 917504L),
-    (6, 2, 1, 5898240L),
-    (4, 3, 1, 1247232L)
+    (4, 1, 1, 576L), (4, 2, 1, 19968L), (4, 1, 2, 384L), (4, 2, 2, 13632L),
+    (5, 1, 1, 4160L), (5, 2, 1, 320000L), (5, 1, 3, 1360L),
+    (6, 1, 1, 26880L), (6, 1, 4, 4320L),
+    (7, 1, 1, 158592L), (7, 1, 5, 12768L),
+    (8, 1, 1, 874496L),
+    (6, 2, 1, 4546560L),
+    (4, 3, 1, 835584L)
   )
 
-  "volumeFaceCount" should "equal the prototype's counts, 3D to 8D" in:
+  "volumeFaceCount" should "equal the oracle's counts, 3D to 8D" in:
     volumeCountRows.foreach { (n, level, k, faces) =>
       withClue(s"n = $n, level $level, k = $k: ") {
         NdSponge.volumeFaceCount(n, level, k) shouldBe BigInt(faces)
@@ -374,8 +377,8 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     (result, (System.nanoTime() - start) / 1000000)
 
   "Building a large sponge" should "give the known face counts and log the times" taggedAs Slow in:
-    // counts.txt and the E2 card: 5D and 6D level 2 with rule A, 8D level 2 with rule S
-    Seq((Volume, 5, 2, 450560), (Volume, 6, 2, 5898240), (Surface, 8, 2, 1662976)).foreach {
+    // the oracle: 5D and 6D level 2 with rule A; counts.txt and the E2 card: 8D level 2 rule S
+    Seq((Volume, 5, 2, 320000), (Volume, 6, 2, 4546560), (Surface, 8, 2, 1662976)).foreach {
       (variant, n, level, faces) =>
         val (mesh, buildMillis) = timed(NdSponge(variant, n, level, 1))
         mesh.faceCount shouldBe faces

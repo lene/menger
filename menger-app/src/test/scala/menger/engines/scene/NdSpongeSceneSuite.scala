@@ -109,13 +109,13 @@ class NdSpongeSceneSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
           faceSet(MeshFactory.create(cube(n)))
       }
 
-  "A 6D volume sponge with k = 4 (rule B)" should "have the prototype's 33,600 faces at level 1" in:
+  "A 6D volume sponge with k = 4 (rule B)" should "have 4,320 faces at level 1" in:
     val spec = sponge(Volume, 6, 1f, k = Some(4))
-    NdSpongeScene.mesh(spec, holeCaps = false).faceCount shouldBe 33600
-    triangleCount(MeshFactory.create(spec)) shouldBe TrianglesPerFace * 33600
+    NdSpongeScene.mesh(spec, holeCaps = false).faceCount shouldBe 4320
+    triangleCount(MeshFactory.create(spec)) shouldBe TrianglesPerFace * 4320
 
   it should "differ from rule A" in:
-    NdSpongeScene.mesh(sponge(Volume, 6, 1f), holeCaps = false).faceCount shouldBe 30720
+    NdSpongeScene.mesh(sponge(Volume, 6, 1f), holeCaps = false).faceCount shouldBe 26880
 
   "A sponge in another view and scale" should
     "differ from the default and equal the n-cube in that view and scale at level 0" in:

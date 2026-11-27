@@ -20,24 +20,25 @@ class TesseractSpongeMeshSpec extends AnyFlatSpec with Matchers:
     val mesh = TesseractSpongeMesh(level = 1)
     val triangleMesh = mesh.toTriangleMesh
 
-    // Level 1: 768 surface faces = 1,536 triangles (F55: shared faces once, not 1,152 copies)
-    triangleMesh.numTriangles shouldBe 1536
-    triangleMesh.numVertices shouldBe 3072
+    // Level 1: 576 faces where the boundary bends = 1,152 triangles (F55: shared faces once, not
+    // 1,152 copies; lene/menger#202: no 3D internal walls, which took it from 768 faces)
+    triangleMesh.numTriangles shouldBe 1152
+    triangleMesh.numVertices shouldBe 2304
 
   it should "create level 2 mesh" in:
     val mesh = TesseractSpongeMesh(level = 2)
     val triangleMesh = mesh.toTriangleMesh
 
-    // Level 2: 29,184 surface faces = 58,368 triangles (F55: was 55,296 faces with copies and
-    // interior faces)
-    triangleMesh.numTriangles shouldBe 58368
+    // Level 2: 19,968 faces where the boundary bends = 39,936 triangles (F55: was 55,296 faces
+    // with copies and interior faces; lene/menger#202: no 3D internal walls, 29,184 faces)
+    triangleMesh.numTriangles shouldBe 39936
 
   it should "accept fractional levels" in:
     val mesh = TesseractSpongeMesh(level = 1.5f)
     val triangleMesh = mesh.toTriangleMesh
 
     // Fractional level should truncate to level 1
-    triangleMesh.numTriangles shouldBe 1536
+    triangleMesh.numTriangles shouldBe 1152
 
   it should "work with default parameters" in:
     val mesh = TesseractSpongeMesh(level = 0)
