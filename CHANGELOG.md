@@ -12,6 +12,11 @@
   result 2.0.0: the snapshot's `projection` loses `wScale` and its objects carry `scale`.
   menger-scene-agent must regenerate its manifest and corpus and take over the new schemas.
 
+- The surface-subdivision sponges are removed (lene/menger#202, AD-38; they lacked part of the
+  sponge's surface), and with them `TesseractSpongeType` and the `spongeType` argument of the DSL
+  `TesseractSponge` and `HypercubeSponge`. A scene or command line that uses one fails, naming the
+  type to use: see the Removed section. menger's next release is 0.10.0.
+
 ### Added
 
 - `Sun.fromEnvMap(path)` (menger-toplevel#115; the names `Sun.fromEnvMap` and
@@ -39,9 +44,9 @@
   canonical resumable render of a looping animation with an optional video, and a contact sheet
   of scenes by moments with the render times.
 - The dimension ladder, part 2 (Sprint 38 grid cell G5, lene/menger#160): `DimensionLadder`
-  breathes a real Menger sponge in every dimension: `HypercubeSponge` (surface variant) above
+  breathes a real Menger sponge in every dimension: `HypercubeSponge` above
   3D, at depths from `ResourceLimits.ndSpongeLevel` (capped by the costed 4 -> 3, 5 -> 2,
-  6 to 8 -> 1). The render settings are accumulation 16 without adaptive antialiasing (adaptive
+  6 to 8 -> 1; the interim depths of lene/menger#202 are 5, 3, 2, 2). The render settings are accumulation 16 without adaptive antialiasing (adaptive
   antialiasing costs about 140 times on glass, optix-jni#115; accumulation does not smooth edges
   until optix-jni#116), also in the frame-budget scenes `Moment3D` and `Moment4D`. Freeze frames
   in the integration and manual suites (the integration ones skip without the Kiara HDRI), and a
@@ -54,14 +59,14 @@
   dimension from 3 to 8.
 
 - `HypercubeSponge` (Sprint 38 grid cell G9, lene/menger#166): the Menger sponge of 4 to 8
-  dimensions in the DSL, as a volume (`VolumeRemoving`, rule A generalised by
-  `maxCentreCoordinates` = k) or a surface sponge (`SurfaceSubdividing`, rule S), with the fields
+  dimensions in the DSL (rule A generalised by `maxCentreCoordinates` = k; a surface variant,
+  rule S, was part of this and is removed again, see Removed), with the fields
   of `Hypercube` less the edge ones, a `ProjectionSpec` view and a `Scale[N]`. Level 0 is the
   n-cube; fractional levels fade the holes in (opaque) or mix two whole levels (refractive), as
   the 4D sponges do. The level limit per dimension comes from the scene's triangle budget
   (an upper limit; the scene's cost is checked when it loads, counting the faces exactly where
   the cheap face bound is not enough). CPU only; the unprojected mesh is memoised, so an animation re-projects it per
-  frame. Object types `n-sponge-volume` and `n-sponge-surface` (DSL only, refused on the command
+  frame. Object type `n-sponge-volume` (DSL only, refused on the command
   line), `ObjectSpec.maxCentreCoordinates`, `ResourceLimits.ndSpongeLevel`. Example:
   `PenteractSpongeBreath`. Manifest and corpus gain the object and the scene; no schema bump.
 
@@ -140,6 +145,34 @@
 
 ### Removed
 
+- The surface-subdivision sponges (lene/menger#202; AD-38 in the workspace architecture docs):
+  they drew only true boundary faces, but lacked most of them (3D 18 / 43 / 63 % at levels 2 / 3
+  / 4, the nD rule 50 % at 4D level 1 to 94 % at 5D level 2), and their lower face count was
+  exactly the missing faces. Breaking, in menger and in the DSL:
+  - object types `sponge-surface` (alias `sponge-2`), `tesseract-sponge-surface` (alias
+    `tesseract-sponge-2`) and `n-sponge-surface`: use `sponge-volume`, `tesseract-sponge-volume`
+    and `n-sponge-volume`; each fails with a message that names the type to use;
+  - `SpongeType.SurfaceUnfolding` (use `VolumeFilling`), `TesseractSpongeType` with
+    `VolumeRemoving` and `SurfaceSubdividing`, and the `spongeType` argument of `TesseractSponge`
+    and `HypercubeSponge` (leave it out: `TesseractSponge(level = 2f)`, `HypercubeSponge(5, 2f)`);
+    a scene file that still uses them fails to compile, the message naming what to write;
+  - the classes `SpongeBySurface`, `TesseractSponge2`, `TesseractSponge2Mesh`,
+    `NdSpongeVariant` (and its parameter of `NdSponge`, `ResourceLimits.ndSpongeLevel`,
+    `SceneCost`), `Face.subdivide`, `Direction.rotate90` / `fold1` / `fold2` and
+    `Geometry.logTime`; the `ProfilingConfig` parameter of `MeshFactory.create` and
+    `createUpload`;
+  - the manifest's `TesseractSpongeType` enum, the `SurfaceUnfolding` value of `SpongeType`, and
+    the `limitsBy` of `TesseractSponge` and `HypercubeSponge`; menger-scene-agent must regenerate
+    its manifest. The manifest's schema version is not bumped here: that is a decision for the
+    release.
+  - menger-common's `Const.Engine.trianglesPerCube`, `tesseractSponge2WarnLevel` and
+    `tesseractSponge2MaxLevel` are not used any more and go at its next release.
+  The 4D and nD volume sponges are unchanged by this (their squares changed in an earlier entry
+  of this section). The dimension ladder breathes at depths 5, 3, 2, 2 for now (it was 5, 4, 3,
+  2: the volume sponge allows 3, 2, 2 above 3D), its cycle is 187.6 s, and the stills
+  `PenteractSpongeSurface1/2` and `HexeractSpongeSurface1/2` are gone. Reference images: the
+  removed runs' are deleted; the 4D / nD sponge, `SpongeShowcase`, `FractalWithHDR`,
+  `EnvMapVideoSponge`, ladder and breath images change and are reviewed by the user.
 - `--shadows` and `RenderSettings(shadows = ...)`: shadows are always on (decided by user 2026-11-20:
   "shadows are always on - not just by default but always, period", lene/menger#196). The switch reached
   the renderer through optix-jni's `setRenderConfig`, but it was on by default and no scene turned it
@@ -153,7 +186,7 @@
 ### Changed
 
 - The 4D and nD volume sponges (`tesseract-sponge`, `tesseract-sponge-volume`,
-  `n-sponge-volume`, `HypercubeSponge` with `VolumeRemoving`) draw exactly the squares where the
+  `n-sponge-volume`, `HypercubeSponge`) draw exactly the squares where the
   boundary of the solid bends (lene/menger#202): a square is drawn when the pattern of kept cells
   around it depends on every axis it does not span. Squares inside the solid or on a flat 3D piece
   of its boundary, which showed as internal walls when the 4D sponge was projected to 3D, are no
@@ -184,9 +217,11 @@
   and a scene that does not fit is refused before the upload with the budget and the free memory
   in the message. The scene being replaced counts as free (it is cleared before the rebuild; the
   credit is recorded when a build succeeds and dropped when the scene is cleared or a build
-  fails). The budget is also bounded by the JVM heap, 512 B per triangle beyond a 256 MiB reserve
-  (the surface sponge measured 510 B per triangle at the peak of building its mesh): the packaged
-  launcher's 8 GiB takes 16.2M triangles, and a refusal for the heap says to raise `-Xmx`.
+  fails). The budget is also bounded by the JVM heap, 256 B per triangle beyond a 256 MiB reserve
+  (measured on the volume sponges at the peak of building their meshes: 77 B for the 3D sponge,
+  131 B for 6D level 2, 161 B for 4D level 3; it was 512 B, measured on the removed surface
+  sponge, lene/menger#202): the packaged launcher's 8 GiB takes 32.5M triangles, and a refusal
+  for the heap says to raise `-Xmx`.
   Where the memory cannot be read (the scene validator, the manifest, an engine before its
   renderer exists) the 16M of `ResourceLimits.sceneMaxTriangles` stays. The level limits of the
   constructors (`ResourceLimits.ndSpongeLevel` and the per-type ceilings) are unchanged.
@@ -230,8 +265,8 @@
   surface returns albedo * E / pi, there is no ambient fill (the ambient setting has no effect)
   and no 0.7 blend factor, so IBL scenes change; a scene's tone mapping covers lit surfaces, not
   only the background. References of the ladder and of the IBL scenes follow after review.
-- n-sponge level limits for the surface variant rise to 5, 4, 3, 3, 2 (4D to 8D) with a
-  tighter bound; the cost check no longer builds meshes (menger#183).
+- n-sponge level limits come from a tighter bound of the faces (3, 2, 2, 1, 1 for 4D to 8D); the
+  cost check no longer builds meshes (menger#183).
 - `ConeSceneBuilder` and the new `CylinderSceneBuilder` share `AxialPrimitiveSceneBuilder`: the
   placement by two axis end points and a radius, derived from `pos`, `size` and `rotation` when
   absent. Cones render as before.

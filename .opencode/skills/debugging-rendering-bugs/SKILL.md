@@ -176,5 +176,5 @@ uniform colour and CLI args; exit code 2 = failed render. Check the log
 for the offending invocation.
 
 **Preserved diagnostics:** `TopologyDiagnosticSpec` in test sources contains
-`ignore`d per-stage topology runs for TesseractSponge2. Flip `ignore` → `it`
+`ignore`d per-stage topology runs for TesseractSponge. Flip `ignore` → `it`
 to reactivate for new investigations.

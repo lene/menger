@@ -73,12 +73,12 @@ Common `--objects` keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB`, `material=PRESE
 
 ```bash
 --objects type=sphere:ior=1.5:size=1.5
---objects type=sponge-surface:level=3:material=gold --objects type=sphere:pos=2,0,0
+--objects type=sponge-volume:level=3:material=gold --objects type=sphere:pos=2,0,0
 ```
 
 #### 4D Objects
 
-4D objects (`tesseract`, `tesseract-sponge-volume`, `tesseract-sponge-surface`, the regular
+4D objects (`tesseract`, `tesseract-sponge-volume`, the regular
 4-polytopes, …) are projected into 3D. Rotation and projection are set **per object** in the
 `--objects` spec:
 
@@ -106,8 +106,7 @@ and the `HexeractTurning` example. Its `scale` extrudes it along the newest axis
 `PenteractFold` example unfolds a penteract out of a tesseract.
 
 The Menger sponge of 4 to 8 dimensions is DSL only as well: `HypercubeSponge(dimension = N,
-spongeType, level, maxCentreCoordinates = k)`, as a volume or a surface sponge, with fractional
-levels like the 4D sponges. The highest level falls with the dimension, as the number of faces
+level, maxCentreCoordinates = k)`, with fractional levels like the 4D sponges. The highest level falls with the dimension, as the number of faces
 grows steeply. See [the DSL reference](dsl-reference.md) and the `PenteractSpongeBreath` example.
 
 #### Removed flags
@@ -217,12 +216,12 @@ caustics, many AA/accumulation passes).
 sbt "run --objects 'type=sphere:ior=1.5:size=1.5'"
 
 # High-quality Menger sponge with shadows and antialiasing on a checkered floor
-sbt "run --objects 'type=sponge-surface:level=2' \
+sbt "run --objects 'type=sponge-volume:level=2' \
     --antialiasing --plane y:-2 --plane-color ffffff:808080"
 
 # Same, rendered straight to a file on a machine without a display
 __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a ./menger-app-0.9.1/bin/menger-app \
-    --objects 'type=sponge-surface:level=2' --antialiasing --plane y:-2 \
+    --objects 'type=sponge-volume:level=2' --antialiasing --plane y:-2 \
     --headless --save-name sponge.png
 ```
 
@@ -356,12 +355,9 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 
 #### Menger Sponges
 
-**Surface Subdivision** (`--objects 'type=sponge-surface:level=L'`)
-- Generates only the outer surface
-- Computational complexity: O(12^n)
-- Higher detail, suitable for levels 0-6
-- No internal faces (efficient for ray tracing)
-- Example: `sbt "run --objects 'type=sponge-surface:level=3'"`
+The surface-subdivision sponge `sponge-surface` (and its alias `sponge-2`) was removed in 0.10.0:
+it lacked part of the sponge's surface (AD-38). Using it fails with a message naming
+`sponge-volume`.
 
 **Volume Subdivision** (`--objects 'type=sponge-volume:level=L'`; `type=cube-sponge`, built from instanced cubes, is deprecated and will be removed, menger#76)
 - Builds one triangle mesh of the 20^n sub-cubes on the CPU, without the faces between touching cubes
@@ -378,8 +374,7 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 - Example: `sbt "run --objects 'type=sponge-recursive-ias:level=6'"`
 
 **Which to use?**
-- **Surface subdivision**: Better for low to medium levels (0-4), more geometric detail
-- **Volume subdivision**: Better for high levels (5+), faster with IAS optimization
+- **Volume subdivision**: The mesh sponge, up to level 5
 - **Recursive IAS**: Use for very deep levels (6+) where the explicit volume mesh
   no longer fits in VRAM; renders the same shape with constant per-level memory
 
@@ -398,13 +393,12 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 - Hausdorff dimension ≈ 3.524
 - Example: `sbt "run --objects 'type=tesseract-sponge-volume:level=2'"`
 
-**Tesseract Sponge Surface** (`--objects 'type=tesseract-sponge-surface:level=L'`, level required)
-- Alternative generation (16 faces per face)
-- More efficient: O(16^n) vs O(48^n)
-- Example: `sbt "run --objects 'type=tesseract-sponge-surface:level=2'"`
+- Draws each square of the boundary once, where the boundary of the sponge bends; levels up to 3
+  fit the scene's triangle budget (level 3: 835,584 faces)
 
-The older type names `tesseract-sponge` and `tesseract-sponge-2` are still accepted as
-aliases for the volume and surface variants.
+The older type name `tesseract-sponge` is still accepted as an alias. The surface variant
+`tesseract-sponge-surface` (and its alias `tesseract-sponge-2`) was removed in 0.10.0 (AD-38);
+using it fails with a message naming `tesseract-sponge-volume`.
 
 #### Regular 4-Polychora — *Sprint 19.2*
 
@@ -531,7 +525,7 @@ All sponge types support fractional recursion levels (e.g., `level=1.5`), which 
 sbt "run --objects 'type=sponge-volume:level=1.5'"
 
 # Quarter of the way from level 2 to level 3
-sbt "run --objects 'type=sponge-surface:level=2.25'"
+sbt "run --objects 'type=sponge-volume:level=2.25'"
 
 # Almost fully level 3
 sbt "run --objects 'type=sponge-volume:level=2.95'"
@@ -1212,7 +1206,7 @@ sampled by the miss shader when a ray escapes the scene, replacing the solid bac
 DSL:
 ```scala
 Scene(
-  objects = List(TesseractSponge(SurfaceSubdividing, level = 2f, material = Some(Material.Glass))),
+  objects = List(TesseractSponge(level = 2f, material = Some(Material.Glass))),
   envMap  = Some("cliffside_2k.hdr"),         // resolved relative to --texture-dir
   toneMapping = ToneMapping.Reinhard(exposure = 1.2f),
   lights  = List(Directional(direction = (1f, -1f, -1f), intensity = 1.5f))
@@ -1302,8 +1296,8 @@ mapping, a plinth of albedo 0.28). The cube breathes into a Menger sponge and ba
 out into 4D, breathes again as a 4D sponge, folds into 5D, and so on up to the top dimension; it
 then descends to the cube along another path, so that the last frame equals the first
 (`scene(0) == scene(T)`). During a breath the material goes from metal to glass and back. Above
-3D the breath is a surface sponge (`HypercubeSponge`) at the deepest level the triangle budget
-allows. The scene renders with accumulation 16 and without adaptive antialiasing, which is far
+3D the breath is a volume sponge (`HypercubeSponge`) at the deepest level the triangle budget
+allows (an interim choice: 3 in 4D, 2 in 5D and 6D). The scene renders with accumulation 16 and without adaptive antialiasing, which is far
 too slow on glass sponges; accumulation averages sampling noise but does not smooth edges.
 
 The object rests on the plinth: its height follows the object shown, at its bounding radius (the
@@ -1381,7 +1375,6 @@ so the clip must be a 2:1 equirectangular 360-degree video.
 Scene(
   objects = List(
     TesseractSponge(
-      SurfaceSubdividing,
       level = 2f,
       material = Some(Material.Glass)
     )

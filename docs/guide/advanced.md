@@ -55,7 +55,7 @@ sbt "run --objects type=sponge-volume:level=2 --save-name frame%03d.png \
 **Level Animation:**
 ```bash
 # Animate from level 0 to level 3 over 30 frames (fractional levels in between)
-sbt "run --objects type=sponge-surface:level=0 --save-name level%03d.png \
+sbt "run --objects type=sponge-volume:level=0 --save-name level%03d.png \
     --animate frames=30:level=0-3"
 ```
 
@@ -298,7 +298,7 @@ sbt "run --objects 'type=sphere:ior=1.5' \
 **Caustics with Complex Geometry:**
 ```bash
 # Menger sponge with caustics (computationally intensive!)
-sbt "run --objects 'type=sponge-surface:level=2:ior=1.5' \
+sbt "run --objects 'type=sponge-volume:level=2:ior=1.5' \
     --caustics --caustics-photons 200000"
 ```
 
@@ -389,7 +389,7 @@ Render complex scenes with multiple objects by repeating `--objects`:
 
 **Basic Parameters (all types):**
 ```bash
-type=<type>                  # sphere, cube, sponge-volume, sponge-surface, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
+type=<type>                  # sphere, cube, sponge-volume, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
 pos=<x,y,z>                  # Position (default: 0,0,0)
 size=<float>                 # Size/scale factor (default: 1.0)
 color=#RRGGBB[AA]            # Color with optional alpha
@@ -437,7 +437,7 @@ sbt "run \
 **Mixed Geometry:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-surface:level=2:pos=0,0,0:material=diamond' \
+    --objects 'type=sponge-volume:level=2:pos=0,0,0:material=diamond' \
     --objects 'type=sphere:pos=3,0,0:size=0.5:color=#FF0000' \
     --objects 'type=cube:pos=-3,0,0:material=copper'"
 ```

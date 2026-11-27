@@ -161,12 +161,17 @@ keys (`level=`, `color=`, `eye-w=`, `screen-w=`) instead.
 | Analytic primitives | `sphere`, `cone`, `cylinder`, `plane` |
 | Meshes | `cube`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `parametric` |
 | Curves & L-systems | `curve`, `lsystem` |
-| 3D Menger sponges | `sponge-surface` (O(12ⁿ) faces), `sponge-volume` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
-| 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge-volume`, `tesseract-sponge-surface` |
+| 3D Menger sponges | `sponge-volume` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
+| 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge-volume` |
 | 4D IFS fractals | `menger4d`, `sierpinski4d`, `hexadecachoron4d` |
 
-Deprecated aliases still accepted: `sponge` → `sponge-volume`, `sponge-2` → `sponge-surface`,
-`tesseract-sponge` → `tesseract-sponge-volume`, `tesseract-sponge-2` → `tesseract-sponge-surface`.
+Deprecated aliases still accepted: `sponge` → `sponge-volume`,
+`tesseract-sponge` → `tesseract-sponge-volume`.
+
+Removed in 0.10.0 (the surface-subdivision sponges lacked part of the sponge's surface, AD-38;
+using one fails with a message naming the type to use): `sponge-surface` and `sponge-2` (use
+`sponge-volume`), `tesseract-sponge-surface` and `tesseract-sponge-2` (use
+`tesseract-sponge-volume`), `n-sponge-surface` (use `n-sponge-volume`, DSL only).
 
 ### Object Keys
 

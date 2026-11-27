@@ -265,9 +265,9 @@ Cube(pos = (2f, 0f, 0f), material = Material.Gold, size = 1.2f)
 
 **Sponge:**
 ```scala
-// Four sponge types
+// Three sponge types (SurfaceUnfolding, the surface-subdivision sponge, was removed in 0.10.0:
+// it lacked part of the sponge's surface, AD-38; use VolumeFilling)
 VolumeFilling      // Standard Menger sponge (20 cubes per iteration)
-SurfaceUnfolding   // Surface-based sponge (12 faces per iteration)
 CubeSponge         // Deprecated (menger#76): one instance per cube, levels up to 3; use VolumeFilling
 RecursiveIAS       // Recursive IAS sponge — supports fractional levels (1–13)
 
@@ -281,7 +281,7 @@ Sponge(
 // With position and size
 Sponge(
   pos = (-3f, 0f, 0f),
-  spongeType = SurfaceUnfolding,
+  spongeType = VolumeFilling,
   level = 2.5f,
   material = Material.Chrome,
   size = 2.0f
@@ -452,14 +452,15 @@ Hypercube(
 
 **HypercubeSponge (the Menger sponge of 4 to 8 dimensions):**
 
-`HypercubeSponge(dimension = N, spongeType, level, maxCentreCoordinates = k)` is the Menger
+`HypercubeSponge(dimension = N, level, maxCentreCoordinates = k)` is the Menger
 sponge built from the N-cube: every axis is split in thirds, `level` times over. It has the
-fields of `Hypercube` without the edge ones, and `scale: Option[Scale[?]]` (see above).
+fields of `Hypercube` without the edge ones, and `scale: Option[Scale[?]]` (see above). It had
+a `spongeType` parameter (`VolumeRemoving` or `SurfaceSubdividing`) until 0.10.0; the surface
+sponge was removed (AD-38) and the parameter with it: leave it out.
 
 ```scala
 HypercubeSponge(
   dimension = 5,
-  spongeType = TesseractSpongeType.SurfaceSubdividing, // or VolumeRemoving
   level = 1.5f,                              // 0 is the penteract itself; fractional is fine
   maxCentreCoordinates = 1,                  // k, default 1
   material = Some(Material.Glass),
@@ -468,26 +469,22 @@ HypercubeSponge(
 )
 ```
 
-- `VolumeRemoving` keeps the sub-cubes of each 3-split that have at most `k` coordinates in
+- The sponge keeps the sub-cubes of each 3-split that have at most `k` coordinates in
   the middle third. `k = 1` (default) is rule A, the generalisation of `TesseractSponge`;
   `k = N - 2` is rule B, which removes only the middle cell and its axis neighbours; `k` is
-  1 to N - 1, anything else is rejected, the message naming the range. `k` sets the surface
-  sponge's inside test too.
-- `SurfaceSubdividing` is rule S: every square face splits into nine, the middle one is
-  replaced by walls one square deep around a hole, along each of the face's N - 2 normals.
+  1 to N - 1, anything else is rejected, the message naming the range.
+- It draws the squares where its boundary bends, each once: a square inside the solid, or
+  inside a flat 3D piece of its boundary (an internal wall of the projection), is not drawn.
 - Level 0 is the n-cube, with the same faces, view and size as `Hypercube(N)`; at N = 4 the
-  faces of both variants are those of `TesseractSponge`.
+  faces are those of `TesseractSponge`.
 - The `level` the constructor accepts is limited per dimension, from the scene's triangle
-  budget (`ResourceLimits`, 16M triangles today): volume 3, 2, 2, 1, 1 and surface 5, 4, 3, 3, 2
-  for N = 4 to 8 at k = 1, falling with the dimension. A level over it is rejected, the message
+  budget (`ResourceLimits`, 16M triangles today): 3, 2, 2, 1, 1 for N = 4 to 8 at k = 1,
+  falling with the dimension. A level over it is rejected, the message
   naming the maximum for that dimension. This is an upper limit, taken from a cheap bound of
   the faces, not a promise that a level fits: when the scene loads, its cost is checked against
-  the budget, counting the faces exactly (without building the sponge) where the bound is not
-  enough, and a scene over it is refused with the level that fits. The highest surface level
-  offered is no promise that it fits: 4D level 5 (22,732,800 triangles) and 7D level 3
-  (22,084,608) are over the 16M budget and always refused, after an exact count of 10 to 20 s;
-  5D level 4 (14,364,160) fits. A whole level costs two
-  triangles per face (a 5D surface sponge of level 2 has 28,160 faces). A larger `k` multiplies the faces of every level, so a
+  the budget, counting the faces exactly (without building the sponge), and a scene over it is
+  refused with the level that fits. A whole level costs two
+  triangles per face (a 5D sponge of level 2 has 320,000 faces). A larger `k` changes the faces of every level, so a
   level that fits at `k = 1` may not at `k = 3`.
 - It is drawn on the CPU through `projection` (a `ProjectionSpec` of at least N dimensions,
   default `ProjectionSpec(N)`). The sponge is built once per whole level and kept; a frame
@@ -498,26 +495,24 @@ HypercubeSponge(
   a `ProjectionSpec`. Glass refracts through the many dense internal walls of levels 2 and up
   and shows a mosaic of overlapping faces: prefer an opaque material there.
 - The command line has no `HypercubeSponge` (`type=n-sponge-volume` is refused, pointing to
-  the DSL): `--objects` keeps the 4D `tesseract-sponge-volume` and `-surface`.
-- Example: `PenteractSpongeBreath`, a 5D surface sponge breathing between level 0 and 2, from
+  the DSL): `--objects` keeps the 4D `tesseract-sponge-volume`.
+- Example: `PenteractSpongeBreath`, a 5D sponge breathing between level 0 and 2, from
   chrome to a grey plastic.
 
 **TesseractSponge (4D Menger Sponge):**
-```scala
-// Two sponge types
-VolumeRemoving        // 4D volume-removing method (48 sub-tesseracts per level)
-SurfaceSubdividing    // 4D surface subdivision method (16 faces per face)
 
+The 4D volume-removing sponge (48 sub-tesseracts per level). It had a `spongeType` parameter
+(`VolumeRemoving` or `SurfaceSubdividing`) until 0.10.0; the surface sponge was removed (AD-38)
+and the parameter with it: leave it out.
+```scala
 // Basic tesseract sponge
 TesseractSponge(
-  spongeType = VolumeRemoving,
   level = 1f,
   material = Material.Glass
 )
 
 // With 4D rotation and projection
 TesseractSponge(
-  spongeType = SurfaceSubdividing,
   level = 1f,
   material = Material.Chrome
 ).copy(
@@ -531,7 +526,6 @@ TesseractSponge(
 
 // Fractional level (smooth interpolation)
 TesseractSponge(
-  spongeType = VolumeRemoving,
   level = 1.5f,
   material = Material.Glass,
   size = 0.8f
@@ -540,7 +534,6 @@ TesseractSponge(
 // With edge rendering
 TesseractSponge(
   pos = (0f, 0f, 0f),
-  spongeType = VolumeRemoving,
   level = 1f,
   material = Material.Glass
 ).copy(

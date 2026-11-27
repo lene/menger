@@ -112,9 +112,9 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
 - `--objects <spec>` (repeatable) — `type=TYPE[:key=value...]`
   - 3D types: `sphere`, `cube`, `cone`, `plane`, `tetrahedron`, `octahedron`, `dodecahedron`,
     `icosahedron`, `parametric`, `curve`, `lsystem`
-  - Sponges: `sponge-surface`, `sponge-volume`, `sponge-recursive-ias` (and `cube-sponge`, deprecated)
+  - Sponges: `sponge-volume`, `sponge-recursive-ias` (and `cube-sponge`, deprecated)
   - 4D: `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`,
-    `tesseract-sponge-volume`, `tesseract-sponge-surface`, `menger4d`, `sierpinski4d`,
+    `tesseract-sponge-volume`, `menger4d`, `sierpinski4d`,
     `hexadecachoron4d`
   - Common keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB[AA]`, `material=PRESET`, `texture=FILE`,
     `emission=E`, `film-thickness=NM`; materials: `ior=I`, `roughness=R`, `metallic=M`, `specular=S`
@@ -213,7 +213,7 @@ Material system with physically-based rendering properties:
 - `specular` - Specular reflection intensity (0.0-1.0, default: 0.5)
 
 **Texture support:**
-- UV-mapped textures on cube and sponge-surface objects
+- UV-mapped textures on cube and sponge-volume objects
 - Supports PNG and JPEG formats
 - Automatic UV coordinate generation
 
@@ -228,14 +228,14 @@ Material system with physically-based rendering properties:
 # Multiple objects with different materials
 --objects "type=sphere:material=diamond:pos=0,0,0" \
 --objects "type=cube:material=gold:pos=2,0,0" \
---objects "type=sponge-surface:level=2:material=chrome:pos=-2,0,0"
+--objects "type=sponge-volume:level=2:material=chrome:pos=-2,0,0"
 ```
 
 #### Examples
 
 ```bash
 # Level 3 Menger sponge from above-left
-sbt "run --objects type=sponge-surface:level=3 --camera-pos -2,1.5,-2"
+sbt "run --objects type=sponge-volume:level=3 --camera-pos -2,1.5,-2"
 
 # Same using cube instancing (IAS - faster for high levels)
 sbt "run --objects type=sponge-volume:level=3 --camera-pos -2,1.5,-2"
@@ -256,7 +256,7 @@ sbt "run --objects type=sphere:material=glass --caustics \
   --caustics-photons 50000 --caustics-iterations 20"
 
 # High-quality sponge render with antialiasing
-sbt "run --objects type=sponge-surface:level=2:material=glass --antialiasing \
+sbt "run --objects type=sponge-volume:level=2:material=glass --antialiasing \
   --plane y:-2 --plane-color ffffff:808080"
 
 # Rotated tesseract with glowing film edges
