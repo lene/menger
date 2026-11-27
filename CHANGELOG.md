@@ -239,12 +239,12 @@
   and a scene that does not fit is refused before the upload with the budget and the free memory
   in the message. The scene being replaced counts as free (it is cleared before the rebuild; the
   credit is recorded when a build succeeds and dropped when the scene is cleared or a build
-  fails). The budget is also bounded by the JVM heap, 1,024 B per triangle beyond a 256 MiB reserve
+  fails). The budget is also bounded by the JVM heap, 512 B per triangle beyond a 256 MiB reserve
   (measured on the sponges at the peak of building their meshes: 77 B for the 3D sponge,
-  131 B for 6D level 2, 161 B for the 4D level 3 n-sponge, 994 B for the `tesseract-sponge`
-  level 3 through `MeshFactory.create`; it was 512 B, measured on the removed surface sponge,
-  lene/menger#202): the packaged launcher's 8 GiB takes 8.1M triangles, and a refusal for the
-  heap says to raise `-Xmx`.
+  233 B for its level 4.5, 131 B for 6D level 2, 161 B for the 4D level 3 n-sponge, 452 B for the
+  `tesseract-sponge` level 3 through `MeshFactory.create`; it was 512 B, measured on the removed
+  surface sponge, lene/menger#202): the packaged launcher's 8 GiB takes 16.3M triangles, one
+  level-5 sponge (13.1M) fits, and a refusal for the heap says to raise `-Xmx`.
   Where the memory cannot be read (the scene validator, the manifest, an engine before its
   renderer exists) the 16M of `ResourceLimits.sceneMaxTriangles` stays. The level limits of the
   constructors (`ResourceLimits.ndSpongeLevel` and the per-type ceilings) are unchanged.
