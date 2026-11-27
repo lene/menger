@@ -76,9 +76,8 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
 
   it should "keep the old pace: the ascent at 36/19 s per weight unit, a descent of 36 s" in:
     val pace = 36f / 19f
-    // 80 weight units at the interim depths 5, 3, 2, 2 (lene/menger#202); 76 at 5, 3, 2, 1 gave
-    // the 180 s cycle
-    cycle shouldBe 80f * pace + 36f +- 1e-3f
+    // 76 weight units at the interim depths 5, 3, 2, 1 (lene/menger#202): the 180 s cycle
+    cycle shouldBe 76f * pace + 36f +- 1e-3f
     val all = DimensionLadder.segments(cycle, 6)
     all.filter(_.kind == Kind.Collapse).map(_.seconds).sum shouldBe 36f +- 1e-3f
     all.find(_.kind == Kind.Hold).get.seconds shouldBe 2f * pace +- 1e-3f
@@ -348,11 +347,11 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   // The default look's scene at the six times the freeze-frame references and the experiments
   // look at, with the cameras the ladder had before the look got its framing, turns, depth and
   // crossfade fields (the pre-change scenes, to the last bit).
-  private val sixTimes = List(0f, 22.7f, 51.2f, 72f, 102f, 144f)
+  private val sixTimes = List(0f, 22.7f, 51.2f, 72f, 102f, 140.21054f)
   private val cameraBeforeFramingKnob = List(
-    Vec3(-2.9823086f, 1.2204607f, -6.395582f), Vec3(-2.9823086f, 1.2204607f, -6.395582f),
-    Vec3(-3.098141f, 1.2589805f, -6.643985f), Vec3(-3.3042817f, 1.327532f, -7.0860553f),
-    Vec3(-3.6602259f, 1.4459007f, -7.84938f), Vec3(-4.0993857f, 1.5919425f, -8.791162f))
+    Vec3(-2.973418f, 1.2128992f, -6.376516f), Vec3(-2.973418f, 1.2128992f, -6.376516f),
+    Vec3(-3.0892503f, 1.251419f, -6.624919f), Vec3(-3.2953908f, 1.3199706f, -7.066989f),
+    Vec3(-3.6513348f, 1.438339f, -7.8303127f), Vec3(-4.0904956f, 1.584381f, -8.772097f))
 
   private def objectOf(scene: Scene): SceneObject = scene.objects.last
 
@@ -374,52 +373,54 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
         DimensionLadder.sceneAt(t, look = fresh) shouldBe DimensionLadder.sceneAt(t)
         DimensionLadder.sceneAt(t, look = fresh) shouldBe DimensionLadder.scene(t)
         DimensionLadder.sceneAt(t).camera.position shouldBe camera
-        DimensionLadder.sceneAt(t).camera.lookAt shouldBe Vec3(0f, 0.22869998f, 0f)
+        DimensionLadder.sceneAt(t).camera.lookAt shouldBe Vec3(0f, 0.22409499f, 0f)
 
   // The object of the scene at each of the six times, as `toString` printed it at base commit
   // 0c728092, before the look had these fields: its type, level, material, size, rotation,
   // projection, scale and edge tubes, to the last digit. Captured from that commit's code, and
   // captured again on 2026-11-27 for the times the cycle's length and the breath depths move
-  // (22.7 s on, by the turntable's rotation; the 4D breath is now the sponge at level 3
-  // and the 6D one at level 2; lene/menger#202): the cycle is 187.6 s, not 202.7 s.
+  // (the cycle is 180 s, not 202.7 s: the turntable's rotation moves from 22.7 s on; the
+  // breath depths are 5, 3, 2, 1, the 4D breath the sponge at level 3 and the 6D one at level 1;
+  // the rest depth of top 6 moved with them, so the cameras and the objects' height did too;
+  // lene/menger#202).
   private val objectBeforeNewFields = Map(
     0f -> (
-      "Cube(Vec3(0.0,0.90739995,0.0),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1." +
+      "Cube(Vec3(0.0,0.89818996,0.0),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1." +
       "0,0.0,0.0,0.0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,0.0,0.0))"),
     22.7f -> (
-      "Sponge(Mesh,Vec3(0.0,0.90739995,0.0),4.9999533,Some(Material(Color(0.999997" +
+      "Sponge(Mesh,Vec3(0.0,0.89818996,0.0),4.9999533,Some(Material(Color(0.999997" +
       "9,0.99999833,0.9999995,0.020009171),1.4999952,9.357929E-7,9.357929E-6,1.0,0.0,0.0,0." +
-      "0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,1.5207281,0.0))"),
+      "0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,1.5847588,0.0))"),
     51.2f -> (
-      "Hypercube(4,Vec3(0.0,0.90739995,0.0),Some(Material(Color(1.0,1.0,1.0,0.2),1.0,0.1,0." +
+      "Hypercube(4,Vec3(0.0,0.89818996,0.0),Some(Material(Color(1.0,1.0,1.0,0.2),1.0,0.1,0." +
       "0,0.5,0.0,500.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Some(ProjectionSpec(4," +
       "List(PlaneRotation(xw,9.257334), PlaneRotation(yw,9.257334), PlaneRotation(zw,9.2573" +
-      "34), PlaneRotation(xz,196.52522)),3.0,1.5,List(ProjectionStage(5.0,1.0)))),Some(0.01" +
+      "34), PlaneRotation(xz,204.79997)),3.0,1.5,List(ProjectionStage(5.0,1.0)))),Some(0.01" +
       "2),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec3(0.0,0." +
       "0,0.0),Some(Scale<1, 1, 1, 0.51>))"),
     72f -> (
-      "HypercubeSponge(4,3.0,1,Vec3(0.0,0.90739995,0.0),Some(Material(Color(1.0,1.0,1.0,0.0" +
+      "HypercubeSponge(4,3.0,1,Vec3(0.0,0.89818996,0.0),Some(Material(Color(1.0,1.0,1.0,0.0" +
       "2),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Some(Projec" +
       "tionSpec(4,List(PlaneRotation(xw,125.90532), PlaneRotation(yw,125.90532), PlaneRotat" +
-      "ion(zw,125.90532), PlaneRotation(xz,276.36365)),3.0,1.5,List(ProjectionStage(5.0,1.0" +
+      "ion(zw,125.90532), PlaneRotation(xz,288.0)),3.0,1.5,List(ProjectionStage(5.0,1.0" +
       ")))),None,Vec3(0.0,0.0,0.0))"),
     102f -> (
-      "Hypercube(5,Vec3(0.0,0.90739995,0.0),Some(Material(Color(0.7843288,0.82354176,0.9509" +
+      "Hypercube(5,Vec3(0.0,0.89818996,0.0),Some(Material(Color(0.7843288,0.82354176,0.9509" +
       "838,0.9842587),1.0,0.1,0.9803234,0.99016166,0.0,9.838313,0.0)),None,1.5625,1.0,None," +
       "None,None,None,0,1.0,Some(ProjectionSpec(5,List(PlaneRotation(xw,180.0), PlaneRotati" +
       "on(yw,180.0), PlaneRotation(zw,180.0), PlaneRotation(xv,72.59797), PlaneRotation(yv," +
-      "72.59797), PlaneRotation(zv,72.59797), PlaneRotation(wv,0.0), PlaneRotation(xz,391.5" +
-      "1514)),3.0,1.5,List(ProjectionStage(6.25,1.25), ProjectionStage(5.0,1.0)))),Some(2.3" +
+      "72.59797), PlaneRotation(zv,72.59797), PlaneRotation(wv,0.0), PlaneRotation(xz,408.0" +
+      ")),3.0,1.5,List(ProjectionStage(6.25,1.25), ProjectionStage(5.0,1.0)))),Some(2.3" +
       "611951E-4),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec" +
       "3(0.0,0.0,0.0),Some(Scale<1, 1, 1, 1, 1>))"),
-    144f -> (
-      "HypercubeSponge(6,2.0,1,Vec3(0.0,0.90739995,0.0),Some(Material(Color(1.0,1.0,1.0,0.0" +
+    140.21054f -> (
+      "HypercubeSponge(6,1.0,1,Vec3(0.0,0.89818996,0.0),Some(Material(Color(1.0,1.0,1.0,0.0" +
       "2),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.953125,1.0,None,None,None,None,0,1.0,Some(Pr" +
       "ojectionSpec(6,List(PlaneRotation(xw,180.0), PlaneRotation(yw,180.0), PlaneRotation(" +
       "zw,180.0), PlaneRotation(xv,180.0), PlaneRotation(yv,180.0), PlaneRotation(zv,180.0)" +
-      ", PlaneRotation(xu,151.87491), PlaneRotation(yu,151.87491), PlaneRotation(zu,151.874" +
-      "91), PlaneRotation(wu,0.0), PlaneRotation(vu,0.0), PlaneRotation(wv,0.0), PlaneRotat" +
-      "ion(xz,552.7273)),3.0,1.5,List(ProjectionStage(7.8125,1.5625), ProjectionStage(6.25," +
+      ", PlaneRotation(xu,166.66666), PlaneRotation(yu,166.66666), PlaneRotation(zu,166.666" +
+      "66), PlaneRotation(wu,0.0), PlaneRotation(vu,0.0), PlaneRotation(wv,0.0), PlaneRotat" +
+      "ion(xz,560.84216)),3.0,1.5,List(ProjectionStage(7.8125,1.5625), ProjectionStage(6.25," +
       "1.25), ProjectionStage(5.0,1.0)))),None,Vec3(0.0,0.0,0.0))"))
   private val lightsBeforeNewFields =
     "List(Sun(Vec3(0.5,-0.7,0.5),0.53,1000.0,Color(1.0,1.0,1.0,1.0),1.0,None))"
@@ -492,7 +493,8 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
 
   it should "leave the other segments alone" in:
     val look = Look.default.copy(breathMaterial = Some(_ => Look.default.glass))
-    for t <- List(0f, 51.2f, 190f) do
+    // 181 s is 1 s into the next cycle, the hold; 190 s was in the hold of the 187.6 s cycle
+    for t <- List(0f, 51.2f, 181f) do
       DimensionLadder.sceneAt(t, look = look) shouldBe DimensionLadder.sceneAt(t)
 
   /** `inFrame` for another field of view. */

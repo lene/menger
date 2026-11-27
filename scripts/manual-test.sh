@@ -446,10 +446,10 @@ run_test "HexeractSponge1 (6D sponge level 1, tinted glass)" "-o --scene example
 run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=0 (the metal cube, the seam)" "-o --scene examples.dsl.ladder.DimensionLadder --t 0 -s $OUTPUT_DIR/105q-ladder-cube.png"
 run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=22.7 (3D breath, glass sponge)" "-o --scene examples.dsl.ladder.DimensionLadder --t 22.73684 -s $OUTPUT_DIR/105r-ladder-3d-breath.png"
 run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=51.2 (fold into 4D)" "-o --scene examples.dsl.ladder.DimensionLadder --t 51.15789 -s $OUTPUT_DIR/105s-ladder-fold-4d.png"
-run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=72 (4D breath, sponge)" "-o --scene examples.dsl.ladder.DimensionLadder --t 72-s $OUTPUT_DIR/105t-ladder-breath-4d.png"
-run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=92.8 (fold into 5D)" "-o --scene examples.dsl.ladder.DimensionLadder --t 92.84211-s $OUTPUT_DIR/105u-ladder-fold-5d.png"
-run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=144 (6D breath, the top)" "-o --scene examples.dsl.ladder.DimensionLadder --t 144-s $OUTPUT_DIR/105v-ladder-breath-6d.png"
-run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=169.6 (the descent)" "-o --scene examples.dsl.ladder.DimensionLadder --t 169.57895-s $OUTPUT_DIR/105w-ladder-descent.png"
+run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=72 (4D breath, sponge)" "-o --scene examples.dsl.ladder.DimensionLadder --t 72 -s$OUTPUT_DIR/105t-ladder-breath-4d.png"
+run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=92.8 (fold into 5D)" "-o --scene examples.dsl.ladder.DimensionLadder --t 92.84211 -s$OUTPUT_DIR/105u-ladder-fold-5d.png"
+run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=140.2 (6D breath, the top)" "-o --scene examples.dsl.ladder.DimensionLadder --t 140.21054 -s$OUTPUT_DIR/105v-ladder-breath-6d.png"
+run_test_with_asset assets/hdri/kiara_4_mid-morning_4k.hdr "DimensionLadder t=162 (the descent)" "-o --scene examples.dsl.ladder.DimensionLadder --t 162 -s$OUTPUT_DIR/105w-ladder-descent.png"
 
 # Colored Shadows Phase 1 (single-object)
 echo -e "${YELLOW}--- Colored Shadows (Phase 1: single object) ---${NC}"

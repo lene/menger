@@ -1262,7 +1262,7 @@ test_t_animation() {
     run_test "DSL PenteractSponge1" --scene examples.dsl.stills.PenteractSponge1
     run_test "DSL HexeractSponge1" --scene examples.dsl.stills.HexeractSponge1
 
-    # The dimension ladder (menger#160, top dimension 6, a cycle of 187.58 s): t = 0 and the middle of
+    # The dimension ladder (menger#160, top dimension 6, a cycle of 180 s): t = 0 and the middle of
     # each segment worth a frame, in seconds. These t values are the one place the frames are
     # defined: DimensionLadderSuite checks that each falls in the segment its name says, and
     # manual-test.sh uses the same values. The scene needs the Kiara HDRI, so each frame is
@@ -1279,9 +1279,9 @@ test_t_animation() {
     name="t-animation freeze-frame DimensionLadder fold 5D"        # Fold(5), middle
     require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 92.84211
     name="t-animation freeze-frame DimensionLadder breath 6D"      # Breath(6), the top, middle
-    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 144
+    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 140.21054
     name="t-animation freeze-frame DimensionLadder descent"        # the descent, middle (Collapse 5)
-    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 169.57895
+    require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 162
 
     # Multi-frame animation: 3 frames for speed
     local temp_dir

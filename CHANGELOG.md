@@ -66,7 +66,7 @@
 - The dimension ladder, part 2 (Sprint 38 grid cell G5, lene/menger#160): `DimensionLadder`
   breathes a real Menger sponge in every dimension: `HypercubeSponge` above
   3D, at depths from `ResourceLimits.ndSpongeLevel` (capped by the costed 4 -> 3, 5 -> 2,
-  6 to 8 -> 1; the interim depths of lene/menger#202 are 5, 3, 2, 2). The render settings are accumulation 16 without adaptive antialiasing (adaptive
+  6 to 8 -> 1; the interim depths of lene/menger#202 are 5, 3, 2, 1). The render settings are accumulation 16 without adaptive antialiasing (adaptive
   antialiasing costs about 140 times on glass, optix-jni#115; accumulation does not smooth edges
   until optix-jni#116), also in the frame-budget scenes `Moment3D` and `Moment4D`. Freeze frames
   in the integration and manual suites (the integration ones skip without the Kiara HDRI), and a
@@ -187,8 +187,9 @@
   - menger-common's `Const.Engine.trianglesPerCube`, `tesseractSponge2WarnLevel` and
     `tesseractSponge2MaxLevel` are not used any more and go at its next release.
   The 4D and nD sponges are unchanged by this (their squares changed in an earlier entry
-  of this section). The dimension ladder breathes at depths 5, 3, 2, 2 for now (it was 5, 4, 3,
-  2: the sponge allows 3, 2, 2 above 3D), its cycle is 187.6 s, and the stills
+  of this section). The dimension ladder breathes at depths 5, 3, 2, 1 for now (it was 5, 4, 3,
+  2: the sponge allows 3, 2 above 3D; 6D goes only to level 1, decided by user 2026-11-27, as
+  level 2 costs 7 to 13 s of CPU per frame), its cycle is 180 s, and the stills
   `PenteractSpongeSurface1/2` and `HexeractSpongeSurface1/2` are gone. Reference images: the
   removed runs' are deleted; the 4D / nD sponge, `SpongeShowcase`, `FractalWithHDR`,
   `EnvMapVideoSponge`, ladder and breath images change and are reviewed by the user.

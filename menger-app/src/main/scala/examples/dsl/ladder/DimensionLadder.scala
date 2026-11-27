@@ -78,15 +78,15 @@ object Look:
   private val envMapPath = "assets/hdri/kiara_4_mid-morning_4k.hdr"
 
   // The breath levels, an interim choice (lene/menger#202; the final depths are the artist's,
-  // E3, menger#167): the deepest levels the nD sponge's triangle budget allows (16M
-  // triangles: 4D level 3 is 1.7M, level 4 is refused by SceneCost at 70M; 5D level 2 is 0.6M,
-  // level 3 is refused; 6D level 2 is 9.1M). The surface sponge, which lacked most of its
-  // surface, allowed 4, 3, 2. Building and projecting one frame, measured on 2026-11-27 (process
-  // CPU, first frame / the next one with the mesh memoised): 4D level 3 3.8 s / 1.4 s, 5D level 2
-  // 2.5 s / 0.6 s, 6D level 2 13.4 s / 7.2 s (6D level 1: 1.2 s / 0.3 s). Capped above 3D by
-  // `Choreography.breathDepthOf`. Not part of the lazy default look: the length of the cycle
-  // derives from them.
-  val defaultDepths: Map[Int, Int] = Map(3 -> 5, 4 -> 3, 5 -> 2, 6 -> 2)
+  // E3, menger#167). 4D level 3 and 5D level 2 are the largest levels of the nD sponge that fit
+  // the triangle budget (16M triangles: 4D level 3 is 1.7M, level 4 is refused by SceneCost at
+  // 70M; 5D level 2 is 0.6M, level 3 is refused). 6D goes only to level 1 by the user's decision
+  // of 2026-11-27: level 2 is 9.1M triangles, which cost 7 to 13 s of CPU per frame (building and
+  // projecting one frame, process CPU, first frame / the next one with the mesh memoised: 13.4 s
+  // / 7.2 s; 4D level 3 3.8 s / 1.4 s, 5D level 2 2.5 s / 0.6 s, 6D level 1 1.2 s / 0.3 s).
+  // Capped above 3D by `Choreography.breathDepthOf`. Not part of the lazy default look: the
+  // length of the cycle derives from them.
+  val defaultDepths: Map[Int, Int] = Map(3 -> 5, 4 -> 3, 5 -> 2, 6 -> 1)
 
   // Lazy: measuring the map's sun reads the 4K file, and a scene index that only lists the ladder
   // must not need the map.
