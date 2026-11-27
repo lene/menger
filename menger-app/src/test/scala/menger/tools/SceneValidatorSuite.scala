@@ -49,7 +49,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
 
   // Usability review 2026-09: only t=0 was checked, but a scene that changes with t is often
   // at its largest (or broken) at the end of its declared duration.
-  // Review 2026-10-14, menger#80: two level-5 volume sponges each pass their own cap and ran
+  // Review 2026-10-14, menger#80: two level-5 sponges each pass their own cap and ran
   // the render window out of memory together.
   it should "reject a scene over the scene-wide budget as a lint finding" in:
     val file = writeTempScene(
@@ -58,8 +58,8 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
         |    objects = List(
-        |      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f),
-        |      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f, pos = (2f, 0f, 0f))),
+        |      Sponge(spongeType = SpongeType.Mesh, level = 5f),
+        |      Sponge(spongeType = SpongeType.Mesh, level = 5f, pos = (2f, 0f, 0f))),
         |    lights  = List()
         |  )
         |""".stripMargin
@@ -167,7 +167,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |    root = Some(SceneNode(
         |      geometry = Some(Cube(pos = (1f, 0f, 0f))),
         |      children = List(
-        |        SceneNode(geometry = Some(Sponge(VolumeFilling, level = 1f))),
+        |        SceneNode(geometry = Some(Sponge(Mesh, level = 1f))),
         |        SceneNode(geometry = Some(Sphere(pos = (0f, 2f, 0f))))
         |      )
         |    )),
@@ -179,7 +179,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     result.tag shouldBe SceneValidator.Tag.Ok
     val snapshot = result.snapshots.head
     snapshot.objects.map(o => (o.dslType, o.objectType)) shouldBe
-      List(("Cube", "cube"), ("Sponge", "sponge-volume"), ("Sphere", "sphere"))
+      List(("Cube", "cube"), ("Sponge", "sponge"), ("Sphere", "sphere"))
     snapshot.objects(2).pos shouldBe List(0f, 2f, 0f)
     snapshot.planes should have size 1
     val plane = snapshot.planes.head
@@ -266,7 +266,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     result.tag shouldBe SceneValidator.Tag.Ok
     val sponge = result.snapshots.head.objects.head
     (sponge.dslType, sponge.objectType, sponge.dimension, sponge.maxCentreCoordinates) shouldBe
-      (("HypercubeSponge", "n-sponge-volume", Some(6), Some(4)))
+      (("HypercubeSponge", "n-sponge", Some(6), Some(4)))
     sponge.ndProjection.get.dimension shouldBe 6
 
   it should "refuse a HypercubeSponge level above its dimension's maximum, naming it" in:
@@ -500,7 +500,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.CompileErrors
     result.messages.mkString("\n") should (
-      include("SurfaceUnfolding was removed in 0.10.0") and include("use VolumeFilling")
+      include("SurfaceUnfolding was removed in 0.10.0") and include("use SpongeType.Mesh")
     )
 
   // Usability review 2026-09, session 2 (F31): the geometric check built the full 4D mesh of

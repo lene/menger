@@ -8,7 +8,7 @@ import menger.objects.higher_d.IndexedMeshN
 import menger.objects.higher_d.NdSponge
 import menger.spec.ObjectSpec
 
-/** What the engines draw of an `n-sponge-volume` spec (menger#166): the
+/** What the engines draw of an `n-sponge` spec (menger#166): the
   * nD Menger sponge of the spec's dimension, level and `maxCentreCoordinates`, seen through the
   * spec's [[menger.spec.ProjectionSpec]] on the CPU path.
   *
@@ -44,7 +44,7 @@ object NdSpongeScene:
     val n = NCubeScene.dimensionOf(spec)
     val key: Key = (n, wholeLevelOf(spec), maxCentreCoordinatesOf(spec), holeCaps)
     memo.getOrElseUpdate(key) {
-      val sponge = NdSponge.volume(n, key._2, key._3)
+      val sponge = NdSponge.mesh(n, key._2, key._3)
       if holeCaps then sponge.holeCaps else sponge
     }
 

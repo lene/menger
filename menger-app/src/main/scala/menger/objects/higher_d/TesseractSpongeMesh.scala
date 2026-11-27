@@ -2,7 +2,7 @@ package menger.objects.higher_d
 
 import menger.common.Vector
 
-/** Factory for creating volume-based 4D Menger sponge meshes (tesseract-sponge).
+/** Factory for creating 4D Menger sponge meshes (tesseract-sponge).
   *
   * TesseractSponge generates a 4D sponge by recursive volume removal,
   * similar to the 3D Menger sponge approach. At each level, the tesseract
@@ -20,7 +20,7 @@ import menger.common.Vector
   */
 object TesseractSpongeMesh:
 
-  /** Create a volume-based 4D sponge mesh projected to 3D space.
+  /** Create a 4D sponge mesh projected to 3D space.
     *
     * @param center Center position of the projected mesh in 3D space
     * @param size Size of the sponge (unused for TesseractSponge, kept for API consistency)

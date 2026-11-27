@@ -7,7 +7,7 @@ package menger.engines.scene
   * upload runs out of memory.
   *
   * Measured on the RTX A1000 (6 GB), 2026-11-16, with 0.25M to 30M triangles of quads with
-  * unshared corners and with the level 4 and 5 volume sponges (OptiX 9, optix-jni 0.5.4):
+  * unshared corners and with the level 4 and 5 sponges (OptiX 9, optix-jni 0.5.4):
   *  - a triangle costs 77 B of vertex and index buffers (8 floats per vertex, two vertices per
   *    triangle, 3 indices), 57 B of compacted acceleration structure (134 B settled), and about 7 B
   *    more while the structure is built (build scratch): 141 B at the peak, flat from 0.25M to

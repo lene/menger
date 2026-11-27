@@ -134,7 +134,7 @@ class Mesh4DProjectionSpec extends AnyFlatSpec with Matchers:
 
   // === Different 4D Mesh Types Tests ===
 
-  "Mesh4DProjection with TesseractSponge" should "project volume-based sponge" in:
+  "Mesh4DProjection with TesseractSponge" should "project the sponge" in:
     val sponge = TesseractSponge(level = 1)
     val projection = Mesh4DProjection(mesh4D = sponge)
     val mesh = projection.toTriangleMesh

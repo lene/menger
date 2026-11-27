@@ -66,8 +66,8 @@ object PenteractStill:
 object HexeractStill:
   val scene: Scene = HypercubeStills.cube(6)
 
-object PenteractSpongeVolume1:
+object PenteractSponge1:
   val scene: Scene = HypercubeStills.sponge(5, 1f)
 
-object HexeractSpongeVolume1:
+object HexeractSponge1:
   val scene: Scene = HypercubeStills.sponge(6, 1f)

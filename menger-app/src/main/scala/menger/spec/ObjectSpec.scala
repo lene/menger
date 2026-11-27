@@ -13,8 +13,8 @@ import menger.video.VideoTexture
  * Success examples:
  *   type=sphere:pos=0,0,0:size=1.0:color=#FF0000:ior=1.5
  *   type=cube:pos=2,0,0:size=1.5:color=#0000FF
- *   type=sponge-volume:pos=-2,0,0:size=2.0:level=3:color=#00FF00
- *   type=sponge-volume:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
+ *   type=sponge:pos=-2,0,0:size=2.0:level=3:color=#00FF00
+ *   type=sponge:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
  *   type=cube-sponge:pos=1,0,0:size=2.0:level=2:color=#FF00FF
  *   type=sphere:pos=0,0,0:material=glass:ior=1.7
  *   type=sphere:pos=0,0,0:material=glass:ior=1.5:dispersion=33
@@ -28,7 +28,7 @@ import menger.video.VideoTexture
  *   "pos=1,2,3" (missing type) → "Missing required 'type' field..."
  *   "type=sphere:pos=1,2" → "Invalid position format: '1,2'. Expected format: pos=x,y,z..."
  *   "type=sphere:size=abc" → "Invalid size value 'abc': For input string: \"abc\"..."
- *   "type=sponge-volume:pos=0,0,0" → "Sponge object requires 'level' field..."
+ *   "type=sponge:pos=0,0,0" → "Sponge object requires 'level' field..."
  *   "type=sphere:material=unknown" → "Unknown material preset: 'unknown'. Valid presets: ..."
  *   "type=sphere:color=notahex" → "Invalid color value 'notahex': For input string: \"notahex\"..."
  *   "type=tesseract:eye-w=1:screen-w=2" → "eye-w must be greater than screen-w..."
@@ -145,7 +145,7 @@ object ObjectSpec:
   /** The 3D types with edge tubes: triangle meshes whose edges come from their faces
     * (MeshEdges3D, menger#132). A recursive-IAS sponge has no flat mesh to take them from. */
   val Edge3DTypes: Set[String] = Set(
-    "cube", "sponge-volume",
+    "cube", "sponge",
     "tetrahedron", "octahedron", "dodecahedron", "icosahedron"
   )
 

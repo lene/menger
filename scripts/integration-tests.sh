@@ -548,7 +548,7 @@ test_basic_objects() {
     echo "Basic OptiX Objects:"
     run_test "sphere" --objects type=sphere:size=0.5 --plane y:-2
     run_test "cube" --objects type=cube:size=0.5 --plane y:-2
-    run_test "sponge-volume" --objects type=sponge-volume:level=1:size=0.5 --plane y:-2
+    run_test "sponge" --objects type=sponge:level=1:size=0.5 --plane y:-2
     run_test "sponge-recursive-ias" --objects type=sponge-recursive-ias:level=2:size=0.5 --plane y:-2
     # menger#55: a fractional level fades only the coarse level's hole caps
     # (seen from above a corner, so the half-faded level-2 holes on two faces show)
@@ -572,8 +572,8 @@ test_multi_object() {
         --objects type=sphere:pos=0,0,0:size=0.5:color=#FF0000
     run_test "object with IOR" --plane y:-2 \
         --objects type=sphere:pos=0,0,0:size=0.5:ior=1.5
-    run_test "sponge-volume instance" --plane y:-2 \
-        --objects type=sponge-volume:pos=0,0,0:size=0.5:level=1
+    run_test "sponge instance" --plane y:-2 \
+        --objects type=sponge:pos=0,0,0:size=0.5:level=1
     run_test "cube-sponge instance" --plane y:-2 \
         --objects type=cube-sponge:pos=0,0,0:size=0.5:level=1
 }
@@ -661,7 +661,7 @@ test_film_materials() {
     run_test "dodecahedron with gold edge tubes" --plane y:-2 \
         --objects type=dodecahedron:size=0.8:color=#3060c0:edge-material=gold:edge-radius=0.02
     run_test "transparent sponge level 2 with gold edge tubes" --plane y:-2 \
-        --objects type=sponge-volume:level=2:size=0.8:color=#3060c080:edge-material=gold:edge-radius=0.01
+        --objects type=sponge:level=2:size=0.8:color=#3060c080:edge-material=gold:edge-radius=0.01
 }
 
 test_pbr_texture_sets() {
@@ -692,11 +692,11 @@ test_textures() {
         --objects "type=sphere:pos=0,0,0:size=0.5:color=#DDCCBB:procedural=marble:proc-scale=1.5" \
         --plane y:-2
     run_test "procedural xyz_rgb sponge" \
-        --objects "type=sponge-volume:level=1:pos=0,0,0:size=0.5:procedural=xyz_rgb:proc-scale=1.0" \
+        --objects "type=sponge:level=1:pos=0,0,0:size=0.5:procedural=xyz_rgb:proc-scale=1.0" \
         --plane y:-2
     # optix-jni#61 (F63): object-local xyz -> rgb, every colour once on a centred sponge
     run_test "procedural xyz_rgb_local sponge" \
-        --objects "type=sponge-volume:level=1:pos=0,0,0:size=0.5:procedural=xyz_rgb_local" \
+        --objects "type=sponge:level=1:pos=0,0,0:size=0.5:procedural=xyz_rgb_local" \
         --plane y:-2
     # menger#127 (F110): the local origin, black, is the min-x/y/z corner -- seen from the
     # -x -y -z octant; the default camera only sees the faces around the white corner.
@@ -1088,39 +1088,39 @@ test_cli_animation() {
 
 test_3d_fractional_sponges() {
     echo "3D Fractional Sponges:"
-    # SpongeByVolume fractional levels
-    run_test "sponge-volume fractional level 0.5" --plane y:-2 \
-        --objects type=sponge-volume:level=0.5:size=0.8
-    run_test "sponge-volume fractional level 1.25" --plane y:-2 \
-        --objects type=sponge-volume:level=1.25:size=0.8
-    run_test "sponge-volume fractional level 1.5" --plane y:-2 \
-        --objects type=sponge-volume:level=1.5:size=0.8
-    run_test "sponge-volume fractional level 1.75" --plane y:-2 \
-        --objects type=sponge-volume:level=1.75:size=0.8
+    # SpongeMesh fractional levels
+    run_test "sponge fractional level 0.5" --plane y:-2 \
+        --objects type=sponge:level=0.5:size=0.8
+    run_test "sponge fractional level 1.25" --plane y:-2 \
+        --objects type=sponge:level=1.25:size=0.8
+    run_test "sponge fractional level 1.5" --plane y:-2 \
+        --objects type=sponge:level=1.5:size=0.8
+    run_test "sponge fractional level 1.75" --plane y:-2 \
+        --objects type=sponge:level=1.75:size=0.8
 
     # Fractional levels with materials
-    run_test "sponge-volume fractional with glass" --plane y:-2 \
-        --objects type=sponge-volume:level=1.5:material=glass:size=0.8
-    run_test "sponge-volume fractional with color" --plane y:-2 \
-        --objects type=sponge-volume:level=1.3:color=#FF4488:size=0.8
+    run_test "sponge fractional with glass" --plane y:-2 \
+        --objects type=sponge:level=1.5:material=glass:size=0.8
+    run_test "sponge fractional with color" --plane y:-2 \
+        --objects type=sponge:level=1.3:color=#FF4488:size=0.8
 
     # Two refractive fractional objects whose light paths cross: every combination of their
     # levels is rendered (2^k) and mixed (lene/menger#69). A blue glass sponge at 0.2 partly
     # hidden by a red glass sponge at 1.3 -- a stand-in for a Sierpinski tetrahedron until
     # the Platonic fractals exist (backlog B-PLATOFRAC).
     run_test "two crossing glass sponges fractional 0.2 and 1.3" --plane y:-1.2 \
-        --objects type=sponge-volume:level=0.2:size=1.6:material=glass:color=#7799FF \
-        --objects type=sponge-volume:level=1.3:pos=0.35,0.15,1.3:size=1.0:material=glass:color=#FF7777 \
+        --objects type=sponge:level=0.2:size=1.6:material=glass:color=#7799FF \
+        --objects type=sponge:level=1.3:pos=0.35,0.15,1.3:size=1.0:material=glass:color=#FF7777 \
         --camera-pos 0.5,0.8,4.4 --camera-lookat 0,0,0
 
     # Mixed fractional and integer levels
-    run_test "mixed sponge-volume fractional + integer" --plane y:-2 \
-        --objects type=sponge-volume:level=1.5:pos=-1.2,0,0:size=0.5 \
-        --objects type=sponge-volume:level=1:pos=1.2,0,0:size=0.5
+    run_test "mixed sponge fractional + integer" --plane y:-2 \
+        --objects type=sponge:level=1.5:pos=-1.2,0,0:size=0.5 \
+        --objects type=sponge:level=1:pos=1.2,0,0:size=0.5
 
     # Edge cases
-    run_test "sponge-volume very small fractional part" --plane y:-2 \
-        --objects type=sponge-volume:level=1.01:size=0.8
+    run_test "sponge very small fractional part" --plane y:-2 \
+        --objects type=sponge:level=1.01:size=0.8
 }
 
 test_file_output() {
@@ -1149,7 +1149,7 @@ test_headless() {
     run_test_with_output "headless sphere + cube + sponge" "test_headless_three_types.png" \
         --objects type=sphere:pos=-1.8,0,0 \
         --objects type=cube:pos=0,0,0 \
-        --objects type=sponge-volume:level=1:pos=1.8,0,0 \
+        --objects type=sponge:level=1:pos=1.8,0,0 \
         --headless --save-name test_headless_three_types.png --plane y:-2
     run_test_should_fail "headless without save-name" --objects type=sphere --headless --plane y:-2
 }
@@ -1259,8 +1259,8 @@ test_t_animation() {
     # a film with gold edges, the sponges in blue-tinted glass so the inner cells show.
     run_test "DSL PenteractStill" --scene examples.dsl.stills.PenteractStill
     run_test "DSL HexeractStill" --scene examples.dsl.stills.HexeractStill
-    run_test "DSL PenteractSpongeVolume1" --scene examples.dsl.stills.PenteractSpongeVolume1
-    run_test "DSL HexeractSpongeVolume1" --scene examples.dsl.stills.HexeractSpongeVolume1
+    run_test "DSL PenteractSponge1" --scene examples.dsl.stills.PenteractSponge1
+    run_test "DSL HexeractSponge1" --scene examples.dsl.stills.HexeractSponge1
 
     # The dimension ladder (menger#160, top dimension 6, a cycle of 187.58 s): t = 0 and the middle of
     # each segment worth a frame, in seconds. These t values are the one place the frames are
@@ -1626,7 +1626,7 @@ test_cylinder() {
         --camera-pos 1.5,2,4 --camera-lookat 0,-0.3,0 \
         --light directional:-0.75,-0.55,-0.35:1.0 \
         --objects type=cylinder:p0=0,-0.75,0:p1=0,-0.55,0:radius=1.3:material=matte \
-        --objects type=sponge-volume:level=1:pos=0,-0.15,0:size=0.8:material=plastic
+        --objects type=sponge:level=1:pos=0,-0.15,0:size=0.8:material=plastic
     # Shadow and caustic of a glass sphere on the plinth's top cap (the shadow, again, with the
     # shader fix only).
     run_test "DSL Plinth" --scene examples.dsl.Plinth
@@ -1668,6 +1668,11 @@ test_error_handling() {
         --objects type=sponge-surface:level=1 --plane y:-2
     run_test_should_fail "removed type tesseract-sponge-2" \
         --objects type=tesseract-sponge-2:level=1 --plane y:-2
+    # The -volume names are renamed, not aliased (lene/menger#202, AD-38)
+    run_test_should_fail "renamed type sponge-volume" \
+        --objects type=sponge-volume:level=1 --plane y:-2
+    run_test_should_fail "renamed type tesseract-sponge-volume" \
+        --objects type=tesseract-sponge-volume:level=1 --plane y:-2
     run_test_should_fail "tesseract-sponge negative level" \
         --objects type=tesseract-sponge:level=-1 --plane y:-2
     run_test_should_fail "headless with timeout" \
@@ -1876,7 +1881,7 @@ test_denoising() {
 test_ambient() {
     echo "Ambient model:"
     # The constant fill: no occlusion, so the holes of the sponge are as bright as its faces.
-    run_test "ambient constant" --objects type=sponge-volume:level=2 --plane y:-2 \
+    run_test "ambient constant" --objects type=sponge:level=2 --plane y:-2 \
         --light directional:1,-1,-1:1.5 --ambient constant
 }
 

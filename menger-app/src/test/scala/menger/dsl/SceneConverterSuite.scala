@@ -43,7 +43,7 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
   "SceneConverter.validateSceneMaterials" should "accept all object types without error" in:
     val sphere = Sphere(Material.Glass)
     val cube = Cube(Material.Gold)
-    val sponge = Sponge(SpongeType.VolumeFilling, 2f, Material.Copper)
+    val sponge = Sponge(SpongeType.Mesh, 2f, Material.Copper)
     val tesseract = Tesseract(material = Some(Material.Glass), edgeMaterial = Some(Material.Gold))
     val tesseractSponge = TesseractSponge(
       level = 1f,
@@ -130,7 +130,7 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
   it should "handle objects without materials" in:
     val sphere = Sphere()
     val cube = Cube()
-    val sponge = Sponge(SpongeType.VolumeFilling, 2f)
+    val sponge = Sponge(SpongeType.Mesh, 2f)
     val tesseract = Tesseract()
     val tesseractSponge = TesseractSponge(level = 1f)
     val scene = Scene(Camera.Default, List(sphere, cube, sponge, tesseract, tesseractSponge))

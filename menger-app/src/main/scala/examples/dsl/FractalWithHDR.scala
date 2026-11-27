@@ -12,7 +12,7 @@ import menger.spec.Projection4DSpec
  *   t ∈ [0,1]: XW rotation sweeps 0°→90°
  *   t ∈ [1,2]: YW rotation sweeps 0°→90° (XW held at 90°)
  *   t ∈ [2,3]: ZW rotation sweeps 0°→90° (XW+YW held at 90°)
- *   the level grows steadily from 1 to 3 over the whole animation (level 4 of the volume
+ *   the level grows steadily from 1 to 3 over the whole animation (level 4 of the
  *   sponge is 35M faces, over the scene's triangle budget)
  *
  * The glass material reveals the 4D projection geometry through refraction.

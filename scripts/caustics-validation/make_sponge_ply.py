@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write the surface of a Menger sponge (the solid's boundary) as an ASCII PLY triangle mesh.
 
-This is the pbrt twin of menger's `type=sponge-volume`: the boundary of the union of the kept
+This is the pbrt twin of menger's `type=sponge`: the boundary of the union of the kept
 sub-cubes, outward-facing, centred on the origin. A face between two kept sub-cubes is not part
-of the surface (a glass solid has no wall there), exactly as `SpongeByVolume` drops it.
+of the surface (a glass solid has no wall there), exactly as `SpongeMesh` drops it.
 
 Usage: make_sponge_ply.py <level> <size> <out.ply>
 """

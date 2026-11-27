@@ -344,7 +344,7 @@ case class Cylinder(
 
 /** Sponge type enumeration for DSL */
 enum SpongeType(val objectTypeName: String):
-  case VolumeFilling extends SpongeType("sponge-volume")
+  case Mesh extends SpongeType("sponge")
   case CubeSponge extends SpongeType("cube-sponge")
   case RecursiveIAS extends SpongeType("sponge-recursive-ias")
 
@@ -377,7 +377,7 @@ case class Sponge(
   require(
     (edgeRadius.isEmpty && edgeMaterial.isEmpty) ||
       ObjectSpec.Edge3DTypes.contains(ObjectType.normalize(spongeType.objectTypeName)),
-    "edge tubes (edgeRadius, edgeMaterial) exist on VolumeFilling " +
+    "edge tubes (edgeRadius, edgeMaterial) exist on Mesh " +
       s"sponges, not on $spongeType (menger#132)"
   )
 
@@ -421,7 +421,7 @@ object Sponge:
 
 
 // Export SpongeType values for convenient imports
-export SpongeType.{VolumeFilling, CubeSponge, RecursiveIAS}
+export SpongeType.{Mesh, CubeSponge, RecursiveIAS}
 
 
 /** Tesseract (4D hypercube) object */
@@ -580,7 +580,7 @@ case class HypercubeSponge(
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
-      "n-sponge-volume",
+      "n-sponge",
       level = Some(level),
       projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
       scale = ScaleRules.toSpec(scale)
@@ -767,9 +767,9 @@ case class TesseractSponge(
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
   require(
-    level <= ResourceLimits.tesseractSpongeVolumeLevel.max,
+    level <= ResourceLimits.tesseractSpongeLevel.max,
     s"${TesseractSponge.ObjectTypeName} level $level exceeds hard maximum " +
-      ResourceLimits.tesseractSpongeVolumeLevel.max
+      ResourceLimits.tesseractSpongeLevel.max
   )
   require(
     level == level.floor || !ProjectionRules.hasProjectionSpec(projection),
@@ -789,7 +789,7 @@ case class TesseractSponge(
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
 object TesseractSponge:
-  private val ObjectTypeName = "tesseract-sponge-volume"
+  private val ObjectTypeName = "tesseract-sponge"
 
   // Level (at origin, no material)
   def apply(level: Float): TesseractSponge =

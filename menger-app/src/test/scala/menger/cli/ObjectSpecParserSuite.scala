@@ -43,20 +43,20 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
         spec.size shouldBe 3.0f
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
-  it should "parse sponge-volume with level" in:
-    val result = ObjectSpecParser.parse("type=sponge-volume:level=3:size=2.0")
+  it should "parse sponge with level" in:
+    val result = ObjectSpecParser.parse("type=sponge:level=3:size=2.0")
     result match
       case Right(spec) =>
-        spec.objectType shouldBe "sponge-volume"
+        spec.objectType shouldBe "sponge"
         spec.level shouldBe Some(3.0f)
         spec.size shouldBe 2.0f
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
-  it should "parse sponge-volume with fractional level" in:
-    val result = ObjectSpecParser.parse("type=sponge-volume:level=2.5:pos=0,1,0:color=#00FF00")
+  it should "parse sponge with fractional level" in:
+    val result = ObjectSpecParser.parse("type=sponge:level=2.5:pos=0,1,0:color=#00FF00")
     result match
       case Right(spec) =>
-        spec.objectType shouldBe "sponge-volume"
+        spec.objectType shouldBe "sponge"
         spec.level shouldBe Some(2.5f)
         spec.x shouldBe 0.0f
         spec.y shouldBe 1.0f
@@ -100,34 +100,34 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     result.left.map(_ should include("Invalid position format"))
 
   it should "fail when sponge is missing level" in:
-    val result = ObjectSpecParser.parse("type=sponge-volume:size=2.0")
+    val result = ObjectSpecParser.parse("type=sponge:size=2.0")
     result shouldBe a[Left[?, ?]]
     result.left.map(_ should include("requires 'level' field"))
 
-  it should "accept sponge-volume type (case insensitive)" in:
-    val result = ObjectSpecParser.parse("type=SPONGE-VOLUME:level=2")
+  it should "accept sponge type (case insensitive)" in:
+    val result = ObjectSpecParser.parse("type=SPONGE:level=2")
     result match
-      case Right(spec) => spec.objectType shouldBe "sponge-volume"
+      case Right(spec) => spec.objectType shouldBe "sponge"
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   // Usability review 2026-09 (T1#3): the CLI path had no upper bound on sponge/lsystem level
   // at all -- only InteractiveEngine's own require() did, and only for the CLI object-spec
   // path at initial startup, not for e.g. a DSL scene reload.
   it should "reject a sponge level above the hard maximum" in:
-    val max = menger.dsl.ResourceLimits.volumeSpongeLevel.max
-    val result = ObjectSpecParser.parse(s"type=sponge-volume:level=${max + 1}")
+    val max = menger.dsl.ResourceLimits.spongeLevel.max
+    val result = ObjectSpecParser.parse(s"type=sponge:level=${max + 1}")
     result shouldBe a[Left[?, ?]]
     result.left.map(_ should include("exceeds hard maximum"))
 
   it should "accept a sponge level at the hard maximum" in:
-    val max = menger.dsl.ResourceLimits.volumeSpongeLevel.max
-    ObjectSpecParser.parse(s"type=sponge-volume:level=$max") shouldBe a[Right[?, ?]]
+    val max = menger.dsl.ResourceLimits.spongeLevel.max
+    ObjectSpecParser.parse(s"type=sponge:level=$max") shouldBe a[Right[?, ?]]
 
   // Usability review 2026-10, session 4 (F86): the 3D sponge types got a limit each, and
   // cube-sponge (deprecated, menger#76) got one at all.
   it should "apply each 3D sponge type's own level maximum" in:
-    ObjectSpecParser.parse("type=sponge-volume:level=5") shouldBe a[Right[?, ?]]
-    ObjectSpecParser.parse("type=sponge-volume:level=5.5") shouldBe a[Left[?, ?]]
+    ObjectSpecParser.parse("type=sponge:level=5") shouldBe a[Right[?, ?]]
+    ObjectSpecParser.parse("type=sponge:level=5.5") shouldBe a[Left[?, ?]]
     ObjectSpecParser.parse("type=cube-sponge:level=3") shouldBe a[Right[?, ?]]
     ObjectSpecParser.parse("type=cube-sponge:level=3.5") shouldBe a[Left[?, ?]]
 
@@ -145,7 +145,7 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     val specs = List(
       "type=sphere:pos=0,0,0:size=1.0",
       "type=cube:pos=2,0,0:size=1.5",
-      "type=sponge-volume:pos=-2,0,0:level=2:size=2.0"
+      "type=sponge:pos=-2,0,0:level=2:size=2.0"
     )
     val result = ObjectSpecParser.parseAll(specs)
     result match
@@ -153,7 +153,7 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
         objects.length shouldBe 3
         objects(0).objectType shouldBe "sphere"
         objects(1).objectType shouldBe "cube"
-        objects(2).objectType shouldBe "sponge-volume"
+        objects(2).objectType shouldBe "sponge"
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   it should "fail if any spec is invalid" in:
@@ -184,11 +184,11 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   it should "support sponge with color and ior" in:
-    val spec = "type=sponge-volume:level=1.5:pos=0,0,0:size=2.0:color=#FF00FF:ior=1.5"
+    val spec = "type=sponge:level=1.5:pos=0,0,0:size=2.0:color=#FF00FF:ior=1.5"
     val result = ObjectSpecParser.parse(spec)
     result match
       case Right(obj) =>
-        obj.objectType shouldBe "sponge-volume"
+        obj.objectType shouldBe "sponge"
         obj.level shouldBe Some(1.5f)
         obj.color.isDefined shouldBe true
         obj.ior shouldBe 1.5f
@@ -410,7 +410,7 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
   it should "have None projection4D for non-hypercube types" in:
     val sphereResult = ObjectSpecParser.parse("type=sphere:pos=0,0,0")
     val cubeResult = ObjectSpecParser.parse("type=cube:pos=0,0,0")
-    val spongeResult = ObjectSpecParser.parse("type=sponge-volume:level=2")
+    val spongeResult = ObjectSpecParser.parse("type=sponge:level=2")
 
     sphereResult.map(_.projection4D) shouldBe Right(None)
     cubeResult.map(_.projection4D) shouldBe Right(None)

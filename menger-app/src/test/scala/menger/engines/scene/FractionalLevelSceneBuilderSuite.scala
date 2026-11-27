@@ -33,7 +33,7 @@ class FractionalLevelSceneBuilderSuite extends AnyFlatSpec with Matchers:
     )
     isFractionalSpongeMethod.setAccessible(true)
     def spec(level: Float) =
-      ObjectSpec("n-sponge-volume", level = Some(level), dimension = Some(5))
+      ObjectSpec("n-sponge", level = Some(level), dimension = Some(5))
     isFractionalSpongeMethod.invoke(builder, spec(1.5f)).asInstanceOf[Boolean] shouldBe true
     isFractionalSpongeMethod.invoke(builder, spec(1f)).asInstanceOf[Boolean] shouldBe false
 
@@ -49,7 +49,7 @@ class FractionalLevelSceneBuilderSuite extends AnyFlatSpec with Matchers:
   it should "not detect fractional levels for objects that are no projected sponge" in:
     val builder = TriangleMeshSceneBuilder(".")
     val cubeSpec = ObjectSpecParser.parse("type=cube:size=1").toOption.get
-    val spongeSpec = ObjectSpecParser.parse("type=sponge-volume:level=1.5").toOption.get
+    val spongeSpec = ObjectSpecParser.parse("type=sponge:level=1.5").toOption.get
     val tesseractSpec = ObjectSpecParser.parse("type=tesseract").toOption.get
 
     val isFractionalSpongeMethod = builder.getClass.getDeclaredMethod("isFractionalProjectedSponge", classOf[ObjectSpec])
@@ -136,14 +136,14 @@ class FractionalLevelSceneBuilderSuite extends AnyFlatSpec with Matchers:
   it should "allow the 4D sponge type and its alias together" in:
     val builder = TriangleMeshSceneBuilder(".")
     val spec1 = ObjectSpecParser.parse("type=tesseract-sponge:level=1").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=tesseract-sponge-volume:level=1").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=tesseract-sponge:level=1").toOption.get
 
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow 3D sponges with different levels" in:
     val builder = TriangleMeshSceneBuilder(".")
-    val spec1 = ObjectSpecParser.parse("type=sponge-volume:level=1.5").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=1").toOption.get
+    val spec1 = ObjectSpecParser.parse("type=sponge:level=1.5").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=1").toOption.get
 
     builder.isCompatible(spec1, spec2) shouldBe true
 
@@ -252,4 +252,4 @@ class FractionalLevelSceneBuilderSuite extends AnyFlatSpec with Matchers:
     ObjectType.is4DSponge("tesseract-sponge") shouldBe true
     ObjectType.is4DSponge("tesseract") shouldBe false
     ObjectType.is4DSponge("cube") shouldBe false
-    ObjectType.is4DSponge("sponge-volume") shouldBe false
+    ObjectType.is4DSponge("sponge") shouldBe false

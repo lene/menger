@@ -46,7 +46,7 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
     knownProjected4D should contain allOf(
       "menger4d", "sierpinski4d", "hexadecachoron4d",
       "tesseract", "pentachoron", "16-cell", "24-cell", "120-cell", "600-cell",
-      "tesseract-sponge-volume"
+      "tesseract-sponge"
     )
 
   // F7 (Sprint 35 Ph4): assert the fast path is actually TAKEN — not just that the

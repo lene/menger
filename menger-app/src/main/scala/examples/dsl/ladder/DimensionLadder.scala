@@ -45,7 +45,7 @@ final case class Look(
   caustics: Caustics,
   render: RenderSettings,
   depths: Map[Int, Int],
-  sponge3D: SpongeType = VolumeFilling,
+  sponge3D: SpongeType = Mesh,
   crossfade: Look.Crossfade = Look.mix,
   breathMaterial: Option[Float => Material] = None,
   framing: Framing = Framing.default,
@@ -78,7 +78,7 @@ object Look:
   private val envMapPath = "assets/hdri/kiara_4_mid-morning_4k.hdr"
 
   // The breath levels, an interim choice (lene/menger#202; the final depths are the artist's,
-  // E3, menger#167): the deepest levels the nD volume sponge's triangle budget allows (16M
+  // E3, menger#167): the deepest levels the nD sponge's triangle budget allows (16M
   // triangles: 4D level 3 is 1.7M, level 4 is refused by SceneCost at 70M; 5D level 2 is 0.6M,
   // level 3 is refused; 6D level 2 is 9.1M). The surface sponge, which lacked most of its
   // surface, allowed 4, 3, 2. Building and projecting one frame, measured on 2026-11-27 (process

@@ -16,7 +16,7 @@ import menger.spec.ObjectType
  * Scene builder for multiple triangle mesh instances with optional textures.
  *
  * Creates a scene with multiple mesh instances sharing the same base geometry:
- * - Supported mesh types: cube, sponge-volume, tesseract
+ * - Supported mesh types: cube, sponge, tesseract
  * - Each instance has position, material, and optional texture
  * - All instances must use compatible geometry (same type + parameters)
  *
@@ -25,7 +25,7 @@ import menger.spec.ObjectType
  * - Compatibility validation ensures all specs are triangle mesh types
  * - Instance count = specs.length (1:1 mapping)
  * - Optional texture support per instance
- * - 3D sponges: different levels and types (volume/surface) may be mixed
+ * - 3D sponges: different levels may be mixed
  * - Hypercubes must have same 4D projection parameters
  *
  * Ported from OptiXEngine.setupMultipleTriangleMeshes() (lines 299-335)

@@ -8,7 +8,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.tagobjects.Slow
 
-class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
+class SpongeMeshSuite extends AnyFlatSpec with Matchers:
 
   "Cube.toTriangleMesh" should "generate a cube mesh with 12 triangles" in:
     val cube = Cube(Vector.Zero[3], 1.0f)
@@ -16,26 +16,26 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
     mesh.numTriangles shouldBe 12
     mesh.numVertices shouldBe 24
 
-  "SpongeByVolume.toTriangleMesh" should "generate a single cube at level 0" in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 1.0f, level = 0)
+  "SpongeMesh.toTriangleMesh" should "generate a single cube at level 0" in:
+    val sponge = SpongeMesh(Vector.Zero[3], 1.0f, level = 0)
     val mesh = sponge.toTriangleMesh
     mesh.numTriangles shouldBe 12
     mesh.numVertices shouldBe 24
 
   it should "generate exterior-only faces at level 1 (144 triangles after culling interior shared faces)" in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 1.0f, level = 1)
+    val sponge = SpongeMesh(Vector.Zero[3], 1.0f, level = 1)
     val mesh = sponge.toTriangleMesh
     mesh.numTriangles shouldBe 144
     mesh.numVertices shouldBe 288
 
   it should "generate exterior-only faces at level 2 (2112 triangles after culling interior shared faces)" taggedAs Slow in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 1.0f, level = 2)
+    val sponge = SpongeMesh(Vector.Zero[3], 1.0f, level = 2)
     val mesh = sponge.toTriangleMesh
     mesh.numTriangles shouldBe 2112
     mesh.numVertices shouldBe 4224
 
   it should "position cubes correctly at level 1" in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 3.0f, level = 1)
+    val sponge = SpongeMesh(Vector.Zero[3], 3.0f, level = 1)
     val mesh = sponge.toTriangleMesh
     val stride = mesh.vertexStride
 
@@ -52,7 +52,7 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
     zs.max should be > 0.9f
 
   it should "preserve proper normals for faces" in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 1.0f, level = 0)
+    val sponge = SpongeMesh(Vector.Zero[3], 1.0f, level = 0)
     val mesh = sponge.toTriangleMesh
     val stride = mesh.vertexStride
 
@@ -64,12 +64,12 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
       lengthSquared shouldBe 1.0f +- 0.01f
 
   it should "generate a mesh at fractional level 0.5" in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 1.0f, level = 0.5f)
+    val sponge = SpongeMesh(Vector.Zero[3], 1.0f, level = 0.5f)
     val mesh = sponge.toTriangleMesh
     mesh.numTriangles should be > 0
 
   it should "generate a mesh at fractional level 1.5" in:
-    val sponge = SpongeByVolume(Vector.Zero[3], 1.0f, level = 1.5f)
+    val sponge = SpongeMesh(Vector.Zero[3], 1.0f, level = 1.5f)
     val mesh = sponge.toTriangleMesh
     mesh.numTriangles should be > 0
 
@@ -82,7 +82,7 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
       level <- 0 to 3
       excluded <- Seq(Set.empty[Direction], Set(Direction.X, Direction.negZ))
     do
-      val mesh = SpongeByVolume(centre, 2.5f, level.toFloat).toTriangleMeshExcluding(excluded)
+      val mesh = SpongeMesh(centre, 2.5f, level.toFloat).toTriangleMeshExcluding(excluded)
       val reference = legacyMesh(centre, 2.5f, level, excluded)
       withClue(s"level $level, excluded $excluded: ") {
         mesh.vertexStride shouldBe reference.vertexStride
@@ -90,10 +90,10 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
         mesh.vertices shouldBe reference.vertices
       }
 
-  // Level 4 is the first level whose subtrees are written in parallel (SpongeByVolume's
+  // Level 4 is the first level whose subtrees are written in parallel (SpongeMesh's
   // ParallelFromFaces), which the levels above cannot tell from the sequential path.
   it should "produce exactly the recursive merge's mesh where subtrees are written in parallel" taggedAs Slow in:
-    val mesh = SpongeByVolume(Vector.Zero[3], 1f, 4f).toTriangleMesh
+    val mesh = SpongeMesh(Vector.Zero[3], 1f, 4f).toTriangleMesh
     val reference = legacyMesh(Vector.Zero[3], 1f, 4, Set.empty)
     mesh.indices shouldBe reference.indices
     mesh.vertices shouldBe reference.vertices
@@ -102,16 +102,16 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
   // of memory: the build must allocate little more than the two arrays it returns.
   it should "allocate little more than the mesh arrays it returns" in:
     val level = 4
-    val meshBytes = SpongeByVolume.triangleCount(level) / 2 *
+    val meshBytes = SpongeMesh.triangleCount(level) / 2 *
       (Face.FloatsPerFace * java.lang.Float.BYTES + Face.QuadIndices.length * Integer.BYTES)
     val allocated = allocatedBytesAcrossThreads:
-      SpongeByVolume(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
+      SpongeMesh(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
     allocated should be < (meshBytes * MaxAllocationPerMeshByte).toLong
 
-  "SpongeByVolume.triangleCount" should "match the generated mesh" in:
+  "SpongeMesh.triangleCount" should "match the generated mesh" in:
     for level <- 0 to 3 do
-      SpongeByVolume.triangleCount(level) shouldBe
-        SpongeByVolume(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh.numTriangles.toLong
+      SpongeMesh.triangleCount(level) shouldBe
+        SpongeMesh(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh.numTriangles.toLong
 
   /** Bytes allocated by the JVM's threads while `body` runs: the fork-join workers that write
     * parallel subtrees allocate too. Threads that ended meanwhile are not counted. */
@@ -170,5 +170,5 @@ class SpongeByVolumeMeshSuite extends AnyFlatSpec with Matchers:
         )
       menger.common.TriangleMeshData.merge(subMeshes.filter(_.numVertices > 0))
 
-  "SpongeByVolume.toString" should "include level" in:
-    SpongeByVolume(Vector.Zero[3], 1.0f, level = 1).toString should include ("level=1")
+  "SpongeMesh.toString" should "include level" in:
+    SpongeMesh(Vector.Zero[3], 1.0f, level = 1).toString should include ("level=1")

@@ -10,11 +10,11 @@ import menger.common.z
 /**
  * Generates cube instance transforms for a Menger sponge.
  *
- * Unlike SpongeByVolume which merges all cubes into a single mesh,
+ * Unlike SpongeMesh which merges all cubes into a single mesh,
  * this generator produces transform matrices and alpha values for each
  * cube, enabling efficient GPU instancing via IAS.
  *
- * Algorithm: Recursive subdivision using the same pattern as SpongeByVolume,
+ * Algorithm: Recursive subdivision using the same pattern as SpongeMesh,
  * but collecting transforms instead of merging geometry.
  *
  * Cube counts by integer level:

@@ -21,11 +21,11 @@ object ResourceLimits:
   // `Const.Engine.cubeSpongeMaxLevel` predates the split and names the 3D ("cube-based")
   // sponges as a family, not the `cube-sponge` type.
 
-  /** `sponge-volume`: one CPU mesh of the 20^level cubes' visible faces. Level 5 (13.1M
+  /** `sponge`: one CPU mesh of the 20^level cubes' visible faces. Level 5 (13.1M
     * triangles) used to run the render window out of memory while it was merged level by
     * level; written straight into the two mesh arrays, in parallel, the build takes under a second
     * and needs no more heap than the mesh itself, about 1 GB (measured 2026-11-16, menger#68). */
-  val volumeSpongeLevel: LevelLimit =
+  val spongeLevel: LevelLimit =
     LevelLimit(Const.Engine.spongeLevelWarningThreshold, Const.Engine.cubeSpongeMaxLevel)
 
   /** `cube-sponge` (deprecated, menger#76): one GPU instance per cube, so the instance table is
@@ -41,7 +41,7 @@ object ResourceLimits:
     * sponge's edges that way took 5 GB (menger#132). A fractional level draws the next level's
     * edges too, so 3.x is over as well. */
   val edgeTubeSpongeMaxLevel = 3
-  val tesseractSpongeVolumeLevel: LevelLimit =
+  val tesseractSpongeLevel: LevelLimit =
     LevelLimit(Const.Engine.tesseractSpongeWarnLevel, Const.Engine.tesseractSpongeMaxLevel)
 
   /** Every face of a mesh sponge or n-cube is a square: two triangles. */
@@ -82,9 +82,9 @@ object ResourceLimits:
   /** Keyed by normalized object-type name (`menger.spec.ObjectType.normalize`). Shared by
     * `InteractiveEngine`'s level table and `ObjectSpecParser.validateSpongeLevel`. */
   val levelLimitByObjectType: Map[String, LevelLimit] = Map(
-    "sponge-volume"            -> volumeSpongeLevel,
+    "sponge"                   -> spongeLevel,
     "cube-sponge"              -> cubeSpongeInstancedLevel,
-    "tesseract-sponge-volume"  -> tesseractSpongeVolumeLevel,
+    "tesseract-sponge"         -> tesseractSpongeLevel,
   )
 
   /** `sponge-recursive-ias` accepts levels from `recursiveIasMinLevel` up to (excluding)
@@ -129,7 +129,7 @@ object ResourceLimits:
   // every engine build.
 
   /** Triangles held at once by all mesh objects, both levels of a fractional one counted. One
-    * level-5 volume sponge (13.1M, about 4.5 GB heap) fits; two -- which ran the render window
+    * level-5 sponge (13.1M, about 4.5 GB heap) fits; two -- which ran the render window
     * out of memory in usability sessions 3 and 4 -- do not. This is the budget wherever the free
     * GPU memory is unknown (the scene validator and the manifest, which see no GPU, an engine
     * before it has a renderer); an engine with a renderer uses what the free GPU memory takes

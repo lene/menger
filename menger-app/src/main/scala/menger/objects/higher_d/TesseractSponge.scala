@@ -61,9 +61,9 @@ object TesseractSponge:
     * the sponge, one inside a flat 3D piece of its boundary (an internal wall of the projection)
     * and a copy of one are not part of it. Keeping every copy put 2-4 coincident faces wherever
     * sub-tesseracts touch, and glass refracted at each of them (usability review 2026-09,
-    * session 2, F55); the rule is `NdSponge.volume`'s (lene/menger#202). */
+    * session 2, F55); the rule is `NdSponge.mesh`'s (lene/menger#202). */
   private def faceBoundary(level: Int): Seq[Face4D[4]] =
-    val mesh = NdSponge.volume(Dimension, level, MaxCentreCoordinates)
+    val mesh = NdSponge.mesh(Dimension, level, MaxCentreCoordinates)
     (0 until mesh.faceCount).map { face =>
       val corners = mesh.faceVertices(face).map(corner => Vector[4](corner*))
       Face4D(corners(0), corners(1), corners(2), corners(3))

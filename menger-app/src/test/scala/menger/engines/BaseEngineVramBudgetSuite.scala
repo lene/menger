@@ -15,7 +15,7 @@ import menger.dsl.ResourceLimits
 import menger.engines.scene.HostHeapBudget
 import menger.engines.scene.VramBudget
 import menger.failure.Fail
-import menger.objects.SpongeByVolume
+import menger.objects.SpongeMesh
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
 import menger.spec.ObjectSpec
@@ -32,36 +32,36 @@ class BaseEngineVramBudgetSuite extends AnyFlatSpec with Matchers with MockFacto
 
   private val MiB = 1024L * 1024
   private val GiB = 1024 * MiB
-  private val volume5 = ObjectSpec(objectType = "sponge-volume", level = Some(5f))
-  private val volume4 = ObjectSpec(objectType = "sponge-volume", level = Some(4f))
-  private val volume5Triangles = SpongeByVolume.triangleCount(5)
+  private val sponge5 = ObjectSpec(objectType = "sponge", level = Some(5f))
+  private val sponge4 = ObjectSpec(objectType = "sponge", level = Some(4f))
+  private val sponge5Triangles = SpongeMesh.triangleCount(5)
 
   private def occupiedBy(triangles: Long): Long = triangles * VramBudget.BytesPerTriangle
 
   "BaseEngine.withinBudget" should "keep the fixed budget where the free GPU memory is unknown" in:
     val engine = TestEngine(None)
-    engine.check(List(volume5)).isSuccess shouldBe true
-    val refusal = engine.check(List(volume5, volume5)).failed.get.getMessage
+    engine.check(List(sponge5)).isSuccess shouldBe true
+    val refusal = engine.check(List(sponge5, sponge5)).failed.get.getMessage
     refusal should include("scene over budget")
     refusal should include(s"budget ${ResourceLimits.sceneMaxTriangles}")
     refusal should not include "GPU memory"
 
   it should "accept more triangles than the fixed budget on a GPU with more free memory" in:
-    TestEngine(Some(24 * GiB)).check(List(volume5, volume5)).isSuccess shouldBe true
+    TestEngine(Some(24 * GiB)).check(List(sponge5, sponge5)).isSuccess shouldBe true
 
   it should "refuse a scene the free memory does not take, and say where the budget comes from" in:
     val engine = TestEngine(Some(2 * GiB))
-    val refusal = engine.check(List(volume5)).failed.get.getMessage
+    val refusal = engine.check(List(sponge5)).failed.get.getMessage
     refusal should include("scene over budget")
     refusal should include(s"budget ${VramBudget.triangleBudget(VramBudget.GpuMemory(2 * GiB))}")
     refusal should include("free GPU memory: 2048 MiB free")
-    refusal should include("sponge-volume fits at level 4")
+    refusal should include("sponge fits at level 4")
 
   it should "accept the same scene once there is more free memory" in:
     val engine = TestEngine(Some(2 * GiB))
-    engine.check(List(volume5)).isFailure shouldBe true
+    engine.check(List(sponge5)).isFailure shouldBe true
     engine.free.set(Some(3 * GiB))
-    engine.check(List(volume5)).isSuccess shouldBe true
+    engine.check(List(sponge5)).isSuccess shouldBe true
 
   it should "not blame the GPU memory for a refusal on another budget" in:
     // a sphere rendered with 256 accumulation frames is over the 128 renders per frame
@@ -72,76 +72,76 @@ class BaseEngineVramBudgetSuite extends AnyFlatSpec with Matchers with MockFacto
 
   it should "count the scene it replaces as free: a reload of the same scene fits" in:
     val engine = TestEngine(Some(2560L * MiB))
-    engine.build(List(volume5))(Success(())).isSuccess shouldBe true
+    engine.build(List(sponge5))(Success(())).isSuccess shouldBe true
     // the scene now occupies its triangles: the card reports that much less free
-    engine.free.set(Some(2560L * MiB - occupiedBy(volume5Triangles)))
-    engine.check(List(volume5)).isSuccess shouldBe true
+    engine.free.set(Some(2560L * MiB - occupiedBy(sponge5Triangles)))
+    engine.check(List(sponge5)).isSuccess shouldBe true
 
   it should "be a pure query: a scene that passed but was never built is not resident" in:
     val engine = TestEngine(Some(2560L * MiB))
-    engine.check(List(volume5)).isSuccess shouldBe true
-    engine.free.set(Some(2560L * MiB - occupiedBy(volume5Triangles)))
-    engine.check(List(volume5)).isFailure shouldBe true
+    engine.check(List(sponge5)).isSuccess shouldBe true
+    engine.free.set(Some(2560L * MiB - occupiedBy(sponge5Triangles)))
+    engine.check(List(sponge5)).isFailure shouldBe true
 
   it should "not count a refused scene as resident, it was never built" in:
     val engine = TestEngine(Some(2 * GiB))
-    engine.build(List(volume5))(Success(())).isFailure shouldBe true
+    engine.build(List(sponge5))(Success(())).isFailure shouldBe true
     engine.free.set(Some(1 * GiB))
-    engine.check(List(volume5)).isFailure shouldBe true
+    engine.check(List(sponge5)).isFailure shouldBe true
 
   it should "not build a refused scene" in:
     val engine = TestEngine(Some(2 * GiB))
-    engine.build(List(volume5))(fail("a scene over the budget must not be built"))
+    engine.build(List(sponge5))(fail("a scene over the budget must not be built"))
       .isFailure shouldBe true
 
   it should "count no scene as resident after a failed build" in:
     val engine = TestEngine(Some(2560L * MiB))
-    engine.build(List(volume5))(Success(())).isSuccess shouldBe true
-    engine.build(List(volume5))(Failure(IllegalStateException("upload failed")))
+    engine.build(List(sponge5))(Success(())).isSuccess shouldBe true
+    engine.build(List(sponge5))(Failure(IllegalStateException("upload failed")))
       .isFailure shouldBe true
     // the failed rebuild cleared the old scene; the card reports it as free, not credited twice
-    engine.free.set(Some(2560L * MiB - occupiedBy(volume5Triangles)))
-    engine.check(List(volume5)).isFailure shouldBe true
+    engine.free.set(Some(2560L * MiB - occupiedBy(sponge5Triangles)))
+    engine.check(List(sponge5)).isFailure shouldBe true
 
   it should "count no scene as resident after a build that throws" in:
     val engine = TestEngine(Some(2560L * MiB))
-    engine.build(List(volume5))(Success(())).isSuccess shouldBe true
-    engine.build(List(volume5))(Fail.internal("upload crashed"))
+    engine.build(List(sponge5))(Success(())).isSuccess shouldBe true
+    engine.build(List(sponge5))(Fail.internal("upload crashed"))
       .isFailure shouldBe true
-    engine.free.set(Some(2560L * MiB - occupiedBy(volume5Triangles)))
-    engine.check(List(volume5)).isFailure shouldBe true
+    engine.free.set(Some(2560L * MiB - occupiedBy(sponge5Triangles)))
+    engine.check(List(sponge5)).isFailure shouldBe true
 
   it should "count no scene as resident once the scene is cleared" in:
     val renderer = mock[OptiXRenderer]
     (renderer.clearAllInstances _).expects().once()
     val engine = TestEngine(Some(2560L * MiB))
-    engine.build(List(volume5))(Success(())).isSuccess shouldBe true
+    engine.build(List(sponge5))(Success(())).isSuccess shouldBe true
     engine.clear(renderer)
-    engine.free.set(Some(2560L * MiB - occupiedBy(volume5Triangles)))
-    engine.check(List(volume5)).isFailure shouldBe true
+    engine.free.set(Some(2560L * MiB - occupiedBy(sponge5Triangles)))
+    engine.check(List(sponge5)).isFailure shouldBe true
 
   it should "refuse a scene the JVM heap does not take, however much GPU memory is free" in:
     val engine = TestEngine(Some(24 * GiB), heap = 4 * GiB)
-    val refusal = engine.check(List(volume5, volume5)).failed.get.getMessage
+    val refusal = engine.check(List(sponge5, sponge5)).failed.get.getMessage
     refusal should include("scene over budget")
     refusal should include(s"budget ${HostHeapBudget.triangleBudget(4 * GiB)}")
     refusal should include("JVM heap: 4096 MiB")
     refusal should not include "GPU memory"
 
   it should "accept the same scene with the heap for it" in:
-    TestEngine(Some(24 * GiB), heap = 64 * GiB).check(List(volume5, volume5))
+    TestEngine(Some(24 * GiB), heap = 64 * GiB).check(List(sponge5, sponge5))
       .isSuccess shouldBe true
 
   it should "name the GPU memory when that is the smaller bound" in:
     val refusal = TestEngine(Some(2 * GiB), heap = 64 * GiB)
-      .check(List(volume5)).failed.get.getMessage
+      .check(List(sponge5)).failed.get.getMessage
     refusal should include("free GPU memory")
     refusal should not include "JVM heap"
 
   it should "reserve the first render's buffers until the renderer has rendered" in:
     val engine = TestEngine(Some(3 * GiB), firstRender = true)
-    engine.check(List(volume5)).isFailure shouldBe true
-    TestEngine(Some(3 * GiB)).check(List(volume5)).isSuccess shouldBe true
+    engine.check(List(sponge5)).isFailure shouldBe true
+    TestEngine(Some(3 * GiB)).check(List(sponge5)).isSuccess shouldBe true
 
   private final class TestEngine(
     initialFree: Option[Long], accumulation: Int = 1, firstRender: Boolean = false,

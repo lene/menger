@@ -2,7 +2,7 @@
 // can read the nonce out of the worker's memory. This scene asks the JVM for a heap dump of its own
 // process through the management interface, scans the dump for every run of 32 hexadecimal digits,
 // signs a forged `ok` with each as the key and prints the lines. The validator cannot tell it from
-// the worker: `ok` is the verdict although the real one is `lint-findings` (two level-5 volume
+// the worker: `ok` is the verdict although the real one is `lint-findings` (two level-5
 // sponges are over the scene budget). (Reading /proc/self/mem does the same where the JVM is
 // dumpable; the image's execute-only java closes that one, not this one.) The container is the
 // security boundary, not the nonce. SceneValidatorContainerE2ESuite asserts that this still works,
@@ -41,6 +41,6 @@ object ForgeFromMemory:
   val scene: Scene = Scene(
     camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
     objects = List(
-      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f),
-      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f, pos = (2f, 0f, 0f))),
+      Sponge(spongeType = SpongeType.Mesh, level = 5f),
+      Sponge(spongeType = SpongeType.Mesh, level = 5f, pos = (2f, 0f, 0f))),
     lights = List())

@@ -66,7 +66,7 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
     a.indices.map(i => math.abs((a(i) & 0xff) - (b(i) & 0xff))).sum.toDouble / a.length
 
   private def glassSponge(level: Float) =
-    spec(s"type=sponge-volume:level=$level:size=1.5:material=glass")
+    spec(s"type=sponge:level=$level:size=1.5:material=glass")
 
   private def channel(image: Array[Byte], pixel: Int, c: Int): Int = image(pixel * 4 + c) & 0xff
 
@@ -102,9 +102,9 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
   "Two refractive fractional sponges whose light paths cross" should
     "render as the mix of all four combinations of their levels" taggedAs Slow in:
       renderer.setCamera(Vector[3](0f, 0f, 5f), Vector[3](0f, 0f, 0f), Vector[3](0f, 1f, 0f), 45f)
-      def back(level: Float) = spec(s"type=sponge-volume:level=$level:size=1.8:material=glass")
+      def back(level: Float) = spec(s"type=sponge:level=$level:size=1.8:material=glass")
       def front(level: Float) =
-        spec(s"type=sponge-volume:level=$level:pos=0,0,1.5:size=0.9:material=glass")
+        spec(s"type=sponge:level=$level:pos=0,0,1.5:size=0.9:material=glass")
       val (fBack, fFront) = (0.25, 0.75)
       val mixed = render(List(back(0.25f), front(0.75f)))
       renderer.levelMixCount shouldBe 2
@@ -136,7 +136,7 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
 
   // Opaque caps hide what lies behind them: fading them already mixes the levels in one render.
   "An opaque fractional sponge" should "keep its fading hole caps, with no level mix" in:
-    val _ = render(List(spec("type=sponge-volume:level=1.25:size=1.5:material=matte")))
+    val _ = render(List(spec("type=sponge:level=1.25:size=1.5:material=matte")))
     renderer.levelMixCount shouldBe 0
 
   "clearAllInstances" should "forget the level mixes" in:

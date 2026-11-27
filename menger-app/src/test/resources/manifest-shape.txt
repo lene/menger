@@ -1,4 +1,4 @@
-3.2.0
+4.0.0
 cameraPath
 cameraPath.fields
 cameraPath.fields.default
@@ -47,13 +47,13 @@ objects.fields.description
 objects.fields.limitsBy
 objects.fields.limitsBy.field
 objects.fields.limitsBy.values
+objects.fields.limitsBy.values.Mesh
+objects.fields.limitsBy.values.Mesh.max
+objects.fields.limitsBy.values.Mesh.min
+objects.fields.limitsBy.values.Mesh.warnAt
 objects.fields.limitsBy.values.RecursiveIAS
 objects.fields.limitsBy.values.RecursiveIAS.max
 objects.fields.limitsBy.values.RecursiveIAS.min
-objects.fields.limitsBy.values.VolumeFilling
-objects.fields.limitsBy.values.VolumeFilling.max
-objects.fields.limitsBy.values.VolumeFilling.min
-objects.fields.limitsBy.values.VolumeFilling.warnAt
 objects.fields.max
 objects.fields.min
 objects.fields.name

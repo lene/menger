@@ -61,5 +61,5 @@ class MomentSuite extends AnyFlatSpec with Matchers:
     val kinds = List(0f, 1f, 2f).map(t => Example.moments(t.toInt).kind)
     kinds shouldBe List(Kind.Hold, Kind.Breath, Kind.Fold)
     val scene = Example.scene(1f)
-    scene.objects.last.toObjectSpec.objectType shouldBe "sponge-volume"
+    scene.objects.last.toObjectSpec.objectType shouldBe "sponge"
     Example.scene(0f).objects.last.toObjectSpec.objectType shouldBe "cube"

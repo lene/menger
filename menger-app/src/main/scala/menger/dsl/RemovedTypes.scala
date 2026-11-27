@@ -1,8 +1,8 @@
 package menger.dsl
 
-/** What a scene or command line that still names a removed sponge is told to do instead
-  * (lene/menger#202, AD-38). One table for the object type names the CLI parses and the DSL
-  * names a scene file compiles against: a removed name is otherwise just "unknown", with no
+/** What a scene or command line that still names a removed or renamed sponge is told to do
+  * instead (lene/menger#202, AD-38). One table for the object type names the CLI parses and the
+  * DSL names a scene file compiles against: a removed name is otherwise just "unknown", with no
   * hint that it existed. */
 object RemovedTypes:
 
@@ -12,33 +12,40 @@ object RemovedTypes:
     "the surface-subdivision sponges lacked part of the sponge's surface, AD-38"
 
   private val LeaveOutSpongeType =
-    "leave out the spongeType argument: the volume sponge is the only one left"
+    "leave out the spongeType argument: the mesh sponge is the only one left"
 
-  /** Removed name -> what to do instead. */
-  val advice: Map[String, String] = Map(
-    "sponge-surface" -> "use sponge-volume",
-    "sponge-2" -> "use sponge-volume",
-    "SurfaceUnfolding" -> "use VolumeFilling",
-    "tesseract-sponge-surface" -> "use tesseract-sponge-volume",
-    "tesseract-sponge-2" -> "use tesseract-sponge-volume",
-    "n-sponge-surface" -> "use n-sponge-volume",
-    "SurfaceSubdividing" -> LeaveOutSpongeType,
-    "VolumeRemoving" -> LeaveOutSpongeType,
-    "TesseractSpongeType" -> LeaveOutSpongeType
-  )
-
-  private def explain(name: String, todo: String): String =
+  private def removed(name: String, todo: String): String =
     s"$name was removed in $RemovedIn ($Reason); $todo"
 
-  /** The message for an object type name that was removed (any case). */
+  private def renamed(name: String, newName: String): String =
+    s"$name was renamed to $newName in $RemovedIn (AD-38)"
+
+  /** Removed or renamed name -> the message to give for it. */
+  val messages: Map[String, String] = Map(
+    "sponge-surface" -> removed("sponge-surface", "use sponge"),
+    "sponge-2" -> removed("sponge-2", "use sponge"),
+    "SurfaceUnfolding" -> removed("SurfaceUnfolding", "use SpongeType.Mesh"),
+    "tesseract-sponge-surface" -> removed("tesseract-sponge-surface", "use tesseract-sponge"),
+    "tesseract-sponge-2" -> removed("tesseract-sponge-2", "use tesseract-sponge"),
+    "n-sponge-surface" -> removed("n-sponge-surface", "use n-sponge"),
+    "SurfaceSubdividing" -> removed("SurfaceSubdividing", LeaveOutSpongeType),
+    "VolumeRemoving" -> removed("VolumeRemoving", LeaveOutSpongeType),
+    "TesseractSpongeType" -> removed("TesseractSpongeType", LeaveOutSpongeType),
+    "sponge-volume" -> renamed("sponge-volume", "sponge"),
+    "tesseract-sponge-volume" -> renamed("tesseract-sponge-volume", "tesseract-sponge"),
+    "n-sponge-volume" -> renamed("n-sponge-volume", "n-sponge"),
+    "VolumeFilling" -> renamed("VolumeFilling", "SpongeType.Mesh")
+  )
+
+  /** The message for an object type name that was removed or renamed (any case). */
   def forObjectType(objectType: String): Option[String] =
     val lower = objectType.toLowerCase
-    advice.collectFirst { case (name, todo) if name == lower => explain(name, todo) }
+    messages.collectFirst { case (name, message) if name == lower => message }
 
-  /** The message for each removed DSL name (not an object type name, which is a string a scene
-    * cannot misspell into a compile error) that a compiler message mentions, to append to it. */
+  /** The message for each removed or renamed DSL name (not an object type name, which is a
+    * string a scene cannot misspell into a compile error) that a compiler message mentions, to
+    * append to it. */
   def mentionedIn(compilerMessage: String): List[String] =
-    advice.toList.sortBy(_._1).collect {
-      case (name, todo) if !name.contains('-') && compilerMessage.contains(name) =>
-        explain(name, todo)
+    messages.toList.sortBy(_._1).collect {
+      case (name, message) if !name.contains('-') && compilerMessage.contains(name) => message
     }

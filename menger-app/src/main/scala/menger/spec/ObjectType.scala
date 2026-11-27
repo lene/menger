@@ -13,18 +13,18 @@ object ObjectType:
     "octahedron",
     "dodecahedron",
     "icosahedron",
-    "sponge-volume",
+    "sponge",
     "cube-sponge",
     "sponge-recursive-ias",
     "tesseract",
     "n-cube",
-    "n-sponge-volume",
+    "n-sponge",
     "pentachoron",
     "16-cell",
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge-volume",
+    "tesseract-sponge",
     "menger4d",
     "sierpinski4d",
     "hexadecachoron4d",
@@ -41,7 +41,7 @@ object ObjectType:
   val HEXADECACHORON4D_TYPES: Set[String] = Set("hexadecachoron4d")
 
   val SPONGE_TYPES: Set[String] = Set(
-    "sponge-volume",
+    "sponge",
     "cube-sponge",
     "sponge-recursive-ias"
   )
@@ -53,7 +53,7 @@ object ObjectType:
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge-volume"
+    "tesseract-sponge"
   )
 
   /** The n-cube for N = 4..8 (menger#163): a mesh seen through a `ProjectionSpec` on the CPU
@@ -62,7 +62,7 @@ object ObjectType:
 
   /** The nD Menger sponge for N = 4..8 (menger#166): rule A, generalised by k. CPU path only,
     * like the n-cube; not edge-tubed. */
-  val NSPONGE_TYPES: Set[String] = Set("n-sponge-volume")
+  val NSPONGE_TYPES: Set[String] = Set("n-sponge")
 
   val ANALYTICAL_PRIMITIVE_TYPES: Set[String] = Set("sphere", "cone", "cylinder", "plane")
 
@@ -77,20 +77,8 @@ object ObjectType:
     NCUBE_TYPES ++
     NSPONGE_TYPES
 
-  // Deprecated names map to new canonical names
-  private val DEPRECATED_ALIASES: Map[String, String] = Map(
-    "sponge" -> "sponge-volume",
-    "tesseract-sponge" -> "tesseract-sponge-volume"
-  )
-
-  /** Normalize a type name by mapping deprecated aliases to canonical names */
-  def normalize(objectType: String): String =
-    val lower = objectType.toLowerCase
-    DEPRECATED_ALIASES.getOrElse(lower, lower)
-
-  /** Check if a type name is deprecated */
-  def isDeprecated(objectType: String): Boolean =
-    DEPRECATED_ALIASES.contains(objectType.toLowerCase)
+  /** Type names are matched case-insensitively. */
+  def normalize(objectType: String): String = objectType.toLowerCase
 
   def isValid(objectType: String): Boolean =
     val normalized = normalize(objectType)
@@ -121,7 +109,7 @@ object ObjectType:
 
   def is4DSponge(objectType: String): Boolean =
     val normalized = normalize(objectType)
-    normalized == "tesseract-sponge-volume" ||
+    normalized == "tesseract-sponge" ||
     MENGER4D_TYPES.contains(normalized) || SIERPINSKI4D_TYPES.contains(normalized) ||
     HEXADECACHORON4D_TYPES.contains(normalized)
 

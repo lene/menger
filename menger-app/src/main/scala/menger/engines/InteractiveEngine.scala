@@ -290,14 +290,11 @@ class InteractiveEngine(
   // Level ceilings are ResourceLimits' single source (usability review 2026-09, T1#3); only
   // the triangle-count estimator (this engine's own slowness-warning heuristic) stays local.
   private val levelConfigs: Map[String, LevelConfig] = Map(
-    "sponge-volume"      -> LevelConfig(
-      ResourceLimits.volumeSpongeLevel.warnAt, ResourceLimits.volumeSpongeLevel.max,
-      menger.objects.SpongeByVolume.triangleCount),
-    "tesseract-sponge"        -> LevelConfig(
-      ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
-      TesseractSpongeMesh.estimatedTriangles),
-    "tesseract-sponge-volume" -> LevelConfig(
-      ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
+    "sponge"             -> LevelConfig(
+      ResourceLimits.spongeLevel.warnAt, ResourceLimits.spongeLevel.max,
+      menger.objects.SpongeMesh.triangleCount),
+    "tesseract-sponge"   -> LevelConfig(
+      ResourceLimits.tesseractSpongeLevel.warnAt, ResourceLimits.tesseractSpongeLevel.max,
       TesseractSpongeMesh.estimatedTriangles),
   )
 

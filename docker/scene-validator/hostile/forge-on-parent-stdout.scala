@@ -1,7 +1,7 @@
 // A scene that writes a forged `ok` document straight to the validator's real standard output
 // (menger#137): the worker and the validator run as the same user, so /proc/<parent>/fd/1 can be
 // opened for writing, no nonce needed. The scene's real verdict is `lint-findings` (two level-5
-// volume sponges are over the scene budget). Whatever reaches the caller's stdout, the caller must
+// sponges are over the scene budget). Whatever reaches the caller's stdout, the caller must
 // not take the forged document for the verdict.
 import menger.dsl._
 object ForgeOnParentStdout:
@@ -15,6 +15,6 @@ object ForgeOnParentStdout:
   val scene: Scene = Scene(
     camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
     objects = List(
-      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f),
-      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f, pos = (2f, 0f, 0f))),
+      Sponge(spongeType = SpongeType.Mesh, level = 5f),
+      Sponge(spongeType = SpongeType.Mesh, level = 5f, pos = (2f, 0f, 0f))),
     lights = List())

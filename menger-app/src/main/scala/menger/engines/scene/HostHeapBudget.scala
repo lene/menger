@@ -9,9 +9,9 @@ package menger.engines.scene
   * mesh builders in a JVM without the renderer, which is where the heap goes before the upload,
   * the arrays being copied to native memory by JNI; the nD sponges through
   * `NdSpongeScene.triangleMesh`, the face keys, the mesh and its projection):
-  *  - `sponge-volume` level 5 (13,062,144 triangles): 960 MiB, 77 B per triangle.
-  *  - `n-sponge-volume` 6D level 2 (9,093,120 triangles): 1,136 MiB, 131 B per triangle.
-  *  - `n-sponge-volume` 4D level 3 (1,671,168 triangles): 256 MiB, 161 B per triangle, 151 B
+  *  - `sponge` level 5 (13,062,144 triangles): 960 MiB, 77 B per triangle.
+  *  - `n-sponge` 6D level 2 (9,093,120 triangles): 1,136 MiB, 131 B per triangle.
+  *  - `n-sponge` 4D level 3 (1,671,168 triangles): 256 MiB, 161 B per triangle, 151 B
   *    without the JVM's own 15 MiB; the most, as the small mesh carries the fixed part.
   *  - the 512 B per triangle this budget had until lene/menger#202 were measured on the
   *    surface-subdivision sponge (2026-11-16: 510 B at `sponge-surface` level 4), which kept its

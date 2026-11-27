@@ -1,5 +1,5 @@
 # pbrt-v4 reference for the caustics ladder's directional-light rung (menger#150):
-# level-2 sponge-volume, size 0.6, glass IOR 1.5, light directional:0.3,-1,0.6, floor y -0.5.
+# level-2 sponge, size 0.6, glass IOR 1.5, light directional:0.3,-1,0.6, floor y -0.5.
 # The fractions of the light the opaque sponge blocks that the glass gives back to the floor,
 # inside the shadow footprint (fp) and over the whole floor (all), as sponge_caustics.py defines
 # them. Rendered by `compare-sponge-caustics.sh pbrt` (BDPT, 512 spp, floor albedo 0.102, 200x150,

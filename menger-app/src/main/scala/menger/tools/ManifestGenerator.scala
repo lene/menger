@@ -102,7 +102,14 @@ object ManifestGenerator extends LazyLogging:
   //        menger-toplevel#115: the physical image-based lighting of optix-jni 0.5.3).
   // 3.2.0: `RenderSettings.ambient` and the `Ambient` choice (`Constant`, `Occlusion` with its
   //        `samples` and `radius` bounds) (additive, menger#175).
-  private[tools] val SchemaVersion = "3.2.0"
+  // 4.0.0: the surface-subdivision sponges are gone and the remaining sponge is named without
+  //        "volume" (lene/menger#202, AD-38), breaking: the object types `sponge-volume`,
+  //        `tesseract-sponge-volume` and `n-sponge-volume` are `sponge`, `tesseract-sponge` and
+  //        `n-sponge`; `SpongeType.VolumeFilling` is `SpongeType.Mesh` (so the `limitsBy`
+  //        value key of `Sponge.level`); `SurfaceUnfolding`, `SurfaceSubdividing`,
+  //        `VolumeRemoving`, the `TesseractSpongeType` and the `spongeType` argument of
+  //        `TesseractSponge` and `HypercubeSponge` are removed.
+  private[tools] val SchemaVersion = "4.0.0"
 
   // Toolchain version pins (Always rule: no sbt-buildinfo -- a hardcoded constant is enough).
   // Keep in sync with menger-app/build.sbt (scalaVersion), build.sbt (optixJniDependency),

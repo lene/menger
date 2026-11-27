@@ -14,9 +14,9 @@ gpu_preflight_or_skip smoke || exit 1
 
 STATUS=0
 for spec in \
-  "type=cube-sponge:level=1" "type=sponge-volume:level=1" \
-  "type=sponge-volume:level=2" "type=tesseract" \
-  "type=tesseract-sponge-volume:level=1" "type=tesseract-sponge-volume:level=2"; do
+  "type=cube-sponge:level=1" "type=sponge:level=1" \
+  "type=sponge:level=2" "type=tesseract" \
+  "type=tesseract-sponge:level=1" "type=tesseract-sponge:level=2"; do
   if ! xvfb-run -a sbt "mengerApp / run --objects $spec --timeout 0.1"; then
     STATUS=1
     echo "smoke: FAILED - $spec"

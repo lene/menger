@@ -374,7 +374,7 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
       scene.lights should have length 2
       val spec = scene.objects.head.toObjectSpec
       (spec.objectType, spec.dimension, spec.maxCentreCoordinates) shouldBe
-        (("n-sponge-volume", Some(5), Some(1)))
+        (("n-sponge", Some(5), Some(1)))
       spec.edgeRadius shouldBe None
       spec.material should not be empty
 

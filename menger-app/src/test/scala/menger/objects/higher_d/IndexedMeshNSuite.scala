@@ -54,11 +54,11 @@ class IndexedMeshNSuite extends AnyFlatSpec with Matchers:
     an[IllegalArgumentException] should be thrownBy IndexedMeshN(4, Array.empty, Array(0, 1, 2))
 
   "holeCaps" should "keep the number of faces" in:
-    val mesh = NdSponge.volume(4, 1, 1)
+    val mesh = NdSponge.mesh(4, 1, 1)
     mesh.holeCaps.faceCount shouldBe mesh.faceCount
 
   it should "make each cap a ninth of its face's area around the face's centroid" in:
-    val mesh = NdSponge.volume(5, 1, 1)
+    val mesh = NdSponge.mesh(5, 1, 1)
     val caps = mesh.holeCaps
     (0 until mesh.faceCount).foreach { face =>
       val whole = mesh.faceVertices(face)

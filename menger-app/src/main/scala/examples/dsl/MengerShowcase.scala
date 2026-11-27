@@ -13,7 +13,7 @@ import menger.dsl._
  * a cube and removing smaller cubes.
  *
  * The scene features:
- * - A level 2 VolumeFilling Menger Sponge
+ * - A level 2 Mesh Menger Sponge
  * - Gold material to highlight the fractal's intricate geometry
  * - Three-point lighting to show depth and detail
  * - Dark floor plane for contrast
@@ -24,7 +24,7 @@ import menger.dsl._
  * - level = 2: Second subdivision (400 cubes remain)
  * - level = 2.5: Interpolated state between level 2 and 3
  *
- * The VolumeFilling type creates the classic Menger Sponge
+ * The Mesh type creates the classic Menger Sponge
  * by removing cube volumes at each iteration. This creates
  * the characteristic fractal structure with infinite surface
  * area but zero volume as the level approaches infinity.
@@ -40,7 +40,7 @@ object MengerShowcase:
     objects = List(
       Sponge(
         pos = (0f, 0f, 0f),
-        spongeType = VolumeFilling,
+        spongeType = Mesh,
         level = 2f,
         material = Material.Gold,
         size = 2.5f

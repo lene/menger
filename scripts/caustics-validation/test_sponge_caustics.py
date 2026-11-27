@@ -20,8 +20,8 @@ def write_pfm(path, width, height, rows_top_down):
 
 
 class SpongeMeshTest(unittest.TestCase):
-    def test_triangle_counts_match_menger_sponge_volume(self):
-        # SpongeByVolume.triangleCount: 12, 144, 2112 for levels 0..2
+    def test_triangle_counts_match_menger_sponge(self):
+        # SpongeMesh.triangleCount: 12, 144, 2112 for levels 0..2
         for level, expected in ((0, 12), (1, 144), (2, 2112)):
             _, triangles = ply.surface_mesh(level, 1.0)
             self.assertEqual(len(triangles), expected)

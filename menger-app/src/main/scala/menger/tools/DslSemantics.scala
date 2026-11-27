@@ -27,7 +27,7 @@ object DslSemantics:
   val conventions: List[String] = List(
     "Scene budget: besides each field's own max, a whole scene must stay within " +
       s"${menger.dsl.ResourceLimits.sceneMaxTriangles} mesh triangles (both levels of a " +
-      "fractional sponge count; one VolumeFilling sponge at level 5 fits, two do not), " +
+      "fractional sponge count; one Mesh sponge at level 5 fits, two do not), " +
       s"${menger.dsl.ResourceLimits.sceneMaxRendersPerFrame} renders per frame (accumulation " +
       "times 2^k for k fractional-level glass objects, k + 1 above 4) and " +
       s"${menger.dsl.ResourceLimits.sceneMaxPhotonsPerFrame} caustics photons per frame " +
@@ -300,7 +300,7 @@ object DslSemantics:
       "neighbouring integer levels. In a refractive material (glass, water, diamond, film) the " +
       "renderer renders both levels and mixes the images, so each such object doubles the " +
       "renders per frame (two objects 4, up to 16) (menger#69). Cost grows ~20x per level. Limits depend on `spongeType` " +
-      "(see `limitsBy`): VolumeFilling goes up to 5 (a level 5 " +
+      "(see `limitsBy`): Mesh goes up to 5 (a level 5 " +
       "is a 13M-triangle mesh, about 10 s to build); RecursiveIAS covers levels 1 to 13."),
     ("TesseractSponge", "level") -> ("Recursion depth; fractional levels blend between " +
       "integer levels. Cost grows ~48x per level."),
@@ -361,7 +361,7 @@ object DslSemantics:
       "default Film) -- the same tubes as on the 4D types (menger#132)."),
     ("Sponge", "edgeRadius") -> ("Draws the edges as tubes of this radius (`edgeMaterial`, " +
       "default Film): where faces meet at an angle, so the grid between coplanar sub-faces is " +
-      "not drawn. VolumeFilling only (RecursiveIAS has no flat mesh). One " +
+      "not drawn. Mesh only (RecursiveIAS has no flat mesh). One " +
       "tube per edge: 96 at level 1, 1296 at level 2, 22512 at level 3; level 4 needs more " +
       "instances than the renderer has. A fractional level blends the tubes of its two levels " +
       "up to 2.x, like the 4D types (menger#132)."),
@@ -398,7 +398,7 @@ object DslSemantics:
 
   // Bounds are `menger.dsl.FieldConstraints` (review 2026-10-14, menger#114): these were three
   // string-keyed tables parallel to the DSL `require`s. `Sponge` has a ceiling per
-  // `spongeType`; its plain max is the volume sponge's -- never wrong to reject, only more
+  // `spongeType`; its plain max is the mesh sponge's -- never wrong to reject, only more
   // conservative than the recursive-IAS limit.
   def limitsOf(typeName: String, fieldName: String): (Option[Double], Option[Double]) =
     FieldConstraints.fields.get((typeName, fieldName)).fold((None, None))(b => (b.min, b.max))

@@ -2,7 +2,7 @@ package menger.engines.scene
 
 import menger.dsl.ResourceLimits
 import menger.geometry.LevelMix
-import menger.objects.SpongeByVolume
+import menger.objects.SpongeMesh
 import menger.objects.higher_d.NCube
 import menger.objects.higher_d.NdSponge
 import menger.objects.higher_d.TesseractSpongeMesh
@@ -11,7 +11,7 @@ import menger.spec.ObjectType
 
 /** What a scene costs as a whole, against `ResourceLimits`' scene-wide budget (review
   * 2026-10-14, menger#80). Each DSL field has its own cap, but the caps multiply: two
-  * level-5 volume sponges each pass, together they run the renderer out of memory; fractional
+  * level-5 sponges each pass, together they run the renderer out of memory; fractional
   * glass objects multiply the renders per frame, and accumulation and caustics multiply each
   * render. Pure arithmetic over the object specs -- nothing is built -- so the validator can
   * reject an over-budget scene before building its meshes, and every engine can refuse one
@@ -39,9 +39,8 @@ object SceneCost:
     val None: CausticsLoad = CausticsLoad(0L, 0L)
 
   private val levelTriangles: Map[String, Int => Long] = Map(
-    "sponge-volume"            -> SpongeByVolume.triangleCount,
+    "sponge"                   -> SpongeMesh.triangleCount,
     "tesseract-sponge"         -> TesseractSpongeMesh.estimatedTriangles,
-    "tesseract-sponge-volume"  -> TesseractSpongeMesh.estimatedTriangles,
   )
 
   /** Triangles one object holds. A fractional level keeps both whole levels (the level mix

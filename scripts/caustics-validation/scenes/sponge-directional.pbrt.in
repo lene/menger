@@ -1,7 +1,7 @@
 # Sponge-under-a-directional-light pbrt-v4 twin (menger#150). A TEMPLATE: compare-sponge-caustics.sh
 # fills the @NAME@ fields and renders it three times (bare floor, opaque sponge, glass sponge).
 #
-# Twin of:  --objects type=sponge-volume:level=2:size=0.6:ior=1.5  --plane y:-0.5
+# Twin of:  --objects type=sponge:level=2:size=0.6:ior=1.5  --plane y:-0.5
 #           --light directional:0.3,-1,0.6  (the light travels along +x, -y, +z)
 #
 # Camera: menger's OptiX camera has a fixed 45 deg HORIZONTAL fov; pbrt applies fov to the shorter

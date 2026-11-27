@@ -105,8 +105,8 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     val plan = MeshFactory.createUpload(ObjectSpec("cube"))
     plan shouldBe a[MeshUploadPlan.Cpu]
 
-  it should "return Cpu plan for sponge-volume" in:
-    val plan = MeshFactory.createUpload(ObjectSpec("sponge-volume", level = Some(1f)))
+  it should "return Cpu plan for sponge" in:
+    val plan = MeshFactory.createUpload(ObjectSpec("sponge", level = Some(1f)))
     plan shouldBe a[MeshUploadPlan.Cpu]
 
   it should "return Cpu plan for tetrahedron" in:

@@ -4,11 +4,11 @@ import com.typesafe.scalalogging.LazyLogging
 import menger.Slow
 import menger.common.TriangleMeshData
 import menger.common.Vector
-import menger.objects.SpongeByVolume
+import menger.objects.SpongeMesh
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
-/** The faces of the nD volume sponges against an oracle that shares no code with `NdSponge`
+/** The faces of the nD sponges against an oracle that shares no code with `NdSponge`
   * (lene/menger#202).
   *
   * The sponge is a grid of 3^level cells per axis, a cell kept iff at every base-3 digit
@@ -35,10 +35,10 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
       }
     }
 
-  it should "draw exactly the quads of SpongeByVolume" in:
+  it should "draw exactly the quads of SpongeMesh" in:
     (1 to 2).foreach { level =>
       val oracle = Oracle(3, level, 1)
-      val mesh = SpongeByVolume(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
+      val mesh = SpongeMesh(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
       withClue(s"level $level: ") {
         assertDrawnIsBend(oracle, quadCorners(mesh).map(squareOf(_, oracle)))
       }
@@ -55,17 +55,17 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
 
   private val SlowCases = Seq((6, 2, 1), (8, 1, 1), (8, 1, 6))
 
-  "NdSponge.volume" should "draw exactly the squares where the boundary bends" in:
+  "NdSponge.mesh" should "draw exactly the squares where the boundary bends" in:
     Cases.foreach { (n, level, k) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        assertDrawnIsBend(Oracle(n, level, k), squaresOf(NdSponge.volume(n, level, k), level))
+        assertDrawnIsBend(Oracle(n, level, k), squaresOf(NdSponge.mesh(n, level, k), level))
       }
     }
 
   it should "draw exactly the squares where the boundary bends, the largest ones" taggedAs Slow in:
     SlowCases.foreach { (n, level, k) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        assertDrawnIsBend(Oracle(n, level, k), squaresOf(NdSponge.volume(n, level, k), level))
+        assertDrawnIsBend(Oracle(n, level, k), squaresOf(NdSponge.mesh(n, level, k), level))
       }
     }
 
@@ -81,7 +81,7 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
     }
 
   "The 4D sponge at level 1" should "have 72 squares on its outer facet w = -1/2" in:
-    val mesh = NdSponge.volume(4, 1, 1)
+    val mesh = NdSponge.mesh(4, 1, 1)
     val onFacet = (0 until mesh.faceCount).count(face =>
       mesh.faceVertices(face).forall(_(3) == -0.5f)
     )
@@ -127,8 +127,8 @@ class NdSpongeBoundaryOracleSuite extends AnyFlatSpec with Matchers with LazyLog
   // those in its centre third lie under the cap), or in the footprint of one it does not.
   private def morphReport(n: Int, level: Int, k: Int): MorphReport =
     val coarse = Oracle(n, level, k)
-    val coarseKeys = squaresOf(NdSponge.volume(n, level, k), level).map(coarse.keyOf).toSet
-    val fineSquares = squaresOf(NdSponge.volume(n, level + 1, k), level + 1)
+    val coarseKeys = squaresOf(NdSponge.mesh(n, level, k), level).map(coarse.keyOf).toSet
+    val fineSquares = squaresOf(NdSponge.mesh(n, level + 1, k), level + 1)
     val onPlane = fineSquares.filter { case Square(i, j, coords) =>
       (0 until n).filter(axis => axis != i && axis != j).forall(coords(_) % Base == 0)
     }

@@ -15,11 +15,11 @@ class HypercubeSpongeSuite extends AnyFlatSpec with Matchers:
     sponge.size shouldBe 1.0f
     sponge.projection shouldBe None
 
-  it should "become the n-sponge-volume spec, with its dimension, k and default view" in:
-    val volume = HypercubeSponge(6, 1f, maxCentreCoordinates = 4).toObjectSpec
-    (volume.objectType, volume.dimension, volume.maxCentreCoordinates, volume.level) shouldBe
-      (("n-sponge-volume", Some(6), Some(4), Some(1f)))
-    volume.projectionN shouldBe Some(ProjectionSpec(6))
+  it should "become the n-sponge spec, with its dimension, k and default view" in:
+    val sponge = HypercubeSponge(6, 1f, maxCentreCoordinates = 4).toObjectSpec
+    (sponge.objectType, sponge.dimension, sponge.maxCentreCoordinates, sponge.level) shouldBe
+      (("n-sponge", Some(6), Some(4), Some(1f)))
+    sponge.projectionN shouldBe Some(ProjectionSpec(6))
     HypercubeSponge(5, 2f).toObjectSpec.maxCentreCoordinates shouldBe Some(1)
 
   it should "carry its own view, scale, size and material into the spec" in:

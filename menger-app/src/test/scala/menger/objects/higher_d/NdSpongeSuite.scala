@@ -53,17 +53,17 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     val fourD = Seq(Row(4, 2, 2, 13632), Row(4, 1, 2, 384))
     levelOneA ++ levelOneB ++ levelTwo ++ fourD
 
-  // a count check only: TesseractSponge delegates to NdSponge.volume, so comparing the two
+  // a count check only: TesseractSponge delegates to NdSponge.mesh, so comparing the two
   // would compare the builder with itself (NdSpongeBoundaryOracleSuite checks the faces)
-  "volume(4, L, 1)" should "have 24 / 576 / 19,968 faces at levels 0 / 1 / 2" in:
+  "mesh(4, L, 1)" should "have 24 / 576 / 19,968 faces at levels 0 / 1 / 2" in:
     Seq(0 -> 24, 1 -> 576, 2 -> 19968).foreach { (level, count) =>
-      withClue(s"level $level: ") { NdSponge.volume(4, level, 1).faceCount shouldBe count }
+      withClue(s"level $level: ") { NdSponge.mesh(4, level, 1).faceCount shouldBe count }
     }
 
   "Level 0" should "be the n-cube" in:
     Dimensions.foreach { n =>
       withClue(s"n = $n: ") {
-        val mesh = NdSponge.volume(n, 0)
+        val mesh = NdSponge.mesh(n, 0)
         mesh.faceCount shouldBe NCube.faceCount(n)
         mesh.vertexCount shouldBe NCube.vertexCount(n)
         faceSet(mesh) shouldBe cubeFaceSet(n)
@@ -73,7 +73,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
   "The sponges" should "have the face counts of the oracle" in:
     countRows.foreach { case Row(n, level, k, faces) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        NdSponge.volume(n, level, k).faceCount shouldBe faces
+        NdSponge.mesh(n, level, k).faceCount shouldBe faces
       }
     }
 
@@ -105,7 +105,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
   they should "not move when the axes are permuted or a sign is flipped (5D, level 1)" in:
     val n = 5
     for k <- Seq(1, n - 2) do
-      val keys = faceSet(NdSponge.volume(n, 1, k))
+      val keys = faceSet(NdSponge.mesh(n, 1, k))
       def transformed(move: Seq[Int] => Seq[Int]): Set[FaceKey] =
         keys.map(_.map(move).sortBy(_.mkString(",")))
       withClue(s"k = $k: ") {
@@ -118,11 +118,11 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
       }
 
   they should "lie in the unit n-cube" in:
-    NdSponge.volume(5, 2, 1).vertices.foreach(math.abs(_) should be <= 0.5f)
+    NdSponge.mesh(5, 2, 1).vertices.foreach(math.abs(_) should be <= 0.5f)
 
   they should "reach +-0.5 on every axis at level 1" in:
     Dimensions.foreach { n =>
-      val points = NdSponge.volume(n, 1, 1).vertices.grouped(n).toSeq
+      val points = NdSponge.mesh(n, 1, 1).vertices.grouped(n).toSeq
       (0 until n).foreach { axis =>
         withClue(s"n = $n, axis $axis: ") {
           points.map(_(axis)).max shouldBe 0.5f
@@ -139,7 +139,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     yield (n, level, k)
     cases.foreach { (n, level, k) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        NdSponge.volume(n, level, k).faceCount.toLong should
+        NdSponge.mesh(n, level, k).faceCount.toLong should
           be <= NdSponge.upperBoundFaces(n, level, k)
       }
     }
@@ -153,7 +153,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
   // NdSpongeBoundaryOracleSuite finds them. The 3D rows are the sponge's boundary squares (one
   // normal axis: the same thing), as in the E2 prototype's counts.txt; the 15th is also
   // pinned in SceneCostSpec from a built mesh; the 16th is the 4D level 3 count.
-  private val volumeCountRows = Seq(
+  private val faceCountRows = Seq(
     (3, 1, 1, 72L), (3, 2, 1, 1056L),
     (4, 1, 1, 576L), (4, 2, 1, 19968L), (4, 1, 2, 384L), (4, 2, 2, 13632L),
     (5, 1, 1, 4160L), (5, 2, 1, 320000L), (5, 1, 3, 1360L),
@@ -164,10 +164,10 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     (4, 3, 1, 835584L)
   )
 
-  "volumeFaceCount" should "equal the oracle's counts, 3D to 8D" in:
-    volumeCountRows.foreach { (n, level, k, faces) =>
+  "exactFaceCount" should "equal the oracle's counts, 3D to 8D" in:
+    faceCountRows.foreach { (n, level, k, faces) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        NdSponge.volumeFaceCount(n, level, k) shouldBe BigInt(faces)
+        NdSponge.exactFaceCount(n, level, k) shouldBe BigInt(faces)
       }
     }
 
@@ -181,8 +181,8 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     cases should not be empty
     cases.foreach { (n, level, k) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        NdSponge.volumeFaceCount(n, level, k) shouldBe
-          BigInt(NdSponge.volume(n, level, k).faceCount)
+        NdSponge.exactFaceCount(n, level, k) shouldBe
+          BigInt(NdSponge.mesh(n, level, k).faceCount)
       }
     }
 
@@ -190,7 +190,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     val cubeFacesOf3D = 6
     (3 to 8).foreach { n =>
       val expected = if n == 3 then cubeFacesOf3D else NCube.faceCount(n)
-      withClue(s"n = $n: ") { NdSponge.volumeFaceCount(n, 0, 1) shouldBe BigInt(expected) }
+      withClue(s"n = $n: ") { NdSponge.exactFaceCount(n, 0, 1) shouldBe BigInt(expected) }
     }
 
   it should "saturate for a huge level" in:
@@ -206,7 +206,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
     yield (n, level, k)
     cases.foreach { (n, level, k) =>
       withClue(s"n = $n, level $level, k = $k: ") {
-        NdSponge.faceCount(n, level, k) shouldBe NdSponge.volume(n, level, k).faceCount.toLong
+        NdSponge.faceCount(n, level, k) shouldBe NdSponge.mesh(n, level, k).faceCount.toLong
       }
     }
 
@@ -216,28 +216,28 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
 
   "maxCentreCoordinates outside 1..n-1" should "be rejected, naming the range" in:
     Seq(0, 5).foreach { k =>
-      val volume = the[IllegalArgumentException] thrownBy NdSponge.volume(5, 1, k)
-      volume.getMessage should include("1..4")
+      val refusal = the[IllegalArgumentException] thrownBy NdSponge.mesh(5, 1, k)
+      refusal.getMessage should include("1..4")
       an[IllegalArgumentException] should be thrownBy NdSponge.keptOffsets(5, k)
       an[IllegalArgumentException] should be thrownBy NdSponge.upperBoundFaces(5, 1, k)
     }
 
   "A dimension outside 4..8 or a negative level" should "be rejected" in:
     Seq(3, 9).foreach { n =>
-      an[IllegalArgumentException] should be thrownBy NdSponge.volume(n, 1, 1)
+      an[IllegalArgumentException] should be thrownBy NdSponge.mesh(n, 1, 1)
     }
-    an[IllegalArgumentException] should be thrownBy NdSponge.volume(5, -1, 1)
+    an[IllegalArgumentException] should be thrownBy NdSponge.mesh(5, -1, 1)
 
   "A level whose face key does not fit in a Long" should "be rejected, naming N and L" in:
-    val message = (the[IllegalArgumentException] thrownBy NdSponge.volume(8, 4, 1)).getMessage
+    val message = (the[IllegalArgumentException] thrownBy NdSponge.mesh(8, 4, 1)).getMessage
     message should (include("N=8") and include("L=4") and include("too wide"))
 
   "A sponge too large for an array" should "be rejected before anything is built" in:
     // 1280^3 kept cells of 8D; 5D level 5 and 6D level 4 pass the key width but have 1.4e11 and
     // 2.1e12 candidate faces
     Seq[() => Any](
-      () => NdSponge.volume(8, 3, 1), () => NdSponge.keptCells(8, 3, 1),
-      () => NdSponge.volume(5, 5, 1), () => NdSponge.volume(6, 4, 1)
+      () => NdSponge.mesh(8, 3, 1), () => NdSponge.keptCells(8, 3, 1),
+      () => NdSponge.mesh(5, 5, 1), () => NdSponge.mesh(6, 4, 1)
     ).foreach { build =>
       val (failure, millis) = timed(the[IllegalArgumentException] thrownBy build())
       failure.getMessage should include("too large to build")
@@ -246,7 +246,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
 
   "A huge level" should "fail fast with the key-width message" in:
     Seq[() => Any](
-      () => NdSponge.volume(5, Int.MaxValue, 1), () => NdSponge.keptCells(5, Int.MaxValue, 1)
+      () => NdSponge.mesh(5, Int.MaxValue, 1), () => NdSponge.keptCells(5, Int.MaxValue, 1)
     ).foreach { build =>
       val (failure, millis) = timed(the[IllegalArgumentException] thrownBy build())
       failure.getMessage should (include("too wide") and include("L=2147483647"))
@@ -288,7 +288,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
       val size = 1.5f
       val center = Vector[3](0.25f, -1f, 2f)
       val view = defaultView(n)
-      val mesh = NdSponge.volume(n, 0).toTriangleMesh(
+      val mesh = NdSponge.mesh(n, 0).toTriangleMesh(
         size, IndexedSeq.fill(n)(1f), view.project, center
       )
       val expected = NCube.projected(n, size, view, center).toTriangleMesh
@@ -302,7 +302,7 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
   "A sponge with the eye inside it" should "drop faces with a clipped vertex, emit the rest" in:
     // the eye is at w = 0.3, inside the sponge, which reaches w = 0.5
     val view = LiftedProjection(4, Nil, Seq(Projection(0.3f, 0.2f)))
-    val mesh = NdSponge.volume(4, 1, 1)
+    val mesh = NdSponge.mesh(4, 1, 1)
     val visible = (0 until mesh.faceCount).count(face =>
       mesh.faceVertices(face).forall(vertex => view.project(vertex).isDefined)
     )
@@ -318,14 +318,14 @@ class NdSpongeSuite extends AnyFlatSpec with Matchers with LazyLogging:
   "Building a large sponge" should "give the known face counts and log the times" taggedAs Slow in:
     // the oracle: 5D and 6D level 2 with rule A
     Seq((5, 2, 320000), (6, 2, 4546560)).foreach { (n, level, faces) =>
-      val (mesh, buildMillis) = timed(NdSponge.volume(n, level, 1))
+      val (mesh, buildMillis) = timed(NdSponge.mesh(n, level, 1))
       mesh.faceCount shouldBe faces
       val view = defaultView(n)
       val (triangles, projectMillis) = timed(
         mesh.toTriangleMesh(1f, IndexedSeq.fill(n)(1f), view.project, Vector.Zero[3])
       )
       logger.info(
-        s"Volume n = $n level $level: ${mesh.faceCount} faces, ${mesh.vertexCount} " +
+        s"Sponge n = $n level $level: ${mesh.faceCount} faces, ${mesh.vertexCount} " +
           s"vertices, built in $buildMillis ms; toTriangleMesh $projectMillis ms " +
           s"(${triangles.numTriangles} triangles)"
       )

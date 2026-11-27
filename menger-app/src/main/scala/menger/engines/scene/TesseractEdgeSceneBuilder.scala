@@ -345,7 +345,7 @@ class TesseractEdgeSceneBuilder(
       case "24-cell"                                       => 96L
       case "600-cell"                                      => 720L
       case "120-cell"                                      => 1200L
-      case "tesseract-sponge" | "tesseract-sponge-volume" =>
+      case "tesseract-sponge" =>
         val level = spec.level.map(_.toInt).getOrElse(0)
         import menger.objects.higher_d.TesseractSpongeMesh
         TesseractSpongeMesh.estimatedFaces(level) * 2
@@ -366,7 +366,7 @@ object TesseractEdgeSceneBuilder:
     * 2026-09, session 2, F33/menger#53). 0 for everything that is cheap to count exactly. */
   def minEdgeInstances(spec: ObjectSpec): Long =
     val isSponge = spec.objectType.toLowerCase match
-      case "tesseract-sponge" | "tesseract-sponge-volume" => true
+      case "tesseract-sponge" => true
       case _ => false
     val level = spec.level.map(_.floor.toInt).getOrElse(0)
     if isSponge && spec.hasEdgeRendering && level >= SmallestUncountedLevel then

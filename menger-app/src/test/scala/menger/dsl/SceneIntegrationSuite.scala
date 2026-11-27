@@ -73,7 +73,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     val scene = Scene(
       camera = Camera((0f, 0f, 4f), (0f, 0f, 0f)),
       objects = List(
-        Sponge(VolumeFilling, level = 2f, Material.Chrome, size = 2.0f)
+        Sponge(Mesh, level = 2f, Material.Chrome, size = 2.0f)
       ),
       lights = List(
         Directional((1f, -1f, -1f))
@@ -84,7 +84,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     val specs = sceneConfig.objectSpecs.get
 
     specs should have length 1
-    specs(0).objectType shouldBe "sponge-volume"
+    specs(0).objectType shouldBe "sponge"
     specs(0).level shouldBe Some(2f)
     specs(0).size shouldBe 2.0f
 
@@ -179,9 +179,9 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
         // Gold cube
         Cube((3f, 0f, 0f), Material.Gold, 1.2f),
         // Chrome Menger sponge
-        Sponge(Vec3(-3f, 0f, 0f), VolumeFilling, level = 2f, Material.Chrome, size = 1.5f),
+        Sponge(Vec3(-3f, 0f, 0f), Mesh, level = 2f, Material.Chrome, size = 1.5f),
         // Copper sponge at a fractional level
-        Sponge(Vec3(0f, 3f, 0f), VolumeFilling, level = 2.5f, Material.Copper)
+        Sponge(Vec3(0f, 3f, 0f), Mesh, level = 2.5f, Material.Copper)
       ),
       lights = List(
         Directional((1f, -1f, -1f), 1.0f, Color.White),
@@ -214,7 +214,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     val objects = List(
       Sphere(Material.Glass),
       Cube(Material.Gold),
-      Sponge(VolumeFilling, level = 2f),
+      Sponge(Mesh, level = 2f),
       Sphere(color = Some(Color("#FF0000"))),
       Cube(texture = Some("wood.png"))
     )

@@ -88,13 +88,13 @@ class SceneSuite extends AnyFlatSpec with Matchers:
     cameraConfig.lookAt(2) shouldBe 6f
 
   "Scene with sponges" should "convert correctly" in:
-    val sponge = Sponge(VolumeFilling, level = 2f, Material.Chrome)
+    val sponge = Sponge(Mesh, level = 2f, Material.Chrome)
     val scene = Scene(Camera.Default, List(sponge))
     val config = sceneConf(scene)
 
     val specs = config.objectSpecs.get
     specs should have length 1
-    specs(0).objectType shouldBe "sponge-volume"
+    specs(0).objectType shouldBe "sponge"
     specs(0).level shouldBe Some(2f)
 
   "Scene.render" should "default to None" in:

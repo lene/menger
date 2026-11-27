@@ -10,7 +10,7 @@ import menger.common.y
 import menger.common.z
 
 
-class SpongeByVolume(
+class SpongeMesh(
   override val center: Vector[3] = Vector.Zero[3], override val scale: Float = 1f,
   val level: Float
 ) extends Cube(center, scale) with FractionalLevelSponge:
@@ -25,8 +25,8 @@ class SpongeByVolume(
 
   private def getFractionalMeshExcluding(excluded: Set[Direction]): TriangleMeshData =
     buildFractionalMesh(
-      nextLevelMesh    = SpongeByVolume(center, scale, (level + 1).floor).toTriangleMeshExcluding(excluded),
-      currentLevelMesh = SpongeByVolume(center, scale, level.floor).toTriangleMeshExcluding(excluded)
+      nextLevelMesh    = SpongeMesh(center, scale, (level + 1).floor).toTriangleMeshExcluding(excluded),
+      currentLevelMesh = SpongeMesh(center, scale, level.floor).toTriangleMeshExcluding(excluded)
     )
 
   private lazy val getIntegerMesh: TriangleMeshData = getIntegerMeshExcluding(Set.empty)
@@ -39,12 +39,12 @@ class SpongeByVolume(
     * which took three quarters of the build time and held a `Face` per face next to the mesh.
     * Same faces, same order, so the same mesh. */
   private def getIntegerMeshExcluding(excluded: Set[Direction]): TriangleMeshData =
-    SpongeByVolume.meshOf(center, scale, level.toInt, excluded)
+    SpongeMesh.meshOf(center, scale, level.toInt, excluded)
 
   override def toString: String =
-    s"SpongeByVolume(level=${float2string(level)}, ${6 * Math.pow(20, level.toInt).toLong} faces)"
+    s"SpongeMesh(level=${float2string(level)}, ${6 * Math.pow(20, level.toInt).toLong} faces)"
 
-object SpongeByVolume:
+object SpongeMesh:
   /** Triangles of an integer-level mesh: 4 * 20^n + 8 * 8^n (12, 144, 2112, 36096, 672768,
     * 13062144 for levels 0 to 5). The window's slowness warning used 12 * 20^n, which counts
     * the hidden faces too (38.4M instead of 13.1M at level 5). */

@@ -14,7 +14,7 @@ import scala.annotation.tailrec
   *
   * Faces live on an integer grid in which a finest cell has half-size 1 and the cube spans
   * +-3^level, and are held as packed Long keys: two axis indices, then the n centre coordinates.
-  * Sorting the keys finds the faces cells share and drops duplicates. While the volume build
+  * Sorting the keys finds the faces cells share and drops duplicates. While the build
   * merges the faces of the kept cells, the key also carries, in n - 2 low bits, the side (one
   * bit per axis the face does not span) of the cell that emitted it. */
 object NdSponge:
@@ -31,7 +31,7 @@ object NdSponge:
   private val CornerSignsJ = Array(-1, -1, 1, 1)
   private val OuterShift = 2
   private val InPlaneAxes = 2
-  // the volume recurrence also counts the 3D sponge, which the builds do not accept
+  // the face count recurrence also counts the 3D sponge, which the builds do not accept
   private val MinSpongeDimension = 3
   // the first axis of a face is stored in AxisIndexBits bits, the last axis index is n - 1
   require(
@@ -71,7 +71,7 @@ object NdSponge:
     * kept) or outside it (none) depends on none; a face inside a flat piece of the boundary,
     * for example between two cubes of the same 3D facet, does not depend on the axis along
     * the facet, and an internal wall of the projection is no part of the object. */
-  def volume(n: Int, level: Int, k: Int = DefaultMaxCentreCoordinates): IndexedMeshN =
+  def mesh(n: Int, level: Int, k: Int = DefaultMaxCentreCoordinates): IndexedMeshN =
     val keys = keysFor(n, level, k)
     requireBuildableFaces(n, level, k)
     val normals = normalAxes(n)
@@ -95,7 +95,7 @@ object NdSponge:
   // more than it must (menger#183): they cannot read a count that other threads move.
   private val meshesBuilt = ThreadLocal.withInitial(() => AtomicInteger(0))
 
-  /** The meshes `volume` built on this thread so far. */
+  /** The meshes `mesh` built on this thread so far. */
   private[menger] def meshesBuiltOnThisThread: Int = meshesBuilt.get.get
 
   /** A cheap bound on the number of faces, which is also the number of face keys the build
@@ -107,16 +107,16 @@ object NdSponge:
     saturatingMultiply(NCube.faceCount(n).toLong, saturatingPower(keptPerStep(n, k), level))
 
   /** The number of faces of the sponge, without building a mesh: counted exactly by
-    * `volumeFaceCount`. When the upper bound saturates (a huge level) the result is
+    * `exactFaceCount`. When the upper bound saturates (a huge level) the result is
     * Long.MaxValue at once: an upper limit, not an exact count. Callers guard with
     * `isBuildable`. */
   def faceCount(n: Int, level: Int, k: Int): Long =
     requireDimensionAndRange(n, k)
     require(level >= 0, s"level must not be negative, got $level")
     if upperBoundFaces(n, level, k) == Long.MaxValue then Long.MaxValue
-    else volumeFaceCount(n, level, k).min(BigInt(Long.MaxValue)).toLong
+    else exactFaceCount(n, level, k).min(BigInt(Long.MaxValue)).toLong
 
-  /** The faces of the volume sponge by a recurrence over the levels, with no arrays of faces.
+  /** The faces of the sponge by a recurrence over the levels, with no arrays of faces.
     *
     * A face is a unit square of the finest grid: it spans two "in-plane" axes and has n - 2
     * "normal" axes, on each of which it sits between two neighbouring cells or on the outer
@@ -134,10 +134,10 @@ object NdSponge:
     * iff j <= k - c - a < m, so each axis matters). A boundary axis depends iff some cell is
     * kept, and never has a middle digit. `unsplitWays` counts the digit choices level by
     * level. */
-  private[higher_d] def volumeFaceCount(n: Int, level: Int, k: Int): BigInt =
+  private[higher_d] def exactFaceCount(n: Int, level: Int, k: Int): BigInt =
     require(
       n >= MinSpongeDimension && k >= 1 && k <= n - 1 && level >= 0,
-      s"volumeFaceCount needs n >= $MinSpongeDimension, 1 <= k <= n - 1 and level >= 0, " +
+      s"exactFaceCount needs n >= $MinSpongeDimension, 1 <= k <= n - 1 and level >= 0, " +
         s"got n=$n, level=$level, k=$k"
     )
     val normals = normalAxes(n)
@@ -180,7 +180,7 @@ object NdSponge:
 
   private def twoTo(exponent: Int): BigInt = BigInt(1) << exponent
 
-  /** Whether `volume` can build this sponge at all: the arguments are in range, the face key
+  /** Whether `mesh` can build this sponge at all: the arguments are in range, the face key
     * (with the side bits) fits a Long and every array the build allocates fits an Int. Says
     * nothing about memory. The `require`s of the build check the same predicates. */
   def isBuildable(n: Int, level: Int, k: Int): Boolean =
@@ -227,8 +227,8 @@ object NdSponge:
 
   // ponytail: n * bits + 6 <= 63 caps the level at 3 for n = 8, 4 for n = 7, 5 for n = 6,
   // 6 for n = 5 and 8 for n = 4; wider keys would need two Longs per face.
-  // `extraBits` is what a build appends to the key: the volume build adds the emitting cell's
-  // side on each of the n - 2 normal axes; no buildable volume sponge comes close to the limit
+  // `extraBits` is what a build appends to the key: the build adds the emitting cell's
+  // side on each of the n - 2 normal axes; no buildable sponge comes close to the limit
   // with them (the widest, 4D level 4, needs 40 bits)
   private def keyFits(n: Int, level: Int, extraBits: Int = 0): Boolean =
     n * coordinateBits(level) + 2 * AxisIndexBits + extraBits <= KeyBitBudget
@@ -336,7 +336,7 @@ object NdSponge:
 
     Arrays.copyOf(sorted, compact(0, 0))
 
-  /** The faces the volume draws, from the sorted face keys with the side of the emitting cell
+  /** The faces the mesh draws, from the sorted face keys with the side of the emitting cell
     * in their low `normals` bits: of the keys of one face, the pattern of those sides (a bit per
     * side) must depend on every normal axis. The array itself is overwritten. */
   private def bendFaces(sorted: Array[Long], normals: Int): Array[Long] =

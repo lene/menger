@@ -44,8 +44,8 @@ class GeometryRegistrySuite extends AnyFlatSpec with Matchers:
     result shouldBe defined
     result.get shouldBe a [TriangleMeshSceneBuilder]
 
-  it should "return TriangleMeshSceneBuilder for sponge-volume specs" in:
-    val result = GeometryRegistry.builderFor(List(spec("sponge-volume")))
+  it should "return TriangleMeshSceneBuilder for sponge specs" in:
+    val result = GeometryRegistry.builderFor(List(spec("sponge")))
     result shouldBe defined
     result.get shouldBe a [TriangleMeshSceneBuilder]
 

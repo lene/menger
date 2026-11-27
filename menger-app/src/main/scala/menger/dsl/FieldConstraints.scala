@@ -41,15 +41,15 @@ object FieldConstraints:
   /** Per-variant level bounds; the field-level bound below is the conservative minimum of them. */
   val bySubtype: Map[(String, String), BySubtype] = Map(
     ("Sponge", "level") -> BySubtype("spongeType", Map(
-      "VolumeFilling"    -> Bounds.level(L.volumeSpongeLevel),
+      "Mesh"             -> Bounds.level(L.spongeLevel),
       "RecursiveIAS"     ->
         Bounds(Some(L.recursiveIasMinLevel.toDouble), Some(L.recursiveIasMaxLevel.toDouble))
     ))
   )
 
   val fields: Map[(String, String), Bounds] = Map(
-    ("Sponge", "level") -> Bounds.level(L.volumeSpongeLevel),
-    ("TesseractSponge", "level") -> Bounds.level(L.tesseractSpongeVolumeLevel),
+    ("Sponge", "level") -> Bounds.level(L.spongeLevel),
+    ("TesseractSponge", "level") -> Bounds.level(L.tesseractSpongeLevel),
     ("HypercubeSponge", "level") ->
       Bounds(Some(0d), Some(loosestNdSpongeLevel.max.toDouble)),
     ("HypercubeSponge", "dimension") ->

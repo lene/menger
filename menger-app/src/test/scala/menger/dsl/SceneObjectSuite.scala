@@ -118,29 +118,29 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     spec.size shouldBe 1.5f
 
   "SpongeType" should "have correct type names" in:
-    SpongeType.VolumeFilling.objectTypeName shouldBe "sponge-volume"
+    SpongeType.Mesh.objectTypeName shouldBe "sponge"
     SpongeType.CubeSponge.objectTypeName shouldBe "cube-sponge"
 
   "Sponge" should "be constructible with type and level" in:
-    val sponge = Sponge(VolumeFilling, level = 2f)
-    sponge.spongeType shouldBe VolumeFilling
+    val sponge = Sponge(Mesh, level = 2f)
+    sponge.spongeType shouldBe Mesh
     sponge.level shouldBe 2f
     sponge.pos shouldBe Vec3.Zero
 
   it should "be constructible with type, level, and material" in:
-    val sponge = Sponge(VolumeFilling, level = 3f, Material.Glass)
+    val sponge = Sponge(Mesh, level = 3f, Material.Glass)
     sponge.material shouldBe Some(Material.Glass)
 
   it should "be constructible with type, level, material, and size" in:
-    val sponge = Sponge(VolumeFilling, level = 2f, Material.Glass, size = 2.0f)
+    val sponge = Sponge(Mesh, level = 2f, Material.Glass, size = 2.0f)
     sponge.size shouldBe 2.0f
 
   it should "be constructible with position" in:
-    val sponge = Sponge(Vec3(4f, 0f, 0f), VolumeFilling, level = 2f)
+    val sponge = Sponge(Vec3(4f, 0f, 0f), Mesh, level = 2f)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
 
   it should "be constructible with position and material" in:
-    val sponge = Sponge(Vec3(4f, 0f, 0f), VolumeFilling, level = 2f, Material.Glass)
+    val sponge = Sponge(Vec3(4f, 0f, 0f), Mesh, level = 2f, Material.Glass)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
     sponge.material shouldBe Some(Material.Glass)
 
@@ -153,32 +153,32 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
 
   it should "validate non-negative level" in:
-    an[IllegalArgumentException] should be thrownBy Sponge(VolumeFilling, level = -1f)
+    an[IllegalArgumentException] should be thrownBy Sponge(Mesh, level = -1f)
 
   // Usability review 2026-09 (T1#3): the DSL had no upper bound at all -- only the CLI path did.
   it should "reject a level above the hard maximum" in:
     an[IllegalArgumentException] should be thrownBy
-      Sponge(VolumeFilling, level = (ResourceLimits.volumeSpongeLevel.max + 1).toFloat)
+      Sponge(Mesh, level = (ResourceLimits.spongeLevel.max + 1).toFloat)
 
   it should "accept a level at the hard maximum" in:
-    noException should be thrownBy Sponge(VolumeFilling, level = ResourceLimits.volumeSpongeLevel.max.toFloat)
+    noException should be thrownBy Sponge(Mesh, level = ResourceLimits.spongeLevel.max.toFloat)
 
   // Usability review 2026-10, session 4 (F86): one limit per sponge type; CubeSponge had no DSL
   // limit at all although its instances run out above level 3.
   it should "apply each sponge type's own level maximum" in:
-    noException should be thrownBy Sponge(VolumeFilling, level = 5f)
-    an[IllegalArgumentException] should be thrownBy Sponge(VolumeFilling, level = 5.5f)
+    noException should be thrownBy Sponge(Mesh, level = 5f)
+    an[IllegalArgumentException] should be thrownBy Sponge(Mesh, level = 5.5f)
     noException should be thrownBy Sponge(CubeSponge, level = 3f)
     an[IllegalArgumentException] should be thrownBy Sponge(CubeSponge, level = 3.5f)
 
   it should "validate positive size" in:
-    an[IllegalArgumentException] should be thrownBy Sponge(VolumeFilling, level = 2f, size = 0f)
+    an[IllegalArgumentException] should be thrownBy Sponge(Mesh, level = 2f, size = 0f)
 
   "Sponge.toObjectSpec" should "create correct ObjectSpec" in:
-    val sponge = Sponge(Vec3(4f, 0f, 0f), VolumeFilling, level = 2f, Material.Glass, size = 2.0f)
+    val sponge = Sponge(Vec3(4f, 0f, 0f), Mesh, level = 2f, Material.Glass, size = 2.0f)
     val spec = sponge.toObjectSpec
 
-    spec.objectType shouldBe "sponge-volume"
+    spec.objectType shouldBe "sponge"
     spec.x shouldBe 4f
     spec.y shouldBe 0f
     spec.z shouldBe 0f
@@ -186,14 +186,8 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     spec.level shouldBe Some(2f)
     spec.material shouldBe Some(Material.Glass.toCoreMaterial)
 
-  it should "normalize deprecated sponge type names" in:
-    val sponge = Sponge(VolumeFilling, level = 2f)
-    val spec = sponge.toObjectSpec
-    // VolumeFilling maps to "sponge-volume", which is already canonical
-    spec.objectType shouldBe "sponge-volume"
-
   it should "include color when specified" in:
-    val sponge = Sponge(VolumeFilling, level = 2f, color = Some(Color("#00FF00")))
+    val sponge = Sponge(Mesh, level = 2f, color = Some(Color("#00FF00")))
     val spec = sponge.toObjectSpec
     spec.color shouldBe Some(Color("#00FF00").toCommonColor)
 
@@ -202,7 +196,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     val objects = List(
       Sphere(videoTexture = Some(videoTexture)),
       Cube(videoTexture = Some(videoTexture)),
-      Sponge(VolumeFilling, level = 1f, videoTexture = Some(videoTexture)),
+      Sponge(Mesh, level = 1f, videoTexture = Some(videoTexture)),
       Tesseract(videoTexture = Some(videoTexture)),
       TesseractSponge(level = 1f, videoTexture = Some(videoTexture)),
       PentachoronGasket(level = 1f, videoTexture = Some(videoTexture)),
@@ -228,7 +222,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
   "The DSL" should "have a class for every command-line object type" in:
     val written = List[SceneObject](
       Sphere(), Cube(), Tetrahedron(), Octahedron(), Dodecahedron(), Icosahedron(), Cone(),
-      Cylinder(), Sponge(VolumeFilling, 1f), Sponge(CubeSponge, 1f),
+      Cylinder(), Sponge(Mesh, 1f), Sponge(CubeSponge, 1f),
       Sponge(RecursiveIAS, 1f), Tesseract(), Pentachoron(), Hexadecachoron(),
       Icositetrachoron(), Hecatonicosachoron(), Hexacosichoron(), Hypercube(5),
       HypercubeSponge(5, 1f), TesseractSponge(1f),
@@ -413,11 +407,11 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
   // Usability review 2026-09 (T1#3): the DSL had no upper bound at all -- only the CLI path did.
   it should "reject a level above the hard maximum" in:
     an[IllegalArgumentException] should be thrownBy
-      TesseractSponge(level = (ResourceLimits.tesseractSpongeVolumeLevel.max + 1).toFloat)
+      TesseractSponge(level = (ResourceLimits.tesseractSpongeLevel.max + 1).toFloat)
 
   it should "accept a level at the hard maximum" in:
     noException should be thrownBy
-      TesseractSponge(level = ResourceLimits.tesseractSpongeVolumeLevel.max.toFloat)
+      TesseractSponge(level = ResourceLimits.tesseractSpongeLevel.max.toFloat)
 
   it should "validate positive size" in:
     an[IllegalArgumentException] should be thrownBy TesseractSponge(level = 1f, size = 0f)
@@ -426,7 +420,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     val sponge = TesseractSponge(Vec3(4f, 0f, 0f), level = 1f, Material.Glass, size = 2.0f)
     val spec = sponge.toObjectSpec
 
-    spec.objectType shouldBe "tesseract-sponge-volume"
+    spec.objectType shouldBe "tesseract-sponge"
     spec.x shouldBe 4f
     spec.y shouldBe 0f
     spec.z shouldBe 0f
@@ -483,7 +477,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     val message = intercept[IllegalArgumentException] {
       TesseractSponge(level = 1.5f, projection = view)
     }.getMessage
-    message should include ("tesseract-sponge-volume with a ProjectionSpec needs a whole level")
+    message should include ("tesseract-sponge with a ProjectionSpec needs a whole level")
     message should include ("1.5")
     TesseractSponge(level = 2f, projection = view).level shouldBe 2f
     TesseractSponge(level = 1.5f).level shouldBe 1.5f
@@ -526,11 +520,11 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     cube.toObjectSpec.normalMap shouldBe Some("brick_n.png")
 
   "Sponge" should "support normalMap in DSL" in:
-    val sponge = Sponge(VolumeFilling, level = 2f, normalMap = Some("rock_n.png"))
+    val sponge = Sponge(Mesh, level = 2f, normalMap = Some("rock_n.png"))
     sponge.toObjectSpec.normalMap shouldBe Some("rock_n.png")
 
   it should "support proceduralType in DSL" in:
-    val sponge = Sponge(VolumeFilling, level = 2f, proceduralType = 8)
+    val sponge = Sponge(Mesh, level = 2f, proceduralType = 8)
     sponge.toObjectSpec.proceduralType shouldBe 8
 
   // Usability review 2026-09 (T1#3): LSystem already capped iterations at construction time;

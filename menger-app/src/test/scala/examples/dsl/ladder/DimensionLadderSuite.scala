@@ -254,18 +254,18 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       DimensionLadder.segments(cycle, top).count(_.kind == Kind.Fold) shouldBe top - 3
       DimensionLadder.segments(cycle, top).count(_.kind == Kind.Collapse) shouldBe top - 3
 
-  it should "breathe a volume sponge above 3D, at the level the bell gives" in:
+  it should "breathe a sponge above 3D, at the level the bell gives" in:
     for top <- tops; breath <- DimensionLadder.segments(cycle, top).filter(_.kind == Kind.Breath) do
       val n = breath.dimension
       val spec = DimensionLadder.objectAt(breath, 0.25f, cycle, top).toObjectSpec
       withClue(s"top $top, $breath: "):
-        if n == 3 then spec.objectType shouldBe "sponge-volume"
+        if n == 3 then spec.objectType shouldBe "sponge"
         else
-          spec.objectType shouldBe "n-sponge-volume"
+          spec.objectType shouldBe "n-sponge"
           spec.dimension shouldBe Some(n)
           spec.level.get shouldBe DimensionLadder.breathDepth(n) * 0.5f +- 1e-4f
 
-  it should "keep every breath depth within the volume sponge's budget limit" in:
+  it should "keep every breath depth within the sponge's budget limit" in:
     for n <- 4 to 8 do
       DimensionLadder.breathDepth(n) should be <= ResourceLimits.ndSpongeLevel(n).max
       DimensionLadder.breathDepth(n) should be >= 1
@@ -380,14 +380,14 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   // 0c728092, before the look had these fields: its type, level, material, size, rotation,
   // projection, scale and edge tubes, to the last digit. Captured from that commit's code, and
   // captured again on 2026-11-27 for the times the cycle's length and the breath depths move
-  // (22.7 s on, by the turntable's rotation; the 4D breath is now the volume sponge at level 3
+  // (22.7 s on, by the turntable's rotation; the 4D breath is now the sponge at level 3
   // and the 6D one at level 2; lene/menger#202): the cycle is 187.6 s, not 202.7 s.
   private val objectBeforeNewFields = Map(
     0f -> (
       "Cube(Vec3(0.0,0.90739995,0.0),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1." +
       "0,0.0,0.0,0.0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,0.0,0.0))"),
     22.7f -> (
-      "Sponge(VolumeFilling,Vec3(0.0,0.90739995,0.0),4.9999533,Some(Material(Color(0.999997" +
+      "Sponge(Mesh,Vec3(0.0,0.90739995,0.0),4.9999533,Some(Material(Color(0.999997" +
       "9,0.99999833,0.9999995,0.020009171),1.4999952,9.357929E-7,9.357929E-6,1.0,0.0,0.0,0." +
       "0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,1.5207281,0.0))"),
     51.2f -> (
@@ -446,7 +446,7 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   "Look.sponge3D" should "set the 3D breath's sponge type and nothing else" in:
     val ias = Look.default.copy(sponge3D = menger.dsl.RecursiveIAS)
     val (plain, changed) = (breathOf3D(Look.default), breathOf3D(ias))
-    objectOf(plain).toObjectSpec.objectType shouldBe "sponge-volume"
+    objectOf(plain).toObjectSpec.objectType shouldBe "sponge"
     objectOf(changed).toObjectSpec.objectType shouldBe "sponge-recursive-ias"
     changed.camera shouldBe plain.camera
     objectOf(changed).toObjectSpec.level shouldBe objectOf(plain).toObjectSpec.level

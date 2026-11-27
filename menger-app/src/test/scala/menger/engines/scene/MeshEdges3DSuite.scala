@@ -28,8 +28,8 @@ class MeshEdges3DSuite extends AnyFlatSpec with Matchers:
   it should "drop the seams between coplanar faces of a sponge's sub-cubes" in:
     // Counted independently from the sponge's leaf cubes (a face between two kept cubes is
     // hidden; an edge stays where its faces differ in normal).
-    edgeCount(ObjectSpec(objectType = "sponge-volume", level = Some(1f), edgeRadius = tube)) shouldBe 96
-    edgeCount(ObjectSpec(objectType = "sponge-volume", level = Some(2f), edgeRadius = tube)) shouldBe 1296
+    edgeCount(ObjectSpec(objectType = "sponge", level = Some(1f), edgeRadius = tube)) shouldBe 96
+    edgeCount(ObjectSpec(objectType = "sponge", level = Some(2f), edgeRadius = tube)) shouldBe 1296
 
   "MeshEdges3D.worldEdges" should "place the edges like the faces' instance" in:
     val spec = ObjectSpec(objectType = "cube", x = 3f, size = 2f, edgeRadius = tube)
@@ -38,7 +38,7 @@ class MeshEdges3DSuite extends AnyFlatSpec with Matchers:
     xs.max shouldBe 4f +- 1e-5f
 
   "MeshEdges3D.count" should "count a fractional level's two levels, faded into each other" in:
-    val spec = ObjectSpec(objectType = "sponge-volume", level = Some(1.5f), edgeRadius = tube)
+    val spec = ObjectSpec(objectType = "sponge", level = Some(1.5f), edgeRadius = tube)
     MeshEdges3D.count(spec) shouldBe 96L + 1296L
 
   "MeshEdges3D.appliesTo" should "take a cube or mesh sponge with edges, nothing else" in:
@@ -54,7 +54,7 @@ class MeshEdges3DSuite extends AnyFlatSpec with Matchers:
     ObjectSpecParser.parse("type=sponge-recursive-ias:level=2:edge-radius=0.02") shouldBe a[Left[?, ?]]
 
   "The DSL" should "carry a sponge's edges and refuse them on a recursive-IAS sponge" in:
-    val sponge = Sponge(SpongeType.VolumeFilling, level = 1f, edgeRadius = tube,
+    val sponge = Sponge(SpongeType.Mesh, level = 1f, edgeRadius = tube,
       edgeMaterial = Some(Material.Gold))
     sponge.toObjectSpec.edgeRadius shouldBe tube
     sponge.toObjectSpec.edgeMaterial shouldBe defined

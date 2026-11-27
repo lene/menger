@@ -28,7 +28,7 @@ reserved for menger-vs-menger determinism (`RenderDeterminismSuite`).
 ## Sponge under a directional light (menger#150)
 
 How much of the light a glass sponge blocks does it give back to the floor? Level-2
-`sponge-volume`, size 0.6, glass IOR 1.5, `--light directional:0.3,-1,0.6`, floor at y -0.5.
+`sponge`, size 0.6, glass IOR 1.5, `--light directional:0.3,-1,0.6`, floor at y -0.5.
 For each renderer three renders (bare floor, opaque sponge, glass sponge) give, per floor pixel,
 `T = (glass - opaque) / (bare - opaque)`.
 
@@ -37,7 +37,7 @@ For each renderer three renders (bare floor, opaque sponge, glass sponge) give, 
   pbrt uses BDPT, which can connect a path that went through the glass to the camera; its
   fractions are stable from 256 spp to 16384 (512 by default, seconds on 8 threads).
   `RUN_PREFIX="flock /tmp/menger-gpu.lock"` serialises the GPU with other work.
-- `make_sponge_ply.py` — the sponge surface as a PLY (menger's `SpongeByVolume` mesh).
+- `make_sponge_ply.py` — the sponge surface as a PLY (menger's `SpongeMesh` mesh).
 - `scenes/sponge-directional.pbrt.in` — the pbrt twin, filled in by the script.
 - `sponge_caustics.py` — the camera, floor-area weighting and fractions; `--gate` checks them.
 - `sponge-directional-reference.txt` + `gate` mode — the caustics ladder's directional-light

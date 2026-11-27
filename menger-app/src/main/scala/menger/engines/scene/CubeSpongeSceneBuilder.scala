@@ -132,7 +132,7 @@ class CubeSpongeSceneBuilder(textureDir: String = ".") extends SceneBuilder:
 object CubeSpongeSceneBuilder:
   // Deprecated 2026-10-13, removal: menger#76. The DSL manifest already leaves it out.
   val DeprecationMessage: String =
-    "cube-sponge is deprecated and will be removed (menger#76): use sponge-volume for the " +
+    "cube-sponge is deprecated and will be removed (menger#76): use sponge for the " +
       "same sponge as one mesh, or sponge-recursive-ias for high levels"
   private[scene] val deprecationWarned = java.util.concurrent.atomic.AtomicBoolean(false)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Light a glass sponge gives back to the floor, menger vs pbrt-v4 (menger#150).
 #
-# Scene: level-2 sponge-volume, size 0.6, glass IOR 1.5, directional light 0.3,-1,0.6, floor at
+# Scene: level-2 sponge, size 0.6, glass IOR 1.5, directional light 0.3,-1,0.6, floor at
 # y=-0.5. Per renderer three renders (bare floor, opaque sponge, glass sponge) give
 #   T = (glass - opaque) / (bare - opaque)
 # per pixel; sponge_caustics.py prints the energy fraction returned inside the shadow footprint
@@ -76,11 +76,11 @@ UP="0,1,0"
 PBRT_BARE_OPAQUE_SPP=64     # no caustics to find: a path tracer is exact and cheap
 PBRT_MAX_DEPTH=50           # a photon crosses many walls of a level-2 sponge
 
-# The glass object: menger's geometry spec, the sponge-volume level for the PLY twin (pbrt has no
+# The glass object: menger's geometry spec, the sponge level for the PLY twin (pbrt has no
 # sponge shape; a level-0 sponge is the cube) or pbrt's own sphere.
 case "$OBJECT" in
-  sponge) MENGER_GEOMETRY="type=sponge-volume:level=2:size=$SIZE"; PLY_LEVEL=2 ;;
-  cube)   MENGER_GEOMETRY="type=sponge-volume:level=0:size=$SIZE"; PLY_LEVEL=0 ;;
+  sponge) MENGER_GEOMETRY="type=sponge:level=2:size=$SIZE"; PLY_LEVEL=2 ;;
+  cube)   MENGER_GEOMETRY="type=sponge:level=0:size=$SIZE"; PLY_LEVEL=0 ;;
   sphere) MENGER_GEOMETRY="type=sphere:size=$(python3 -c "print($SIZE/2)")"; PLY_LEVEL="" ;;
   *) echo "OBJECT must be sponge, cube or sphere" >&2; exit 2 ;;
 esac

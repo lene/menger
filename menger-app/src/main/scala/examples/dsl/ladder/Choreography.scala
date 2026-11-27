@@ -70,7 +70,7 @@ object Choreography:
   val ascentSecondsPerWeight = 36f / 19f
   val descentSeconds = 36f
 
-  /** The costed levels of a breath, capped above 3D by the volume sponge's triangle budget. */
+  /** The costed levels of a breath, capped above 3D by the sponge's triangle budget. */
   def breathDepthOf(depths: Map[Int, Int], n: Int): Int =
     require(n >= 3 && n <= maxTop, s"breathDepth needs a dimension from 3 to $maxTop, got $n")
     val costed = depths.getOrElse(n, 1)

@@ -62,7 +62,7 @@ SCENES=(
   # (arc42 §10.4 says so), and the realistic-caustics parametric scenes take over a minute.
   "level-mix-1:--objects type=tesseract-sponge:level=1.5:material=glass:size=1.6 --plane y:-2"
   "level-mix-2:--objects type=tesseract-sponge:level=1.5:material=glass:pos=-1.2,0,0:size=0.8 --objects type=tesseract-sponge:level=2.5:material=glass:pos=1.2,0,0:size=0.8 --plane y:-2"
-  "sponge-volume-glass-L1.5:--objects type=sponge-volume:level=1.5:material=glass:size=0.8 --plane y:-2"
+  "sponge-glass-L1.5:--objects type=sponge:level=1.5:material=glass:size=0.8 --plane y:-2"
   "recursive-ias-L3-glass:--objects type=sponge-recursive-ias:level=3:size=0.5:material=glass --plane y:-2"
   "edge-tubes-600cell:--objects type=600-cell:size=0.8:material=film:edge-material=gold:edge-radius=0.01"
 )
