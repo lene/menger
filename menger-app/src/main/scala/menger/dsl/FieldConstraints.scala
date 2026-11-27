@@ -38,7 +38,8 @@ object FieldConstraints:
     val limits = (NdSponge.MinDimension to NdSponge.MaxDimension).map(L.ndSpongeLevel)
     ResourceLimits.LevelLimit(limits.map(_.warnAt).max, limits.map(_.max).max)
 
-  /** Per-variant level bounds; the field-level bound below is the conservative minimum of them. */
+  /** Per-variant level bounds, for the manifest's `limitsBy`; the field-level bound below is the
+    * Mesh sponge's, the default variant. */
   val bySubtype: Map[(String, String), BySubtype] = Map(
     ("Sponge", "level") -> BySubtype("spongeType", Map(
       "Mesh"             -> Bounds.level(L.spongeLevel),

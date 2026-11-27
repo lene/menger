@@ -11,11 +11,15 @@ object RemovedTypes:
   private val Reason =
     "the surface-subdivision sponges lacked part of the sponge's surface, AD-38"
 
-  private val LeaveOutSpongeType =
-    "leave out the spongeType argument: the mesh sponge is the only one left"
+  // VolumeRemoving is the value that stayed, TesseractSpongeType its enum: what went is the
+  // parameter, not the sponge they chose
+  private val ParameterGone =
+    "the spongeType parameter is gone, AD-38: the mesh sponge is the only one left"
 
-  private def removed(name: String, todo: String): String =
-    s"$name was removed in $RemovedIn ($Reason); $todo"
+  private val LeaveOutSpongeType = "leave out the spongeType argument"
+
+  private def removed(name: String, todo: String, reason: String = Reason): String =
+    s"$name was removed in $RemovedIn ($reason); $todo"
 
   private def renamed(name: String, newName: String): String =
     s"$name was renamed to $newName in $RemovedIn (AD-38)"
@@ -27,10 +31,12 @@ object RemovedTypes:
     "SurfaceUnfolding" -> removed("SurfaceUnfolding", "use SpongeType.Mesh"),
     "tesseract-sponge-surface" -> removed("tesseract-sponge-surface", "use tesseract-sponge"),
     "tesseract-sponge-2" -> removed("tesseract-sponge-2", "use tesseract-sponge"),
-    "n-sponge-surface" -> removed("n-sponge-surface", "use n-sponge"),
-    "SurfaceSubdividing" -> removed("SurfaceSubdividing", LeaveOutSpongeType),
-    "VolumeRemoving" -> removed("VolumeRemoving", LeaveOutSpongeType),
-    "TesseractSpongeType" -> removed("TesseractSpongeType", LeaveOutSpongeType),
+    "n-sponge-surface" -> removed("n-sponge-surface",
+      "use n-sponge, which exists only in the DSL (HypercubeSponge), not as a CLI type"),
+    "SurfaceSubdividing" -> removed("SurfaceSubdividing",
+      s"$LeaveOutSpongeType: the mesh sponge is the only one left"),
+    "VolumeRemoving" -> removed("VolumeRemoving", LeaveOutSpongeType, ParameterGone),
+    "TesseractSpongeType" -> removed("TesseractSpongeType", LeaveOutSpongeType, ParameterGone),
     "sponge-volume" -> renamed("sponge-volume", "sponge"),
     "tesseract-sponge-volume" -> renamed("tesseract-sponge-volume", "tesseract-sponge"),
     "n-sponge-volume" -> renamed("n-sponge-volume", "n-sponge"),

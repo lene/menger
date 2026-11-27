@@ -72,6 +72,21 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
     RemovedTypes.mentionedIn("Not found: SurfaceSubdividing").mkString should
       include("leave out the spongeType argument")
 
+  it should "say the spongeType parameter is gone for the value that stayed, not that surface was lost" in:
+    for name <- List("VolumeRemoving", "TesseractSpongeType") do
+      val message = RemovedTypes.mentionedIn(s"Not found: $name").mkString
+      withClue(s"$name: "):
+        message should (
+          include(s"$name was removed in 0.10.0") and include("the spongeType parameter is gone") and
+            include("leave out the spongeType argument")
+        )
+        message should not include "lacked"
+
+  "The n-sponge-surface message" should "say n-sponge is DSL-only, not a CLI type" in:
+    val message = RemovedTypes.forObjectType("n-sponge-surface").get
+    message should (include("use n-sponge") and include("only in the DSL") and
+      include("HypercubeSponge") and include("not as a CLI type"))
+
   "A compiler message that names a renamed DSL value" should "get the name it has now" in:
     RemovedTypes.mentionedIn("value VolumeFilling is not a member of menger.dsl.SpongeType") shouldBe
       List("VolumeFilling was renamed to SpongeType.Mesh in 0.10.0 (AD-38)")

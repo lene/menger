@@ -48,11 +48,9 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
     ObjectType.validTypesString should include("tesseract")
 
   it should "include all valid types" in:
-    val typesString = ObjectType.validTypesString
-    typesString should include("sphere")
-    typesString should include("cube")
-    typesString should include("tesseract")
-    typesString should include("sponge")
+    // whole tokens: include("sponge") is satisfied by "cube-sponge"
+    val listed = ObjectType.validTypesString.split(", ").toSet
+    listed should contain allOf ("sphere", "cube", "tesseract", "sponge")
 
   "ObjectType.isTriangleMesh" should "return true for cube" in:
     ObjectType.isTriangleMesh("cube") shouldBe true

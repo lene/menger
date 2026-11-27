@@ -503,6 +503,30 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
       include("SurfaceUnfolding was removed in 0.10.0") and include("use SpongeType.Mesh")
     )
 
+  it should "tell a scene that uses a removed or renamed sponge-type value what changed" in:
+    val cases = List(
+      ("Sponge(VolumeFilling, level = 1f)",
+        "VolumeFilling was renamed to SpongeType.Mesh in 0.10.0"),
+      ("TesseractSponge(SurfaceSubdividing, level = 1f)",
+        "SurfaceSubdividing was removed in 0.10.0"),
+      ("TesseractSponge(VolumeRemoving, level = 1f)",
+        "VolumeRemoving was removed in 0.10.0 (the spongeType parameter is gone"))
+    for (objectCode, expected) <- cases do
+      val file = writeTempScene(
+        s"""import menger.dsl._
+          |object RemovedSpongeTypeScene:
+          |  val scene: Scene = Scene(
+          |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+          |    objects = List($objectCode),
+          |    lights  = List()
+          |  )
+          |""".stripMargin
+      )
+      val result = SceneValidator.validate(file)
+      withClue(s"$objectCode: "):
+        result.tag shouldBe SceneValidator.Tag.CompileErrors
+        result.messages.mkString("\n") should include(expected)
+
   // Usability review 2026-09, session 2 (F31): the geometric check built the full 4D mesh of
   // every sponge just to check its vertices, so any sponge from level 3 up (level 4 has ~127M
   // faces) ran the sandboxed validator out of heap and came back `refused`.

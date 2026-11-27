@@ -101,16 +101,12 @@ class ObjectTypeSpec extends AnyFlatSpec with Matchers:
   // === Valid Types String Tests ===
 
   "ObjectType.validTypesString" should "contain all valid types" in:
-    val validStr = ObjectType.validTypesString
-    validStr should include("sphere")
-    validStr should include("cube")
-    validStr should include("sponge")
-    validStr should include("cube-sponge")
-    validStr should include("tesseract")
-    validStr should include("parametric")
-    validStr should include("tesseract-sponge")
-    validStr should not include "tesseract-sponge-surface"
-    validStr should not include "sponge-volume"
+    // whole tokens: include("sponge") is satisfied by "cube-sponge"
+    val listed = ObjectType.validTypesString.split(", ").toSet
+    listed should contain allOf ("sphere", "cube", "sponge", "cube-sponge", "tesseract",
+      "parametric", "tesseract-sponge")
+    listed should not contain "tesseract-sponge-surface"
+    listed should not contain "sponge-volume"
 
   // === Mutual Exclusivity Tests ===
 

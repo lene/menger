@@ -580,7 +580,7 @@ case class HypercubeSponge(
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
-      "n-sponge",
+      ObjectType.NSponge,
       level = Some(level),
       projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
       scale = ScaleRules.toSpec(scale)
@@ -789,7 +789,7 @@ case class TesseractSponge(
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
 object TesseractSponge:
-  private val ObjectTypeName = "tesseract-sponge"
+  private val ObjectTypeName = ObjectType.TesseractSponge
 
   // Level (at origin, no material)
   def apply(level: Float): TesseractSponge =
