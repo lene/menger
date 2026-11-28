@@ -349,9 +349,9 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   // crossfade fields (the pre-change scenes, to the last bit).
   private val sixTimes = List(0f, 22.7f, 51.2f, 72f, 102f, 140.21054f)
   private val cameraBeforeFramingKnob = List(
-    Vec3(-2.973418f, 1.2128992f, -6.376516f), Vec3(-2.973418f, 1.2128992f, -6.376516f),
-    Vec3(-3.0892503f, 1.251419f, -6.624919f), Vec3(-3.2953908f, 1.3199706f, -7.066989f),
-    Vec3(-3.6513348f, 1.438339f, -7.8303127f), Vec3(-4.0904956f, 1.584381f, -8.772097f))
+    Vec3(-2.9868839f, 1.2243521f, -6.405393f), Vec3(-2.9868839f, 1.2243521f, -6.405393f),
+    Vec3(-3.1027162f, 1.262872f, -6.6537967f), Vec3(-3.3088572f, 1.3314238f, -7.095867f),
+    Vec3(-3.664801f, 1.4497921f, -7.8591914f), Vec3(-4.103961f, 1.595834f, -8.800973f))
 
   private def objectOf(scene: Scene): SceneObject = scene.objects.last
 
@@ -373,7 +373,7 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
         DimensionLadder.sceneAt(t, look = fresh) shouldBe DimensionLadder.sceneAt(t)
         DimensionLadder.sceneAt(t, look = fresh) shouldBe DimensionLadder.scene(t)
         DimensionLadder.sceneAt(t).camera.position shouldBe camera
-        DimensionLadder.sceneAt(t).camera.lookAt shouldBe Vec3(0f, 0.22409499f, 0f)
+        DimensionLadder.sceneAt(t).camera.lookAt shouldBe Vec3(0f, 0.23106998f, 0f)
 
   // The object of the scene at each of the six times, as `toString` printed it at base commit
   // 0c728092, before the look had these fields: its type, level, material, size, rotation,
@@ -382,46 +382,52 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   // (the cycle is 180 s, not 202.7 s: the turntable's rotation moves from 22.7 s on; the
   // breath depths are 5, 3, 2, 1, the 4D breath the sponge at level 3 and the 6D one at level 1;
   // the rest depth of top 6 moved with them, so the cameras and the objects' height did too;
-  // lene/menger#202).
+  // lene/menger#202); and again on 2026-11-28 for the combined turn schedule (the swing in yz, the
+  // stage rests the object 0.0140 higher, lene/menger#200).
   private val objectBeforeNewFields = Map(
     0f -> (
-      "Cube(Vec3(0.0,0.89818996,0.0),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1." +
-      "0,0.0,0.0,0.0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,0.0,0.0))"),
+      "Cube(Vec3(0.0,0.91213995,0.0),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1." +
+      "0,1.0,0.0,0.0,0.0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,0." +
+      "0,0.0))"),
     22.7f -> (
-      "Sponge(Mesh,Vec3(0.0,0.89818996,0.0),4.9999533,Some(Material(Color(0.999997" +
-      "9,0.99999833,0.9999995,0.020009171),1.4999952,9.357929E-7,9.357929E-6,1.0,0.0,0.0,0." +
-      "0)),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(0.0,1.5847588,0.0))"),
+      "Sponge(Mesh,Vec3(0.0,0.91213995,0.0),4.9999533,Some(Material(Color(0.9999979,0.9" +
+      "9999833,0.9999995,0.020009171),1.4999952,9.357929E-7,9.357929E-6,1.0,0.0,0.0,0.0" +
+      ")),None,1.0,1.0,None,None,None,None,0,1.0,None,None,Vec3(-0.002736012,1.5847588," +
+      "0.0))"),
     51.2f -> (
-      "Hypercube(4,Vec3(0.0,0.89818996,0.0),Some(Material(Color(1.0,1.0,1.0,0.2),1.0,0.1,0." +
-      "0,0.5,0.0,500.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Some(ProjectionSpec(4," +
-      "List(PlaneRotation(xw,9.257334), PlaneRotation(yw,9.257334), PlaneRotation(zw,9.2573" +
-      "34), PlaneRotation(xz,204.79997)),3.0,1.5,List(ProjectionStage(5.0,1.0)))),Some(0.01" +
-      "2),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec3(0.0,0." +
-      "0,0.0),Some(Scale<1, 1, 1, 0.51>))"),
+      "Hypercube(4,Vec3(0.0,0.91213995,0.0),Some(Material(Color(1.0,1.0,1.0,0.2),1.0,0." +
+      "1,0.0,0.5,0.0,500.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Some(Projectio" +
+      "nSpec(4,List(PlaneRotation(yz,18.514668), PlaneRotation(xw,9.257334), PlaneRotat" +
+      "ion(yw,9.257334), PlaneRotation(zw,9.257334), PlaneRotation(xz,204.79997)),3.0,1" +
+      ".5,List(ProjectionStage(5.0,1.0)))),Some(0.012),Some(Material(Color(0.78,0.82,0." +
+      "95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec3(0.0,0.0,0.0),Some(Scale<1, 1, 1, 0.51" +
+      ">))"),
     72f -> (
-      "HypercubeSponge(4,3.0,1,Vec3(0.0,0.89818996,0.0),Some(Material(Color(1.0,1.0,1.0,0.0" +
-      "2),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Some(Projec" +
-      "tionSpec(4,List(PlaneRotation(xw,125.90532), PlaneRotation(yw,125.90532), PlaneRotat" +
-      "ion(zw,125.90532), PlaneRotation(xz,288.0)),3.0,1.5,List(ProjectionStage(5.0,1.0" +
-      ")))),None,Vec3(0.0,0.0,0.0))"),
+      "HypercubeSponge(4,3.0,1,Vec3(0.0,0.91213995,0.0),Some(Material(Color(1.0,1.0,1.0" +
+      ",0.02),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Som" +
+      "e(ProjectionSpec(4,List(PlaneRotation(yz,251.81064), PlaneRotation(xw,125.90532)" +
+      ", PlaneRotation(yw,125.90532), PlaneRotation(zw,125.90532), PlaneRotation(xz,288" +
+      ".0)),3.0,1.5,List(ProjectionStage(5.0,1.0)))),None,Vec3(0.0,0.0,0.0))"),
     102f -> (
-      "Hypercube(5,Vec3(0.0,0.89818996,0.0),Some(Material(Color(0.7843288,0.82354176,0.9509" +
-      "838,0.9842587),1.0,0.1,0.9803234,0.99016166,0.0,9.838313,0.0)),None,1.5625,1.0,None," +
-      "None,None,None,0,1.0,Some(ProjectionSpec(5,List(PlaneRotation(xw,180.0), PlaneRotati" +
-      "on(yw,180.0), PlaneRotation(zw,180.0), PlaneRotation(xv,72.59797), PlaneRotation(yv," +
-      "72.59797), PlaneRotation(zv,72.59797), PlaneRotation(wv,0.0), PlaneRotation(xz,408.0" +
-      ")),3.0,1.5,List(ProjectionStage(6.25,1.25), ProjectionStage(5.0,1.0)))),Some(2.3" +
-      "611951E-4),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec" +
-      "3(0.0,0.0,0.0),Some(Scale<1, 1, 1, 1, 1>))"),
+      "Hypercube(5,Vec3(0.0,0.91213995,0.0),Some(Material(Color(0.7843288,0.82354176,0." +
+      "9509838,0.9842587),1.0,0.1,0.9803234,0.99016166,0.0,9.838313,0.0)),None,1.5625,1" +
+      ".0,None,None,None,None,0,1.0,Some(ProjectionSpec(5,List(PlaneRotation(yz,360.0)," +
+      " PlaneRotation(xw,180.0), PlaneRotation(yw,180.0), PlaneRotation(zw,180.0), Plan" +
+      "eRotation(xv,72.59797), PlaneRotation(yv,72.59797), PlaneRotation(zv,72.59797), " +
+      "PlaneRotation(wv,0.0), PlaneRotation(xz,408.0)),3.0,1.5,List(ProjectionStage(6.2" +
+      "5,1.25), ProjectionStage(5.0,1.0)))),Some(2.3611951E-4),Some(Material(Color(0.78" +
+      ",0.82,0.95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec3(0.0,0.0,0.0),Some(Scale<1, 1," +
+      " 1, 1, 1>))"),
     140.21054f -> (
-      "HypercubeSponge(6,1.0,1,Vec3(0.0,0.89818996,0.0),Some(Material(Color(1.0,1.0,1.0,0.0" +
-      "2),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.953125,1.0,None,None,None,None,0,1.0,Some(Pr" +
-      "ojectionSpec(6,List(PlaneRotation(xw,180.0), PlaneRotation(yw,180.0), PlaneRotation(" +
-      "zw,180.0), PlaneRotation(xv,180.0), PlaneRotation(yv,180.0), PlaneRotation(zv,180.0)" +
-      ", PlaneRotation(xu,166.66666), PlaneRotation(yu,166.66666), PlaneRotation(zu,166.666" +
-      "66), PlaneRotation(wu,0.0), PlaneRotation(vu,0.0), PlaneRotation(wv,0.0), PlaneRotat" +
-      "ion(xz,560.84216)),3.0,1.5,List(ProjectionStage(7.8125,1.5625), ProjectionStage(6.25," +
-      "1.25), ProjectionStage(5.0,1.0)))),None,Vec3(0.0,0.0,0.0))"))
+      "HypercubeSponge(6,1.0,1,Vec3(0.0,0.91213995,0.0),Some(Material(Color(1.0,1.0,1.0" +
+      ",0.02),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.953125,1.0,None,None,None,None,0,1.0" +
+      ",Some(ProjectionSpec(6,List(PlaneRotation(yz,360.0), PlaneRotation(xw,180.0), Pl" +
+      "aneRotation(yw,180.0), PlaneRotation(zw,180.0), PlaneRotation(xv,540.0), PlaneRo" +
+      "tation(yv,540.0), PlaneRotation(zv,540.0), PlaneRotation(xu,499.99997), PlaneRot" +
+      "ation(yu,499.99997), PlaneRotation(zu,499.99997), PlaneRotation(wu,0.0), PlaneRo" +
+      "tation(vu,0.0), PlaneRotation(wv,0.0), PlaneRotation(xz,560.84216)),3.0,1.5,List" +
+      "(ProjectionStage(7.8125,1.5625), ProjectionStage(6.25,1.25), ProjectionStage(5.0" +
+      ",1.0)))),None,Vec3(0.0,0.0,0.0))"))
   private val lightsBeforeNewFields =
     "List(Sun(Vec3(0.5,-0.7,0.5),0.53,1000.0,Color(1.0,1.0,1.0,1.0),1.0,None))"
 
@@ -434,10 +440,16 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
         scene.lights.toString shouldBe lightsBeforeNewFields
         scene.objects should have length 2
 
-  it should "return the choreography's own turns, the turntable included" in:
+  "The default look" should "turn by the combined schedule, and the ladder's angles are its" in:
+    Look.default.turns shouldBe LadderTurns.combined
+    val timeline = Choreography(cycle, DimensionLadder.topDimension, Look.defaultDepths)
+    for t <- sixTimes do
+      DimensionLadder.planeAngles(t) shouldBe LadderTurns.combined(timeline)(t)
+
+  "Look.choreographyTurns" should "return the choreography's own turns, the turntable included" in:
     val timeline = Choreography(cycle, DimensionLadder.topDimension, Look.default.depths)
     for t <- sixTimes do
-      Look.default.turns(timeline)(t) shouldBe timeline.planeAngles(t)
+      Look.choreographyTurns(timeline)(t) shouldBe timeline.planeAngles(t)
 
   private def breathOf3D(look: Look): Scene =
     val breath = Choreography(cycle, DimensionLadder.topDimension, look.depths).segments

@@ -300,6 +300,11 @@
   breath (35.6 degrees/s at most, decided by user 2026-11-28 on menger#200: "Spread over fold +
   breath"); xz turns as the turntable throughout, the descent included. Every angle and every
   angular velocity is continuous at the folds, the descent start and the loop's seam.
+- The dimension ladder's default look turns by that schedule (menger#193, menger#200): the object
+  stays upright except for the swing in 3D and the yz turn in 4D, and turns one more full turn of
+  the 5D and 6D axes' planes. The stage rests the object higher for it, the stored depths for tops
+  4 to 8 being recomputed (top 6: 1.33819 to 1.35214, 0.0140 higher). The ladder's references of
+  the integration and manual suites change and are reviewed by the user.
 - n-sponge level limits come from a tighter bound of the faces (3, 2, 2, 1, 1 for 4D to 8D); the
   cost check no longer builds meshes (menger#183).
 - `ConeSceneBuilder` and the new `CylinderSceneBuilder` share `AxialPrimitiveSceneBuilder`: the

@@ -109,7 +109,8 @@ object Look:
     // Decided 2026-11-12: accumulation 16, no adaptive AA (~140x on glass, optix-jni#115);
     // revisit when optix-jni#116 (jitter) lands, as accumulation does not smooth edges.
     render = RenderSettings(antialiasing = false, accumulation = 16),
-    depths = defaultDepths
+    depths = defaultDepths,
+    turns = LadderTurns.combined
   )
 
 /**
@@ -152,12 +153,15 @@ object DimensionLadder:
       : (Segment, Float) =
     choreography(cycle, top, Look.default).segmentAt(phase)
 
+  // The timeline's own wake and settle turns; the default look's schedule adds yz and the extra
+  // breath turns to them (`planeAngles`).
   def turns(cycle: Float = cycleSeconds, top: Int = topDimension): List[Turn] =
     choreography(cycle, top, Look.default).turns
 
+  /** The default look's plane angles at `phase`, as its object turns. */
   def planeAngles(phase: Float, cycle: Float = cycleSeconds, top: Int = topDimension)
       : List[PlaneRotation] =
-    choreography(cycle, top, Look.default).planeAngles(phase)
+    Look.default.turns(choreography(cycle, top, Look.default))(phase)
 
   def phaseOf(t: Float, cycle: Float = cycleSeconds): Float =
     choreography(cycle, topDimension, Look.default).phaseOf(t)

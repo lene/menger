@@ -68,12 +68,14 @@ object Stage:
   // segment, for `Look.default`'s breath depths (the interim ones of lene/menger#202, 5, 3, 2, 1)
   // and edge radius, rounded up to 1e-5. RestHeightSuite recomputes it. Recomputed over the
   // derived 180 s cycle (menger#160, the old pace): tops 6, 7 and 8 moved, with the turns of
-  // the cycle; 4 and 5 are as they were at 180 s.
+  // the cycle; 4 and 5 are as they were at 180 s. Recomputed for the default look's combined turn
+  // schedule (`LadderTurns`, menger#200): the swing in 3D and the yz turn in 4D lower the object's
+  // lowest corner, top 6 by 0.0140; the user accepted the object standing higher by 0.04 to 0.05.
   // The lowest point of a frame is its n-cube's lowest corner, and the cycle's lowest frame is a
   // solidifying cube mid-turn, so the object touches the plinth once per cycle and floats above
   // it otherwise.
-  private val restDepths = Map(4 -> 0.96035f, 5 -> 1.12766f, 6 -> 1.33819f, 7 -> 1.66852f,
-    8 -> 2.22140f)
+  private val restDepths = Map(4 -> 1.02198f, 5 -> 1.12766f, 6 -> 1.35214f, 7 -> 1.68001f,
+    8 -> 2.22399f)
 
   /** The depth below the centre to rest on for `top`; a thicker tube than the default look's
     * reaches `extraTube` further down. */
