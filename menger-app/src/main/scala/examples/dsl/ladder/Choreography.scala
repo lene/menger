@@ -63,6 +63,13 @@ final case class Choreography(cycle: Float, top: Int, depths: Map[Int, Int]):
 object Choreography:
   val axisLetters = "xyzwvuts"
 
+  /** A plane between a newest axis and one of x, y, z: it wakes in the fold into its dimension. */
+  private[ladder] def isWakePlane(plane: String): Boolean =
+    wakingPartners.contains(plane.head) && !wakingPartners.contains(plane.last)
+
+  /** The dimension whose newest axis a plane ends in: `xu` is 6. */
+  private[ladder] def dimensionOfPlane(plane: String): Int = axisLetters.indexOf(plane.last) + 1
+
   // The pace of the natural cycle, decided by user 2026-11-15: "Keep the old pace." It is the
   // pace of the 180 s cycle at the depths before the Deep ones (3 -> 5, 4 -> 3, 5 -> 2, 6 -> 1):
   // the ascent's 144 s spread over 76 weight units; the descent took 36 s. Deeper breaths now
@@ -112,7 +119,7 @@ object Choreography:
   private val unsolidifySeconds = 2f
   private val breathSecondsPerLevel = 4f
   private val halfTurn = 180f
-  private val fullTurn = 360f
+  private[ladder] val fullTurn = 360f
   private val turntableTurns = 2
   private val wakingPartners = "xyz"
   private val firstExtraAxis = 3

@@ -292,6 +292,14 @@
   surface returns albedo * E / pi, there is no ambient fill (the ambient setting has no effect)
   and no 0.7 blend factor, so IBL scenes change; a scene's tone mapping covers lit surfaces, not
   only the background. References of the ladder and of the IBL scenes follow after review.
+- The dimension ladder's combined turn schedule, `examples.dsl.ladder.LadderTurns.combined`
+  (menger#193, menger#200; the default look takes it over in the next entry): yz swings once each
+  way to +-20 degrees in 3D (the axis precesses; it starts and ends upright, at rest), turns one
+  full turn in 4D and rests, upright again; the planes between the new axis and x, y, z turn one
+  more eased full turn, in the 5D breath and, for 6D, from the fold into 6D to the end of its
+  breath (35.6 degrees/s at most, decided by user 2026-11-28 on menger#200: "Spread over fold +
+  breath"); xz turns as the turntable throughout, the descent included. Every angle and every
+  angular velocity is continuous at the folds, the descent start and the loop's seam.
 - n-sponge level limits come from a tighter bound of the faces (3, 2, 2, 1, 1 for 4D to 8D); the
   cost check no longer builds meshes (menger#183).
 - `ConeSceneBuilder` and the new `CylinderSceneBuilder` share `AxialPrimitiveSceneBuilder`: the
