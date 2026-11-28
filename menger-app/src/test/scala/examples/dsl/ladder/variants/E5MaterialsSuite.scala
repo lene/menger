@@ -90,12 +90,12 @@ class E5MaterialsSuite extends AnyFlatSpec with Matchers:
     metalSide.color.a shouldBe 0.5f * metal.color.a +- 1e-5f
     metalSide.metallic shouldBe metal.metallic
 
-  "A mask scene" should "hold the object alone, flat white, with no light" in:
+  "A mask scene" should "hold the object alone, white on black, with no light" in:
     val scene: Scene = E5Materials.mask(Look.default, E5Materials.crossfadeMoments)(2f)
     scene.objects should have size 1
     scene.lights shouldBe empty
     scene.envMap shouldBe None
-    scene.objects.head.toObjectSpec.material.get.emission shouldBe 1f
+    scene.background shouldBe Some(menger.dsl.Color.Black)
     scene.camera shouldBe E5Materials.scene(Look.default, E5Materials.crossfadeMoments)(2f).camera
 
   "The metal rows" should "differ in the metal and nothing else" in:

@@ -145,16 +145,17 @@ object E5Materials:
   def clip(look: Look, bell: Float)(t: Float): Scene =
     DimensionLadder.sceneAt(clipStart(bell) + t, look = look)
 
-  /** The scene of `scene` as flat white on black: the object alone, lit by itself. */
+  /** The scene as the object alone in white on a black background, with no light and no sky: the
+    * renderer's own fill shades it to mid grey, which is well above the black. */
   def mask(look: Look, moments: Vector[Moment])(t: Float): Scene =
     val flat = Look.default.copy(
       metal = white, film = white, glass = white, breathMaterial = Some(_ => white),
       crossfade = (_, _, _) => white, depths = look.depths)
     val scene = E5Materials.scene(flat, moments)(t)
     scene.copy(objects = scene.objects.tail, lights = Nil, envMap = None, ibl = None,
-      caustics = None, toneMapping = ToneMapping.None)
+      caustics = None, background = Some(Color.Black), toneMapping = ToneMapping.None)
 
-  private val white = Material(color = Color.White, emission = 1f)
+  private val white = Material(color = Color.White)
 
 object E5aChrome:
   def scene(t: Float): Scene = E5Materials.scene(E5Materials.chrome, E5Materials.metalMoments)(t)

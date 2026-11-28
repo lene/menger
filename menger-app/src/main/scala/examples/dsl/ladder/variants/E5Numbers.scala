@@ -7,9 +7,10 @@ import javax.imageio.ImageIO
 import com.typesafe.scalalogging.LazyLogging
 
 /** The numbers of the E5 card (menger#169) that are read from images. A mask is a render of the
-  * same moment as flat white on black (`E5Mask*`): its white pixels are the object. */
+  * same moment as the object alone, white, on a black background (`E5Mask*`): its pixels above
+  * the threshold, far above black, are the object. */
 object ImageStats:
-  private val maskThreshold = 128
+  private val maskThreshold = 16
   private val channels = 3
   private val redShift = 16
   private val greenShift = 8
