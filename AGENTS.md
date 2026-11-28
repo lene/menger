@@ -85,7 +85,9 @@ active feature branch may live in a worktree under `.worktrees/`. Rule 5's gate 
 ./.git_hooks/pre-push 2>&1 | tee /tmp/pre-push.log
 ```
 
-It is the single authoritative code-quality gate — unit tests, scalafix, packaging, integration tests (self-counting, ~2,200 unit tests), coverage ratchet (≥80%, max 1% drop), memory leak checks (Valgrind + compute-sanitizer), version consistency. Takes ~8–10 minutes.
+It is the single authoritative code-quality gate — unit tests, scalafix, packaging, integration tests (self-counting, ~2,200 unit tests), coverage ratchet (≥80%, max 1% drop), memory leak checks (Valgrind + compute-sanitizer), version consistency. Takes about 45 minutes on a rendering change (2026-11-27: unit 9, coverage 17, integration 15 min).
+
+A suite that passed is cached for that tree (`.git/qa-cache`), so a hand run followed by `git push` of the same tree re-runs only the `policy` and `preflight` suites, which read the pushed ranges (menger-toplevel#119); a hand run diffs from `main`, a push from what it pushes. Once the user has said "push", a hand run adds nothing: push and let the hook be the gate (tee its output).
 
 Do **not** run individual checks (`sbt test`, `sbt "scalafix --check"`, etc.) as a substitute. The hook is the source of truth and evolves over time.
 
