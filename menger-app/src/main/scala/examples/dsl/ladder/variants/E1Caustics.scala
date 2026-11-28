@@ -10,7 +10,8 @@ import menger.dsl.Scene
 /** Does the caustic flicker or swim from frame to frame, and what removes it (menger#161)? Every
   * row is the default look with other photon counts, over a clip of one second (30 frames at
   * 30 fps, `scene(t)` for t = 0 to 1) centred on the middle of the 3D breath, where the object
-  * turns and the caustic moves across the plinth. The rows differ only in `Look.caustics`. */
+  * turns and the caustic moves across the plinth. The rows differ only in `Look.caustics`;
+  * `E1Off` has none, and shows how much of the clip's flicker is not the caustic's. */
 object E1Caustics:
   val clipSeconds = 1f
 
@@ -30,6 +31,9 @@ object E1Caustics:
 
   def scene(caustics: Caustics)(t: Float): Scene =
     DimensionLadder.sceneAt(clipStart + t, look = look(caustics))
+
+object E1Off:
+  def scene(t: Float): Scene = E1Caustics.scene(Caustics.Disabled)(t)
 
 object E1Today:
   def scene(t: Float): Scene = E1Caustics.scene(Look.default.caustics)(t)
