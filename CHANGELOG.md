@@ -305,6 +305,12 @@
   the 5D and 6D axes' planes. The stage rests the object higher for it, the stored depths for tops
   4 to 8 being recomputed (top 6: 1.33819 to 1.35214, 0.0140 higher). The ladder's references of
   the integration and manual suites change and are reviewed by the user.
+- The dimension ladder's environment map is the 8K Kiara 4 Mid-Morning
+  (`assets/hdri/kiara_4_mid-morning_8k.hdr`, SHA-256 pinned in `PROVENANCE.yaml`), its key light
+  still the sun measured from that map (menger#173, decided by user 2026-11-21: "8k/1080p").
+  Fetch it with `scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning`; the ladder's frames of
+  `scripts/integration-tests.sh` and `scripts/manual-test.sh` look for it there (they skip when
+  it is missing, as before for the 4K map).
 - n-sponge level limits come from a tighter bound of the faces (3, 2, 2, 1, 1 for 4D to 8D); the
   cost check no longer builds meshes (menger#183).
 - `ConeSceneBuilder` and the new `CylinderSceneBuilder` share `AxialPrimitiveSceneBuilder`: the

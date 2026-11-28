@@ -1265,9 +1265,10 @@ test_t_animation() {
     # The dimension ladder (menger#160, top dimension 6, a cycle of 180 s): t = 0 and the middle of
     # each segment worth a frame, in seconds. These t values are the one place the frames are
     # defined: DimensionLadderSuite checks that each falls in the segment its name says, and
-    # manual-test.sh uses the same values. The scene needs the Kiara HDRI, so each frame is
+    # manual-test.sh uses the same values. The scene needs the Kiara 8K HDRI
+    # (scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning), so each frame is
     # skipped (SKIP, not FAIL) when it is missing.
-    local kiara="assets/hdri/kiara_4_mid-morning_4k.hdr" name
+    local kiara="assets/hdri/kiara_4_mid-morning_8k.hdr" name
     name="t-animation freeze-frame DimensionLadder cube"           # the seam, t = 0
     require_asset "$kiara" "$name" && run_test "$name" --scene examples.dsl.ladder.DimensionLadder --t 0
     name="t-animation freeze-frame DimensionLadder 3D breath"      # Breath(3), middle

@@ -75,7 +75,8 @@ object Look:
   /** The timeline's own plane angles: `Choreography.planeAngles`. */
   val choreographyTurns: Turns = timeline => timeline.planeAngles
 
-  private val envMapPath = "assets/hdri/kiara_4_mid-morning_4k.hdr"
+  // The 8K map behind a 1080p render (decided by user 2026-11-21, menger#173: "8k/1080p").
+  private val envMapPath = "assets/hdri/kiara_4_mid-morning_8k.hdr"
 
   // The breath levels, an interim choice (lene/menger#202; the final depths are the artist's,
   // E3, menger#167). 4D level 3 and 5D level 2 are the largest levels of the nD sponge that fit
@@ -88,7 +89,7 @@ object Look:
   // length of the cycle derives from them.
   val defaultDepths: Map[Int, Int] = Map(3 -> 5, 4 -> 3, 5 -> 2, 6 -> 1)
 
-  // Lazy: measuring the map's sun reads the 4K file, and a scene index that only lists the ladder
+  // Lazy: measuring the map's sun reads the 8K file, and a scene index that only lists the ladder
   // must not need the map.
   lazy val default: Look = Look(
     metal = Material.metal(DimensionLadder.tint),

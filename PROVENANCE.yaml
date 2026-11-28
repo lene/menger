@@ -16,7 +16,7 @@ entries:
       4k: f06d8b697c97cbaf4614ff82ae65530ed85ec6ab515bdfa4edaa6901ec2c0079
       8k: c6a1686cbcf45af26982af550a1c9647c5b24643c593e90d9cf394c3f4437d63
 
-  - path: assets/hdri/kiara_4_mid-morning_*.hdr   # gitignored; fetched by scripts/fetch-kiara-hdri.sh 4k kiara_4_mid-morning
+  - path: assets/hdri/kiara_4_mid-morning_*.hdr   # gitignored; fetched by scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning (4k: the old ladder)
     source: https://polyhaven.com/a/kiara_4_mid-morning
     download_url: https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/<res>/kiara_4_mid-morning_<res>.hdr
     licence: CC0-1.0

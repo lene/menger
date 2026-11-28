@@ -446,6 +446,11 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
     for t <- sixTimes do
       DimensionLadder.planeAngles(t) shouldBe LadderTurns.combined(timeline)(t)
 
+  it should "light by the 8K Kiara 4 map, its key light the sun of that map" in:
+    Look.default.envMap shouldBe "assets/hdri/kiara_4_mid-morning_8k.hdr"
+    // Measured only where the file is: a checkout without it gets the stand-in sun.
+    Look.default.keyLight.measuredFromEnvMap.foreach(_ shouldBe Look.default.envMap)
+
   "Look.choreographyTurns" should "return the choreography's own turns, the turntable included" in:
     val timeline = Choreography(cycle, DimensionLadder.topDimension, Look.default.depths)
     for t <- sixTimes do

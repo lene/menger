@@ -8,7 +8,7 @@
 # Use the file with: --texture-dir assets/hdri --env-map kiara_2_sunrise_<res>.hdr
 #
 # Usage: scripts/fetch-kiara-hdri.sh [1k|4k|8k] [kiara_2_sunrise|kiara_4_mid-morning]
-#        (default: 4k of kiara_2_sunrise; the dimension ladder uses kiara_4_mid-morning 4k)
+#        (default: 4k of kiara_2_sunrise; the dimension ladder uses kiara_4_mid-morning 8k)
 # Env (for tests): KIARA_HDRI_BASE_URL, KIARA_HDRI_DIR, KIARA_HDRI_PINS ("<res> <sha256>" lines,
 # for the map asked for)
 # Exit: 0 verified file at the target; non-zero on unknown map or resolution, failed download or
