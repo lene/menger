@@ -215,6 +215,10 @@
   longer drawn: the 4D sponge has 576 / 19,968 / 835,584 squares at levels 1 / 2 / 3 (were 768 /
   29,184 / 1,247,232), the 5D one 4,160 / 320,000 at levels 1 / 2 (were 5,120 / 450,560). The 3D
   sponge is unchanged. Rendered images of these sponges change.
+- The agent conventions no longer say that glass on a `TesseractSponge` from level 2 up renders as
+  chaotic refraction (usability review F55): the claim was about the internal walls the 4D sponge
+  no longer draws. The manifest's `contentRevision` changes; menger-scene-agent regenerates its
+  manifest.
 - A glass (IOR above 1.05) object's shadow without caustics is darker, about as dark as pbrt-v4's
   (lene/optix-jni#132; needs the optix-jni release carrying it). A shadow ray is a straight line, so
   the light glass bends away used to land in the shadow anyway: 0.97 of the light an opaque sponge
