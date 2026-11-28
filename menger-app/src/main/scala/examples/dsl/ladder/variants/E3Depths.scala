@@ -7,13 +7,12 @@ import examples.dsl.ladder.Look
 import menger.dsl.ResourceLimits
 import menger.dsl.Scene
 import menger.dsl.SpongeType
-import menger.objects.higher_d.NdSpongeVariant
 
 /** How deep every breath goes (menger#167): the ladder with other breath depths, at the default
   * top (6), on its own natural cycle and with a rest depth measured over it. A sheet shows the
   * `moments` of the variant by column: `--scene examples.dsl.ladder.variants.E3D4 --at 0,1,2,3`. */
 final case class DepthVariant(depths: Map[Int, Int], moments: Vector[Moment],
-    sponge3D: SpongeType = SpongeType.VolumeFilling):
+    sponge3D: SpongeType = SpongeType.Mesh):
   val top: Int = DimensionLadder.topDimension
 
   val cycle: Float = Choreography.naturalCycle(top, depths)
@@ -38,10 +37,9 @@ object DepthVariant:
   def nd(four: Int, five: Int, six: Int): Map[Int, Int] =
     Look.defaultDepths ++ Map(4 -> four, 5 -> five, 6 -> six)
 
-  /** Each dimension at the most `ResourceLimits` admits for its surface sponge now. */
+  /** Each dimension at the most `ResourceLimits` admits for its sponge now. */
   def limit: Map[Int, Int] =
-    Look.defaultDepths ++
-      (4 to 6).map(n => n -> ResourceLimits.ndSpongeLevel(NdSpongeVariant.Surface, n).max)
+    Look.defaultDepths ++ (4 to 6).map(n => n -> ResourceLimits.ndSpongeLevel(n).max)
 
   private def today: Map[Int, Int] = Look.defaultDepths
 

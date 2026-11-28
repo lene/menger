@@ -61,8 +61,8 @@ object F194Projection:
   * its edge tubes; the plinth is its two rims. Run with
   * `sbt "mengerApp/runMain examples.dsl.ladder.variants.F194Numbers"`.
   *
-  * The renderer's field of view is fixed at 45 degrees; a variant of another field renders only
-  * when the launcher is started with `-Dmenger.horizontalFovDegrees=<degrees>`. */
+  * The renderer's field of view is fixed at 45 degrees; the numbers of another field are computed
+  * here but cannot be rendered. */
 object F194Numbers extends LazyLogging:
   import F194Projection.*
 

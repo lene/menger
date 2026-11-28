@@ -11,8 +11,8 @@ import menger.dsl.Scene
 /** How the camera frames the ladder (menger#194): the default look, top 6 and the default
   * timeline, with one `Framing` per row. The framing only moves the camera, so every row shows
   * the same object at the same moment. `--scene examples.dsl.ladder.variants.F194Today
-  * --at 0,1,2,3,4,5,6` is the columns of `moments`. A field of view other than 45 degrees reaches
-  * the renderer only through its `menger.horizontalFovDegrees` property (see `F194Numbers`). */
+  * --at 0,1,2,3,4,5,6` is the columns of `moments`. The renderer's field of view is fixed at 45
+  * degrees, so `extent35` renders correctly only in `F194Numbers` (#194 chose 45). */
 object F194Framing:
   val top: Int = DimensionLadder.topDimension
 

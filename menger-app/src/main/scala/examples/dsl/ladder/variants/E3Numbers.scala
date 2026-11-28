@@ -5,7 +5,6 @@ import examples.dsl.ladder.Choreography.Kind
 import examples.dsl.ladder.DimensionLadder
 import menger.dsl.ResourceLimits
 import menger.engines.scene.SceneCost
-import menger.objects.higher_d.NdSpongeVariant
 
 /** The numbers of the E3 card (menger#167) that need no render: for each variant the depths, the
   * cycle length, the frames of every breath at 30 fps, and the level and triangles (`SceneCost`) of
@@ -15,8 +14,7 @@ object E3Numbers extends LazyLogging:
 
   def main(args: Array[String]): Unit =
     (4 to 6).foreach: n =>
-      logger.info(s"ResourceLimits.ndSpongeLevel(Surface, $n) = " +
-        s"${ResourceLimits.ndSpongeLevel(NdSpongeVariant.Surface, n)}")
+      logger.info(s"ResourceLimits.ndSpongeLevel($n) = ${ResourceLimits.ndSpongeLevel(n)}")
     DepthVariant.names.foreach(name => report(name, DepthVariant.named(name)))
 
   private def report(name: String, variant: DepthVariant): Unit =

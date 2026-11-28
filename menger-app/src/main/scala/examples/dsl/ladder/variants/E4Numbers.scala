@@ -5,9 +5,7 @@ import examples.dsl.ladder.Choreography
 import examples.dsl.ladder.DimensionLadder
 import menger.dsl.HypercubeSponge
 import menger.dsl.ResourceLimits
-import menger.dsl.TesseractSpongeType
 import menger.engines.scene.SceneCost
-import menger.objects.higher_d.NdSpongeVariant
 
 /** The numbers of the E4 card (menger#168) that need no render: for each top the segment table
   * with the cycle length, the level-1 sponge's triangles by `SceneCost`, the largest of the
@@ -26,9 +24,9 @@ object E4Numbers extends LazyLogging:
     logger.info("kind,dimension,start,seconds")
     variant.timeline.segments.foreach: s =>
       logger.info(s"${s.kind},${s.dimension},${s.start},${s.seconds}")
-    val sponge = HypercubeSponge(top, TesseractSpongeType.SurfaceSubdividing, 1f)
+    val sponge = HypercubeSponge(top, 1f)
     val triangles = SceneCost.triangles(sponge.toObjectSpec)
-    val limit = ResourceLimits.ndSpongeLevel(NdSpongeVariant.Surface, top)
+    val limit = ResourceLimits.ndSpongeLevel(top)
     val bound = DimensionLadder.boundingRadius(top)
     val cell = DimensionLadder.halfExtent(top, 1f)
     logger.info(s"sponge level 1: $triangles triangles, ResourceLimits max level ${limit.max}")
