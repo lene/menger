@@ -99,8 +99,7 @@ ISSUE_20_UPDATE.md
 
 shadow_alpha_*
 
-# repowise local cache/index/keys
-.repowise/
+# local MCP server config
 .mcp.json
 
 # SonarCloud local scanner cache
