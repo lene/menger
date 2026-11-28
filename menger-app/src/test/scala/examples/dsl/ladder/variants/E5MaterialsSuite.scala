@@ -15,7 +15,7 @@ class E5MaterialsSuite extends AnyFlatSpec with Matchers:
   private val timeline = E5Materials.timeline
   private val groups = List(
     E5Materials.metalMoments, E5Materials.glassMoments, E5Materials.iorMoments,
-    E5Materials.crossfadeMoments)
+    E5Materials.pairMoments, E5Materials.crossfadeMoments)
 
   "Every E5 moment" should "be a segment of the timeline, u of the way into it" in:
     for moments <- groups; (moment, column) <- moments.zipWithIndex do
@@ -49,6 +49,12 @@ class E5MaterialsSuite extends AnyFlatSpec with Matchers:
     val linear = breathSpec(Look.default, 0.25f).material.get
     early.color shouldBe linear.color
     early.metallic shouldBe linear.metallic
+
+  "The pair moments" should "lie a hundredth of a bell value either side of each centre" in:
+    val bells = E5Materials.pairMoments.map(moment => bell(moment.u))
+    for (centre, i) <- E5Materials.pairCentres.zipWithIndex do
+      bells(2 * i) shouldBe centre - 0.01f +- 1e-5f
+      bells(2 * i + 1) shouldBe centre + 0.01f +- 1e-5f
 
   "The clips" should "start inside the breath and hold the switch" in:
     val breath = Moment.of(timeline, Kind.Breath, 3, 0f)

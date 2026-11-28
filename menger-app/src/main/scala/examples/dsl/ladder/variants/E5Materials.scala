@@ -46,6 +46,17 @@ object E5Materials:
 
   val iorMoments: Vector[Moment] = bellValues.map(value => Moment(Kind.Breath, 3, inhaleU(value)))
 
+  // The jump at a switch, measured without the object's own change: two moments a hundredth of
+  // a bell value to either side of each row's switch, and of a bell value (0.3) where no row
+  // switches. Columns come in pairs, the left one before the switch: the neighbouring columns of
+  // `iorMoments` are seconds apart, and the turntable and the growing sponge change the picture
+  // more than a material does.
+  val pairHalfWidth = 0.01f
+  val pairCentres: Vector[Float] = Vector(0.1f, 0.05f, 0.95f, 0.5f, 0.3f)
+  val pairMoments: Vector[Moment] = pairCentres.flatMap: centre =>
+    Vector(centre - pairHalfWidth, centre + pairHalfWidth).map: value =>
+      Moment(Kind.Breath, 3, inhaleU(value))
+
   val crossfadeMoments: Vector[Moment] =
     Vector(0f, 0.25f, 0.5f, 0.75f, 0.9f, 1f).map(Moment(Kind.Solidify, 5, _))
 
@@ -203,6 +214,18 @@ object E5bLate:
 object E5bStep:
   def scene(t: Float): Scene = E5Materials.scene(E5Materials.step, E5Materials.iorMoments)(t)
 
+object E5bPairLinear:
+  def scene(t: Float): Scene = E5Materials.scene(Look.default, E5Materials.pairMoments)(t)
+
+object E5bPairEarly:
+  def scene(t: Float): Scene = E5Materials.scene(E5Materials.early, E5Materials.pairMoments)(t)
+
+object E5bPairLate:
+  def scene(t: Float): Scene = E5Materials.scene(E5Materials.late, E5Materials.pairMoments)(t)
+
+object E5bPairStep:
+  def scene(t: Float): Scene = E5Materials.scene(E5Materials.step, E5Materials.pairMoments)(t)
+
 object E5bClipLinear:
   def scene(t: Float): Scene = E5Materials.clip(Look.default, E5Materials.linearSwitch)(t)
 
@@ -239,6 +262,9 @@ object E5MaskGlass:
 
 object E5MaskIor:
   def scene(t: Float): Scene = E5Materials.mask(Look.default, E5Materials.iorMoments)(t)
+
+object E5MaskPair:
+  def scene(t: Float): Scene = E5Materials.mask(Look.default, E5Materials.pairMoments)(t)
 
 object E5MaskCrossfade:
   def scene(t: Float): Scene = E5Materials.mask(Look.default, E5Materials.crossfadeMoments)(t)
