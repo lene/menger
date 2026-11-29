@@ -265,6 +265,55 @@ else
     expect_equal "...the single-frame chunk has --start-t equal to --end-t" \
         "$(tail -n 1 "$TEST_DIR/calls")" "0.400000 0.400000 1"
 
+    # --frames FROM:TO: disjoint ranges of one cycle (render-cycle-spot.sh renders one per
+    # instance); the chunk grid stays global and is cut at the range's ends.
+    : > "$TEST_DIR/calls"
+    PART="$TEST_DIR/part"
+    run_cycle "$PART" --seconds 1 --fps 10 --chunk 4 --frames 3:9
+    expect_equal "--frames 3:9, chunk 4: exit 0" "$RC" 0
+    expect_equal "...chunks 0 (1 frame), 1 (4) and 2 (1) are cut at the range" \
+        "$(awk '{ print $1 ":" $3 }' "$TEST_DIR/calls" | paste -sd' ')" "0.300000:1 0.400000:4 0.800000:1"
+    expect_equal "...only frames 3 to 8 exist" "$(frame_names "$PART")" \
+        "f_00003.png f_00004.png f_00005.png f_00006.png f_00007.png f_00008.png"
+    expect_equal "...f_00005.png is chunk 1's local frame 1, as in a whole run" \
+        "$(frame_comment "$PART/frames/f_00005.png")" "start=0.400000 i=1"
+    grep -qF "progress: 6 of 6 frames" <<< "$RUN_OUT" && ! grep -qF "ffmpeg" <<< "$RUN_OUT"
+    report "...progress counts the range, no video command" $?
+    grep -qF "frames 3 to 8 of 10 exist" <<< "$RUN_OUT"
+    report "...it says which frames exist" $?
+    run_cycle "$PART" --seconds 1 --fps 10 --chunk 4 --frames 3:9
+    expect_equal "...a rerun of the range: exit 0, makes no call" "$RC$(calls)" "03"
+    run_cycle "$PART" --seconds 1 --fps 10 --chunk 4 --frames 0:3
+    expect_equal "a second range into the same --out: exit 0" "$RC" 0
+    expect_equal "...its chunk 0 call has 3 frames" "$(tail -n 1 "$TEST_DIR/calls")" "0.000000 0.200000 3"
+    holds [ -f "$PART/logs/chunk_0.log" ] && holds [ -f "$PART/logs/chunk_0.attempt2.log" ]
+    report "...the second chunk 0 keeps its own log" $?
+    CALLS_BEFORE="$(calls)"
+    "$SCRIPT" /no/such/launcher Scene --out "$PART" "${COMMON[@]}" --seconds 1 --fps 10 --chunk 4 \
+        --assemble > "$TEST_DIR/assemble.out" 2>&1
+    expect_equal "--assemble with frames 0 to 8 present: exit 1" "$?" 1
+    grep -qF "1 of 10 frames are missing" "$TEST_DIR/assemble.out" && grep -qF "9:10" "$TEST_DIR/assemble.out"
+    report "...it names the missing range (9:10)" $?
+    run_cycle "$PART" --seconds 1 --fps 10 --chunk 4 --frames 9:10
+    expect_equal "the last range: exit 0" "$RC" 0
+    RUN_OUT="$("$SCRIPT" /no/such/launcher Scene --out "$PART" "${COMMON[@]}" --seconds 1 --fps 10 --chunk 4 \
+        --assemble 2>&1)"; RC=$?
+    expect_equal "--assemble with all frames present, without a launcher: exit 0" "$RC" 0
+    grep -qF "all 10 frames exist; to make a video:" <<< "$RUN_OUT"
+    report "...it prints the ffmpeg command" $?
+    expect_equal "...it rendered nothing" "$(calls)" "$((CALLS_BEFORE + 1))"
+    expect_usage_error "--frames 5" "--frames must be FROM:TO" --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames 5
+    expect_usage_error "--frames a:b" "--frames must be FROM:TO" --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames a:b
+    expect_usage_error "--frames 5:5" "is an empty range" --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames 5:5
+    expect_usage_error "--frames 8:3" "is an empty range" --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames 8:3
+    expect_usage_error "--frames 0:11 of 10 frames" "reaches beyond the cycle's 10 frames" \
+        --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames 0:11
+    expect_usage_error "--frames 0:5 with --video" "--video needs the whole cycle" \
+        --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames 0:5 --video "$TEST_DIR/v.mp4"
+    expect_usage_error "--assemble with --frames" "--assemble checks the whole cycle" \
+        --out "$TEST_DIR/o" --seconds 1 --fps 10 --frames 0:5 --assemble
+    [ ! -e "$TEST_DIR/o" ]; report "...none of them created --out" $?
+
     if command -v ffmpeg > /dev/null; then
         run_cycle "$GOOD" --seconds 1 --fps 10 --chunk 4 --video "$TEST_DIR/out.mp4"
         holds [ "$RC" -eq 0 ] && holds [ -s "$TEST_DIR/out.mp4" ]

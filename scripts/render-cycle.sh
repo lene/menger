@@ -5,7 +5,7 @@
 # Usage:
 #   scripts/render-cycle.sh BIN SCENE --seconds T --out DIR
 #       [--fps 30] [--chunk 60] [--width 1920] [--height 1080] [--timeout-per-frame SECONDS]
-#       [--texture-dir DIR] [--hdri RELPATH] [--video FILE]
+#       [--texture-dir DIR] [--hdri RELPATH] [--frames FROM:TO] [--video FILE | --assemble]
 #
 #   BIN            the staged launcher, menger-app/target/universal/stage/bin/menger-app
 #   SCENE          a scene name that --scene resolves (examples.dsl.ladder.DimensionLadder), or an
@@ -23,8 +23,17 @@
 #                  script is in; a worktree has no assets/hdri, so pass the main checkout)
 #   --hdri RELPATH the env map the scene uses, relative to --texture-dir, checked before the
 #                  first render (default assets/hdri/kiara_2_sunrise_4k.hdr)
+#   --frames FROM:TO  render only the global frames FROM (inclusive) to TO (exclusive), so that
+#                  several runs (render-cycle-spot.sh: one per instance) write disjoint frames of
+#                  one cycle. The chunk grid stays global (chunk c is frames c x CHUNK to
+#                  (c+1) x CHUNK), cut at FROM and TO; a rerun of the same range resumes. --video
+#                  is refused with a range of less than the whole cycle (the other frames are
+#                  not there); progress counts the range's frames
 #   --video FILE   when all frames exist, ffmpeg makes FILE (H.264, yuv420p) from them; without
 #                  it the command is printed
+#   --assemble     render nothing: check that all F frames exist in --out (exit 1, naming the
+#                  missing ranges, when not), then the video as above. BIN is not used, and
+#                  --frames not allowed. For frames that were rendered elsewhere
 #
 # Before each render it waits while the self-hosted CI runner works (CI has the GPU's priority: a
 # Runner.Worker process of this user exists), polling every 30 s and printing a line when it
@@ -43,7 +52,8 @@
 # takes exactly F frames, whatever else frames/ holds. Every render runs under flock /tmp/menger-gpu.lock (GPU_LOCK overrides it, for the
 # tests) and never outlives it: on INT/TERM/HUP the render's process group is killed and the
 # script exits 130 with everything kept.
-# Exit 1: a chunk failed, the launcher, scene file or HDRI is missing, or ffmpeg failed.
+# Exit 1: a chunk failed, the launcher, scene file or HDRI is missing, frames are missing under
+# --assemble, or ffmpeg failed.
 # Exit 2: bad arguments, or parameters that differ from the first run in this --out.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,19 +61,20 @@ SCRIPT_FILE="${BASH_SOURCE[0]}"
 SCRIPT_NAME="$(basename "$SCRIPT_FILE")"
 # shellcheck source-path=SCRIPTDIR source=lib/render-lock.sh
 source "$SCRIPT_DIR/lib/render-lock.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/frame-ranges.sh
+source "$SCRIPT_DIR/lib/frame-ranges.sh"
 DEFAULT_FPS=30
 DEFAULT_CHUNK=60
 DEFAULT_WIDTH=1920
 DEFAULT_HEIGHT=1080
 DEFAULT_TIMEOUT_PER_FRAME=3600
-GLOBAL_FRAME_PATTERN='f_%05d.png'
 LOCAL_FRAME_PATTERN='l_%05d.png'
 
 parse_args() {
   case "${1:-}" in -h | --help) usage 0 ;; esac
   [ "$#" -ge 2 ] || usage 2
   BIN="$1"; SCENE="$2"; shift 2
-  SECONDS_TOTAL=""; OUT_DIR=""; VIDEO=""; HDRI=$DEFAULT_HDRI
+  SECONDS_TOTAL=""; OUT_DIR=""; VIDEO=""; HDRI=$DEFAULT_HDRI; FRAME_RANGE=""; ASSEMBLE=false
   FPS=$DEFAULT_FPS; CHUNK=$DEFAULT_CHUNK; WIDTH=$DEFAULT_WIDTH; HEIGHT=$DEFAULT_HEIGHT
   TIMEOUT_PER_FRAME=$DEFAULT_TIMEOUT_PER_FRAME
   TEXTURE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -94,7 +105,12 @@ parse_args() {
         need_values 1 "$@"
         case "$2" in /* | *..*) die_usage "--hdri must be a relative path without '..', got '$2'" ;; esac
         HDRI="$2"; shift 2 ;;
+      --frames)
+        need_values 1 "$@"
+        [[ "$2" =~ ^[0-9]+:[0-9]+$ ]] || die_usage "--frames must be FROM:TO (global frame numbers), got '$2'"
+        FRAME_RANGE="$2"; shift 2 ;;
       --video) need_values 1 "$@"; VIDEO="$2"; shift 2 ;;
+      --assemble) ASSEMBLE=true; shift ;;
       *) die_usage "unknown option: $1" ;;
     esac
   done
@@ -102,9 +118,27 @@ parse_args() {
   [ -n "$OUT_DIR" ] || die_usage "give --out"
   TOTAL_FRAMES="$(awk -v t="$SECONDS_TOTAL" -v fps="$FPS" 'BEGIN { print int(t * fps + 0.5) }')"
   [ "$TOTAL_FRAMES" -ge 1 ] || die_usage "--seconds $SECONDS_TOTAL at $FPS fps is less than one frame"
+  resolve_frame_range
+}
+
+# FIRST_FRAME (inclusive) and END_FRAME (exclusive): the range to render, the whole cycle by default.
+resolve_frame_range() {
+  FIRST_FRAME=0
+  END_FRAME=$TOTAL_FRAMES
+  if [ -n "$FRAME_RANGE" ]; then
+    FIRST_FRAME=$((10#${FRAME_RANGE%%:*}))
+    END_FRAME=$((10#${FRAME_RANGE##*:}))
+    [ "$FIRST_FRAME" -lt "$END_FRAME" ] || die_usage "--frames $FRAME_RANGE is an empty range (FROM must be less than TO)"
+    [ "$END_FRAME" -le "$TOTAL_FRAMES" ] \
+      || die_usage "--frames $FRAME_RANGE reaches beyond the cycle's $TOTAL_FRAMES frames"
+    ! $ASSEMBLE || die_usage "--assemble checks the whole cycle; --frames is not allowed with it"
+    [ -z "$VIDEO" ] || [ "$((END_FRAME - FIRST_FRAME))" -eq "$TOTAL_FRAMES" ] \
+      || die_usage "--video needs the whole cycle, not --frames $FRAME_RANGE"
+  fi
 }
 
 check_environment() {
+  if $ASSEMBLE; then check_assembly_environment; return; fi
   [ -x "$BIN" ] || fail "launcher not found or not executable: $BIN (run: sbt mengerApp/stage)"
   case "$SCENE" in
     *.scala) [ -f "$SCENE" ] || fail "scene file not found: $SCENE" ;;
@@ -116,6 +150,16 @@ check_environment() {
   fi
   mkdir -p "$OUT_DIR/frames" "$OUT_DIR/work" "$OUT_DIR/logs" 2> /dev/null && [ -w "$OUT_DIR" ] \
     || fail "$OUT_DIR is not writable"
+  check_run_params "$OUT_DIR/run.params" "$OUT_DIR" "scene=$SCENE" "seconds=$SECONDS_TOTAL" \
+    "fps=$FPS" "width=$WIDTH" "height=$HEIGHT" "hdri=$HDRI"
+}
+
+# --assemble needs only the output directory and ffmpeg: nothing is rendered.
+check_assembly_environment() {
+  if [ -n "$VIDEO" ]; then
+    command -v ffmpeg > /dev/null || fail "ffmpeg is not installed (needed for --video)"
+  fi
+  [ -d "$OUT_DIR/frames" ] || fail "$OUT_DIR/frames does not exist: nothing to assemble"
   check_run_params "$OUT_DIR/run.params" "$OUT_DIR" "scene=$SCENE" "seconds=$SECONDS_TOTAL" \
     "fps=$FPS" "width=$WIDTH" "height=$HEIGHT" "hdri=$HDRI"
 }
@@ -211,7 +255,7 @@ render_chunk() { # render_chunk <chunk> <first frame> <count>
 }
 
 print_progress() { # print_progress <frames done>
-  awk -v done="$1" -v total="$TOTAL_FRAMES" -v ms="$RENDERED_MS" -v rendered="$RENDERED_FRAMES" \
+  awk -v done="$1" -v total="$((END_FRAME - FIRST_FRAME))" -v ms="$RENDERED_MS" -v rendered="$RENDERED_FRAMES" \
     -v per_second="$MS_PER_SECOND" 'BEGIN {
       if (rendered == 0) { printf "progress: %d of %d frames\n", done, total; exit }
       mean = ms / rendered / per_second
@@ -235,18 +279,23 @@ finish_video() {
   echo "video: $VIDEO"
 }
 
-main() {
-  parse_args "$@"
-  check_environment
-  RENDER_STATE_DIR="$(mktemp -d)"
-  trap 'rm -rf "$RENDER_STATE_DIR"' EXIT
-  trap on_interrupt INT TERM HUP
+# Fails, naming the missing ranges, unless all F frames of the cycle exist.
+check_all_frames_exist() {
+  local missing
+  missing="$(missing_frame_ranges "$OUT_DIR/frames" 0 "$TOTAL_FRAMES")"
+  [ -z "$missing" ] || fail "$(count_frames_in_ranges <<< "$missing") of $TOTAL_FRAMES frames are missing" \
+    "from $OUT_DIR/frames (ranges FROM:TO, TO excluded): $(paste -sd' ' <<< "$missing")"
+}
 
-  local chunk g0 n frames_done=0
+# Renders the chunks of the range; the chunk grid is global, cut at the range's ends.
+render_range() {
+  local chunk g0 g1 n frames_done=0
   RENDERED_MS=0
   RENDERED_FRAMES=0
-  for ((g0 = 0, chunk = 0; g0 < TOTAL_FRAMES; g0 += CHUNK, chunk++)); do
-    n=$((TOTAL_FRAMES - g0 < CHUNK ? TOTAL_FRAMES - g0 : CHUNK))
+  for ((chunk = FIRST_FRAME / CHUNK; chunk * CHUNK < END_FRAME; chunk++)); do
+    g0=$((chunk * CHUNK < FIRST_FRAME ? FIRST_FRAME : chunk * CHUNK))
+    g1=$(((chunk + 1) * CHUNK > END_FRAME ? END_FRAME : (chunk + 1) * CHUNK))
+    n=$((g1 - g0))
     if chunk_complete "$g0" "$n"; then
       echo "chunk $chunk: frames $g0 to $((g0 + n - 1)) exist, skipped"
     else
@@ -255,7 +304,26 @@ main() {
     frames_done=$((frames_done + n))
     print_progress "$frames_done"
   done
-  finish_video
+}
+
+main() {
+  parse_args "$@"
+  check_environment
+  if $ASSEMBLE; then
+    check_all_frames_exist
+    finish_video
+    return 0
+  fi
+  RENDER_STATE_DIR="$(mktemp -d)"
+  trap 'rm -rf "$RENDER_STATE_DIR"' EXIT
+  trap on_interrupt INT TERM HUP
+
+  render_range
+  if [ "$((END_FRAME - FIRST_FRAME))" -eq "$TOTAL_FRAMES" ]; then
+    finish_video
+  else
+    echo "frames $FIRST_FRAME to $((END_FRAME - 1)) of $TOTAL_FRAMES exist"
+  fi
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi
