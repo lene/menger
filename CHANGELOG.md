@@ -366,11 +366,18 @@
   two whole levels mixed by the renderer. Within a band of IOR round the switch (1.025 to 1.10)
   an object is now drawn on both sides, its plain side and its refractive side, and the renderer
   mixes the two renders by a smoothstep of the IOR (`LevelMixing.BlendFromIor`/`BlendToIor`).
-  `LevelMix` takes any number of alternatives per object (`alternativeWorlds`). In the band the
-  frame costs one render more (three instead of two for a fractional sponge, two instead of one
-  for a whole level) and the object's triangles are held twice. A `sponge`, `tesseract-sponge`
-  or `n-sponge` with an IOR outside the band, and every other object type, renders as before
-  (`sponge-recursive-ias` and the instanced 4D fractals keep the sharp switch).
+  `LevelMix` takes any number of alternatives per object (`alternativeWorlds`), leaves out one
+  that weighs less than a thousandth, and no longer refuses a mix with an empty level.
+  **Cost, and a budget cliff at the band's edge:** a fractional `sponge`, `tesseract-sponge` or
+  `n-sponge` in the band is three renders per accumulation frame (plain, lower, upper), where
+  just outside it it is one below the switch and two above; the renders of several objects
+  multiply, and its triangles are held twice. A scene that fits the render budget (128) outside
+  the band can be refused inside it: two such objects at accumulation 16 are 9 x 16 = 144 renders
+  against 64 outside. The decided ladder stays within the budgets in every frame
+  (`LadderBlendSuite`). A static whole-level sponge with an IOR between 1.05 and 1.10 now renders
+  as a mix of its plain and its refractive side too. Every other IOR, and every other object
+  type (`sponge-recursive-ias`, the instanced 4D fractals, non-sponges), renders as before and keeps
+  the sharp switch.
 
 ### Known issues
 
