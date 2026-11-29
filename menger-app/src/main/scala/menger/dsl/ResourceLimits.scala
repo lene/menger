@@ -94,11 +94,11 @@ object ResourceLimits:
   val recursiveIasMaxLevel = 13
 
   /** Recursion-depth ceiling shared by all three GPU-projected 4D IFS types (menger4d,
-    * sierpinski4d, hexadecachoron4d, `Instanced4DSceneBuilder`'s `IFS4DType.maxLevel`). Each
-    * shader's own traversal stack (`S4D_MAX_STACK`, `H4D_MAX_STACK`) already guards against
-    * overflow by silently pruning, so this ceiling is about avoiding a pointlessly slow,
-    * silently-truncated-looking render rather than a crash -- same number as menger4d's
-    * pre-existing `MAX_4D_LEVEL` bound, applied uniformly instead of only to one of the three.
+    * sierpinski4d, hexadecachoron4d, `Instanced4DSceneBuilder`'s `IFS4DType.maxLevel`). The
+    * shaders' depth-first stacks are sized for exactly this level at compile time
+    * (`IFS4D_MAX_LEVEL`), so every level the DSL accepts is traversed in full. The dsl layer
+    * may not see menger-geometry, so the number is repeated there (`Ifs4dLevels.Max`) and in the
+    * shaders' header; `Ifs4dTraversalStackSuite` keeps the three equal.
     */
   val ifs4dMaxLevel = 14
 

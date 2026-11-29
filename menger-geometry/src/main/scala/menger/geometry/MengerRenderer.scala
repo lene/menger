@@ -109,6 +109,7 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float,
     material: Material
   ): InstanceId =
+    Ifs4dLevels.requireWithinCeiling(level)
     add4D(menger4dType, position, scale, level, distanceThreshold,
       eyeW, screenW, rotXW, rotYW, rotZW, material)
 
@@ -118,6 +119,7 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float,
     material: Material
   ): InstanceId =
+    Ifs4dLevels.requireWithinCeiling(level)
     val hitBias = if material.color.a < OpaqueAlpha then SierpinskiHitBias else 0.0f
     add4D(sierpinski4dType, position, scale, level, floatBits(hitBias),
       eyeW, screenW, rotXW, rotYW, rotZW, material)
@@ -128,6 +130,7 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float,
     material: Material
   ): InstanceId =
+    Ifs4dLevels.requireWithinCeiling(level)
     val hitBias = if material.color.a < OpaqueAlpha then HexadecachoronHitBias else 0.0f
     add4D(hexadecachoron4dType, position, scale, level, floatBits(hitBias),
       eyeW, screenW, rotXW, rotYW, rotZW, material)

@@ -350,6 +350,17 @@
   where it ran out of memory at 8 GiB. The meshes are bit for bit the same. menger-common's
   `merge` gets the same fix at its next release.
 
+- A `menger4d` at level 11 to 14, which the DSL accepts (`ResourceLimits.ifs4dMaxLevel`), no
+  longer loses subtrees (lene/menger#206). Its shader walks the sponge depth-first with a fixed
+  stack of 512 entries, and the 48 generators need `level * 47 + 1` of them: 518 at level 11, 659 at
+  level 14. When a node's children did not fit, the push was skipped without a trace and its whole
+  subtree vanished. The three 4D shaders now size their stack from the level ceiling and the
+  generator count (`IFS4D_STACK_CAPACITY`, checked by a `static_assert`; the ceiling is
+  `Ifs4dLevels.Max`, equal to `IFS4D_MAX_LEVEL` in `MengerGeometryData.h`, which a test keeps in
+  step), no push is skipped any more, and `MengerRenderer` refuses a level above the ceiling
+  instead of rendering it truncated. The `sierpinski4d` and `hexadecachoron4d` stacks held their
+  worst case (57 and 99 entries, of 128 and 200) and shrink to it.
+
 ### Known issues
 
 - With the pinned optix-jni 0.5.0 a cylinder does not receive shadows (it casts them). The fix is

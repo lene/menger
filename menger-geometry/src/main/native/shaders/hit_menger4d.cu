@@ -45,7 +45,9 @@ static __constant__ int menger4d_generator_abssum[48] = {
     3,3,3,3,3,3,3,3, 3,3,3,3,3,3,3,3,
     4,4,4,4,4,4,4,4, 4,4,4,4,4,4,4,4,
 };
-static __constant__ int menger4d_generator_count = 48;
+#define M4D_GENERATOR_COUNT 48
+static_assert(sizeof(menger4d_generators) / sizeof(menger4d_generators[0]) == M4D_GENERATOR_COUNT,
+              "M4D_GENERATOR_COUNT must match the generator table");
 
 // ---- 24 quad faces of a unit tesseract, split into 48 triangles ----
 // From Tesseract.scala faceIndices. Vertex ordering per header above.
@@ -226,7 +228,11 @@ struct M4DEntry {
     int   depth;
 };
 
-#define M4D_MAX_STACK 512
+// Holds the deepest depth-first walk at the level ceiling: pushing a node's children can never
+// overrun, so no push is ever skipped (a skipped push dropped whole subtrees, lene/menger#206).
+#define M4D_MAX_STACK IFS4D_STACK_CAPACITY(M4D_GENERATOR_COUNT)
+static_assert(M4D_MAX_STACK >= IFS4D_MAX_LEVEL * (M4D_GENERATOR_COUNT - 1) + 1,
+              "the menger4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 extern "C" __global__ void __intersection__menger4d() {
     const unsigned int instanceId = optixGetInstanceId();
@@ -290,24 +296,22 @@ extern "C" __global__ void __intersection__menger4d() {
             }
         } else {
             // Push children, filtering by dist_threshold
-            if (top + menger4d_generator_count <= M4D_MAX_STACK) {
-                for (int g = 0; g < menger4d_generator_count; g++) {
-                    if (menger4d_generator_abssum[g] <= m.dist_threshold) continue;
-                    float gx = menger4d_generators[g][0];
-                    float gy = menger4d_generators[g][1];
-                    float gz = menger4d_generators[g][2];
-                    float gw = menger4d_generators[g][3];
-                    float ch = e.half / 3.f;
-                    float d  = ch * 2.f;  // step = child_size = 2 * child_half
-                    stack[top++] = {
-                        e.ox + gx * d,
-                        e.oy + gy * d,
-                        e.oz + gz * d,
-                        e.ow + gw * d,
-                        ch,
-                        e.depth + 1
-                    };
-                }
+            for (int g = 0; g < M4D_GENERATOR_COUNT; g++) {
+                if (menger4d_generator_abssum[g] <= m.dist_threshold) continue;
+                float gx = menger4d_generators[g][0];
+                float gy = menger4d_generators[g][1];
+                float gz = menger4d_generators[g][2];
+                float gw = menger4d_generators[g][3];
+                float ch = e.half / 3.f;
+                float d  = ch * 2.f;  // step = child_size = 2 * child_half
+                stack[top++] = {
+                    e.ox + gx * d,
+                    e.oy + gy * d,
+                    e.oz + gz * d,
+                    e.ow + gw * d,
+                    ch,
+                    e.depth + 1
+                };
             }
         }
     }
