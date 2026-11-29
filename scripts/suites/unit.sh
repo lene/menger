@@ -23,6 +23,10 @@ if ! scripts/test-render-cycle.sh; then
   suite_fail unit 1 "test-render-cycle.sh"
   exit 1
 fi
+if ! scripts/test-render-cycle-spot.sh; then
+  suite_fail unit 1 "test-render-cycle-spot.sh"
+  exit 1
+fi
 if ! scripts/test-sponge-caustics.sh; then
   suite_fail unit 1 "test-sponge-caustics.sh"
   exit 1

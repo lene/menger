@@ -116,7 +116,7 @@ parse_args() {
   done
   [ -n "$SECONDS_TOTAL" ] || die_usage "give --seconds"
   [ -n "$OUT_DIR" ] || die_usage "give --out"
-  TOTAL_FRAMES="$(awk -v t="$SECONDS_TOTAL" -v fps="$FPS" 'BEGIN { print int(t * fps + 0.5) }')"
+  TOTAL_FRAMES="$(cycle_frame_count "$SECONDS_TOTAL" "$FPS")"
   [ "$TOTAL_FRAMES" -ge 1 ] || die_usage "--seconds $SECONDS_TOTAL at $FPS fps is less than one frame"
   resolve_frame_range
 }

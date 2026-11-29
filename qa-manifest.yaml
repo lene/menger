@@ -31,7 +31,8 @@ change_classes:
   unit-scripts:
     - '^scripts/suites/unit\.sh$'
     - '^scripts/test[-_][^/]*\.(sh|py)$'
-    - '^scripts/(check_shadow_tint\.py|experiment-sheet\.sh|render-cycle\.sh)$'
+    - '^scripts/(check_shadow_tint\.py|experiment-sheet\.sh|render-cycle(-spot)?\.sh)$'
+    - '^scripts/lib/'
     - '^scripts/(frame-budget|caustics-validation)/'
     - '^(qa-manifest\.yaml|standards/scripts/qa-runner\.sh|standards/rendering-paths\.txt)$'
 

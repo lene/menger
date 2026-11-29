@@ -157,7 +157,17 @@ launchers, no GPU; part of the unit suite).
   and shows as a grey tile; a rerun keeps the cells that exist, `--force` renders all again.
 - `render-cycle.sh BIN SCENE --seconds T --out DIR [--video FILE]` (menger#185) - the canonical
   render of a looping animation: the frames in chunks, resumable, stopping at the first bad
-  chunk with its log named, then an optional ffmpeg video.
+  chunk with its log named, then an optional ffmpeg video. `--frames FROM:TO` renders a range of
+  the cycle's frames only; `--assemble` checks that all frames exist and makes the video.
+- `render-cycle-spot.sh BIN SCENE --seconds T --out DIR [--instances 4] [--video FILE]`
+  (menger#189) - the same cycle on N spot instances at once: the frames split into contiguous
+  parts, each rendered by `render-cycle.sh` on an instance that gets the locally staged build and
+  the map by rsync (no build on the instance), the frames brought home every minute, a part
+  whose instance is lost goes again for its missing frames, every instance terminated on every
+  way out (`--reap` after a hard kill), the video made locally. `--dry-run` prints the plan and
+  the estimates. Offline test: `test-render-cycle-spot.sh` (fake launcher and app, no AWS).
+  `nvidia-spot.sh` has `--launch-only`, `--no-build` and `NVIDIA_SPOT_TERRAFORM_DIR` (one
+  terraform state per instance) for it.
 
 ## Usage Patterns
 

@@ -39,6 +39,14 @@
 
 ### Added
 
+- `scripts/render-cycle-spot.sh` (menger#189): one render cycle on N spot instances at once (default
+  4), each rendering a contiguous part of the frames from the locally staged build, the frames
+  brought home while they are made, a part whose instance is lost rendered again for its missing
+  frames, every instance terminated on every way out, the video made locally. `render-cycle.sh`
+  gets `--frames FROM:TO` and `--assemble`; `nvidia-spot.sh` gets `--launch-only`, `--no-build`
+  (terraform variable `build_menger`) and `NVIDIA_SPOT_TERRAFORM_DIR` (one terraform state per
+  instance). Tested offline (`scripts/test-render-cycle-spot.sh`, fake launcher and app).
+
 - `Sun.fromEnvMap(path)` (menger-toplevel#115; the names `Sun.fromEnvMap` and
   `Sun.measuredFromEnvMap` decided by user 2026-11-15: "The names are approved."): the sun of an environment map as a `Sun`
   key light.

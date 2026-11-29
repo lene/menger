@@ -152,6 +152,29 @@ Output files are saved to `./artifacts/` (override with `--retrieve-to DIR`).
 
 After the command completes, the instance auto-terminates.
 
+### A whole render cycle on several instances
+
+`scripts/render-cycle-spot.sh` renders one cycle (`scripts/render-cycle.sh`, menger#185) on N
+instances at once (default 4) and brings every frame home. The staged build
+(`menger-app/target/universal/stage`, with the optix-jni jar in its `lib/`) and the HDRI are
+shipped by rsync: nothing is built on the instance.
+
+```bash
+AWS_PROFILE=personal scripts/render-cycle-spot.sh \
+  menger-app/target/universal/stage/bin/menger-app examples.dsl.ladder.DimensionLadder \
+  --seconds 180 --texture-dir /path/to/menger --hdri assets/hdri/kiara_4_mid-morning_8k.hdr \
+  --out out/ladder --video ladder.mp4 --dry-run
+```
+
+`--dry-run` prints the parts, the estimated wall time and cost, and launches nothing; leave it
+out to render. Needs a spot quota of N x 4 vCPUs for G instances in the region. The frames are
+fetched every minute, a part whose instance was interrupted goes again on a new instance for its
+missing frames only, and every instance is terminated however the run ends (Ctrl-C included).
+After a `kill -9` or a power loss: `scripts/render-cycle-spot.sh --reap --out out/ladder`, and
+check `aws ec2 describe-instances` for the tag `Project=menger-nvidia-dev`. `--cost-profile` takes
+the table of `frame-budget.sh` so that the parts cost the same instead of having the same number of
+frames.
+
 ### Interactive session
 
 Without `--command`, the script opens an SSH session with X11 forwarding. You can run

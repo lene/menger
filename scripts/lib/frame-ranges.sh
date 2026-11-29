@@ -24,3 +24,6 @@ missing_frame_ranges() {
 count_frames_in_ranges() {
   awk -F: '{ n += $2 - $1 } END { print n + 0 }'
 }
+
+# cycle_frame_count <seconds> <fps>: F = round(seconds x fps), the number of frames of a cycle.
+cycle_frame_count() { awk -v t="$1" -v fps="$2" 'BEGIN { print int(t * fps + 0.5) }'; }

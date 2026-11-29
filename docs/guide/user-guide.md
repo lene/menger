@@ -1365,6 +1365,11 @@ and `--chunk` (default 60) change the frame rate and the chunk size; without `--
 the ffmpeg command. The built-in video export (`--video` of the app) writes 24 frames per second
 for now (menger#181), which is why the frames are encoded with ffmpeg.
 
+`--frames FROM:TO` renders only those global frames (TO excluded; the chunks stay on the global
+grid), and `--assemble` renders nothing but checks that all frames exist in `--out` and makes
+the video: together they let several machines render parts of one cycle. `scripts/render-cycle-spot.sh`
+does that on spot instances (see the cloud guide).
+
 ---
 
 ### 360 Video Backgrounds -- *Sprint 27*
