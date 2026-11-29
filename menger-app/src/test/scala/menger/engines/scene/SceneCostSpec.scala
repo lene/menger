@@ -39,6 +39,16 @@ class SceneCostSpec extends AnyFlatSpec with Matchers:
     fits(glass, accumulation = 8) shouldBe true
     fits(glass, accumulation = 9) shouldBe false
 
+  it should "count three renders for a fractional sponge inside the refractive switch's band" in:
+    val inBand = sponge(1.5f, Some(Material.Glass.copy(ior = 1.06f)))
+    SceneCost.rendersPerFrame(List(inBand), 1) shouldBe 3
+    SceneCost.rendersPerFrame(List(inBand, inBand), 1) shouldBe 9
+
+  it should "count both sides of a sponge inside the band in the triangles it holds" in:
+    val clear = sponge(1.5f, Some(Material.Glass))
+    SceneCost.triangles(sponge(1.5f, Some(Material.Glass.copy(ior = 1.06f)))) shouldBe
+      2 * SceneCost.triangles(clear)
+
   it should "bound caustics photons per frame" in:
     fits(List(sponge(1f)), caustics = SceneCost.CausticsLoad(500_000L, 20L)) shouldBe true
     fits(List(sponge(1f)), caustics = SceneCost.CausticsLoad(10_000_000L, 1000L)) shouldBe

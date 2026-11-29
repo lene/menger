@@ -115,6 +115,25 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     val spec = ObjectSpecParser.parse("type=sponge-recursive-ias:level=2").toOption.get
     builder.calculateInstanceCount(List(spec)) shouldBe 1L
 
+  // The band of the refractive switch (LevelMixing): a plain and a refractive drawing.
+  private def bandSponge(level: String) =
+    ObjectSpecParser.parse(s"type=sponge:level=$level:material=glass:ior=1.06").toOption.get
+
+  it should "count the plain and the two refractive levels of a fractional sponge in the band" in:
+    builder.calculateInstanceCount(List(bandSponge("1.5"))) shouldBe 3L
+
+  it should "count the plain and the refractive drawing of a whole-level sponge in the band" in:
+    builder.calculateInstanceCount(List(bandSponge("2"))) shouldBe 2L
+
+  it should "count both sides of a fractional 4D sponge in the band" in:
+    val spec = ObjectSpecParser.parse(
+      "type=tesseract-sponge:level=1.5:material=glass:ior=1.06").toOption.get
+    builder.calculateInstanceCount(List(spec)) shouldBe 4L
+
+  it should "count a fractional sponge above the band as its two levels" in:
+    val spec = ObjectSpecParser.parse("type=sponge:level=1.5:material=glass").toOption.get
+    builder.calculateInstanceCount(List(spec)) shouldBe 2L
+
   // === validate: instance count ===
 
   "TriangleMeshSceneBuilder.validate" should "reject too many instances" in:

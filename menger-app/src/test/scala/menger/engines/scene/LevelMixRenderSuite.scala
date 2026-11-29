@@ -95,6 +95,51 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
     ))
     meanDifference(mixed, expected) should be < SameImage
 
+  // Inside the band of the refractive switch (lene/optix-jni#137) the object is drawn on both
+  // sides of it and the frame is the mix of the two, by the refractive share. The sides cannot be
+  // built alone (any IOR between them is in the band), so they are compared to the object at the
+  // band's two edges, where it is drawn as before: its plain side and its refractive side only
+  // differ from those in the IOR itself, which the plain path does not use and the refractive
+  // path bends the light by.
+  private def bandSponge(level: Float, ior: Float) =
+    spec(s"type=sponge:level=$level:size=1.5:material=glass:ior=$ior")
+
+  // Mean per-channel difference, 0..255, allowed for a different IOR on the refractive side.
+  private val SameLook = 1.5
+
+  "A fractional sponge inside the band of the refractive switch" should
+    "render as the mix of the object at the band's edges" taggedAs Slow in:
+      val ior = 1.07f
+      val share = LevelMixing.refractiveShare(menger.common.Material.Glass.copy(ior = ior)).toDouble
+      share should be > 0.0
+      share should be < 1.0
+      val mixed = render(List(bandSponge(1.25f, ior)))
+      renderer.levelMixCount shouldBe 1
+      val plain = render(List(bandSponge(1.25f, LevelMixing.BlendFromIor)))
+      val refractive = render(List(bandSponge(1.25f, LevelMixing.BlendToIor)))
+      renderer.levelMixCount shouldBe 1
+      meanDifference(plain, refractive) should be > (4 * SameLook)
+      val expected = LevelMix.mix(Seq((plain, 1.0 - share), (refractive, share)))
+      meanDifference(mixed, expected) should be < SameLook
+
+  it should "show one side only at each edge of the band" taggedAs Slow in:
+    val belowEdge = render(List(bandSponge(1.25f, LevelMixing.BlendFromIor + 1e-4f)))
+    val plain = render(List(bandSponge(1.25f, LevelMixing.BlendFromIor)))
+    meanDifference(belowEdge, plain) should be < SameLook
+    val aboveEdge = render(List(bandSponge(1.25f, LevelMixing.BlendToIor - 1e-4f)))
+    val refractive = render(List(bandSponge(1.25f, LevelMixing.BlendToIor)))
+    meanDifference(aboveEdge, refractive) should be < SameLook
+
+  it should "change continuously through the band" taggedAs Slow in:
+    val steps = 6
+    val iors = (0 to steps).map(i =>
+      LevelMixing.BlendFromIor + (LevelMixing.BlendToIor - LevelMixing.BlendFromIor) * i / steps)
+    val images = iors.map(ior => render(List(bandSponge(1.25f, ior))))
+    val whole = meanDifference(images.head, images.last)
+    val largestStep = images.zip(images.tail).map((a, b) => meanDifference(a, b)).max
+    info(f"whole band $whole%.2f, largest of $steps steps $largestStep%.2f")
+    largestStep should be < (0.6 * whole)
+
   // The 2^k case. The two sponges sit on the view axis, so the back one's centre hole shows
   // through the front one's only when both are at their upper level: a cross term, which a
   // first-order mix (k + 1 renders, each object changed alone) misses. Compared where the cross

@@ -360,6 +360,17 @@
   step), no push is skipped any more, and `MengerRenderer` refuses a level above the ceiling
   instead of rendering it truncated. The `sierpinski4d` and `hexadecachoron4d` stacks held their
   worst case (57 and 99 entries, of 128 and 200) and shrink to it.
+- A material whose IOR crosses the refractive switch (1.05) no longer pops (lene/optix-jni#137;
+  menger only, no optix-jni release needed). A breath from metal into glass jumped there: the
+  shader takes the refraction path and the sponge goes from fading its hole caps in one render to
+  two whole levels mixed by the renderer. Within a band of IOR round the switch (1.025 to 1.10)
+  an object is now drawn on both sides, its plain side and its refractive side, and the renderer
+  mixes the two renders by a smoothstep of the IOR (`LevelMixing.BlendFromIor`/`BlendToIor`).
+  `LevelMix` takes any number of alternatives per object (`alternativeWorlds`). In the band the
+  frame costs one render more (three instead of two for a fractional sponge, two instead of one
+  for a whole level) and the object's triangles are held twice. A `sponge`, `tesseract-sponge`
+  or `n-sponge` with an IOR outside the band, and every other object type, renders as before
+  (`sponge-recursive-ias` and the instanced 4D fractals keep the sharp switch).
 
 ### Known issues
 

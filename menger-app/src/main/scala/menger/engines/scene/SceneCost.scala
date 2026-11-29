@@ -94,13 +94,20 @@ object SceneCost:
     if ObjectType.isNdSponge(spec.objectType) then Some(ndSpongeTriangles(spec, _, budget))
     else levelTriangles.get(ObjectType.normalize(spec.objectType))
 
+  // An object in the band of the refractive switch is held as its plain and its refractive side
+  // (LevelMixing), each with the levels of the object.
+  private val BothSides = 2L
+
   private def meshTriangles(spec: ObjectSpec, budget: Long): Long =
     val byLevel = for
       estimate <- trianglesAtLevel(spec, budget)
       level    <- spec.level
     yield
       val lower = level.floor.toInt
-      if level == level.floor then estimate(lower) else estimate(lower) + estimate(lower + 1)
+      val held =
+        if level == level.floor then estimate(lower) else estimate(lower) + estimate(lower + 1)
+      if LevelMixing.blends(MaterialExtractor.extract(spec)) then saturatingTimes(held, BothSides)
+      else held
     byLevel.getOrElse(spec.meshData.map(_.indices.length.toLong / 3).getOrElse(0L))
 
   /** The triangles of each object of a scene. */
@@ -110,8 +117,11 @@ object SceneCost:
   /** Whole renders per displayed frame: one per level-mix world, each repeated per accumulation
     * frame. */
   def rendersPerFrame(specs: List[ObjectSpec], accumulation: Int): Long =
-    val mixed = specs.count(spec => LevelMixing.appliesTo(spec.level, MaterialExtractor.extract(spec)))
-    val worlds = if mixed == 0 then 1 else LevelMix.worlds(Vector.fill(mixed)(0.5f)).size
+    val alternatives = specs.map(spec =>
+      LevelMixing.alternativeCount(spec.level, MaterialExtractor.extract(spec))).filter(_ > 0)
+    val worlds =
+      if alternatives.isEmpty then 1
+      else LevelMix.alternativeWorlds(alternatives.map(n => Vector.fill(n)(1.0 / n)).toVector).size
     worlds.toLong * math.max(1, accumulation).toLong
 
   def edgeTubeSpongeLevel(specs: List[ObjectSpec]): Int =

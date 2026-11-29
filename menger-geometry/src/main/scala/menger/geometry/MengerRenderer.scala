@@ -74,7 +74,7 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     * in-place level animation; nothing happens for an instance of no level mix. */
   def setLevelMixFraction(instanceId: InstanceId, fraction: Float): Unit =
     val _ = levelMixes.updateAndGet(_.map(mix =>
-      if mix.contains(instanceId) then mix.copy(fraction = fraction) else mix))
+      if mix.contains(instanceId) then mix.withFraction(fraction) else mix))
 
   def levelMixCount: Int = levelMixes.get().size
 
@@ -94,12 +94,11 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
   // object, mixed with the combinations' weights -- in one native call (optix-jni's renderMix,
   // menger#85), which keeps the passes' images on the native side.
   private def renderLevelMixes(size: ImageSize, mixes: List[LevelMix]): Optional[RenderResult] =
-    val ids = mixes.flatMap(m => m.lower ++ m.upper).toArray
-    val passes = LevelMix.worlds(mixes.map(_.fraction).toVector).map { (upper, weight) =>
-      val visible = mixes.zip(upper).flatMap { (mix, showUpper) =>
-        mix.lower.map(_ => !showUpper) ++ mix.upper.map(_ => showUpper)
-      }
-      MixPass(visible.toArray, weight)
+    val ids = mixes.flatMap(_.instances).toArray
+    val passes = LevelMix.alternativeWorlds(mixes.map(_.alternatives.map(_._2)).toVector).map {
+      (chosen, weight) =>
+        val visible = mixes.zip(chosen).flatMap((mix, alternative) => mix.visibility(alternative))
+        MixPass(visible.toArray, weight)
     }
     renderMix(size, ids, passes.toArray)
 
