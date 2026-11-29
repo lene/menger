@@ -5,13 +5,13 @@
 GLOBAL_FRAME_PATTERN='f_%05d.png'
 
 # missing_frame_ranges <frames dir> <from> <to>: the frames FROM (inclusive) to TO (exclusive) that
-# do not exist as files, as contiguous half-open ranges "A:B", one per line; nothing if all exist.
+# do not exist as non-empty files, as contiguous half-open ranges "A:B", one per line; nothing if all exist.
 missing_frame_ranges() {
   local dir="$1" from="$2" to="$3" i name run_start=""
   for ((i = from; i < to; i++)); do
     # shellcheck disable=SC2059
     printf -v name "$GLOBAL_FRAME_PATTERN" "$i"
-    if [ -f "$dir/$name" ]; then
+    if [ -s "$dir/$name" ]; then
       if [ -n "$run_start" ]; then echo "$run_start:$i"; run_start=""; fi
     elif [ -z "$run_start" ]; then
       run_start="$i"

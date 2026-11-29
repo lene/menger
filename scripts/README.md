@@ -164,7 +164,9 @@ launchers, no GPU; part of the unit suite).
   parts, each rendered by `render-cycle.sh` on an instance that gets the locally staged build and
   the map by rsync (no build on the instance), the frames brought home every minute, a part
   whose instance is lost goes again for its missing frames, every instance terminated on every
-  way out (`--reap` after a hard kill), the video made locally. `--dry-run` prints the plan and
+  way out (workers end their own; `--reap` and an AWS-side check by run tag after a hard kill; a
+  lock per `--out`; `--deadman-test` verifies the instances' own shutdown timer), the video
+  made locally. `--dry-run` prints the plan and
   the estimates. Offline test: `test-render-cycle-spot.sh` (fake launcher and app, no AWS).
   `nvidia-spot.sh` has `--launch-only`, `--no-build` and `NVIDIA_SPOT_TERRAFORM_DIR` (one
   terraform state per instance) for it.

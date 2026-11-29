@@ -4,23 +4,28 @@
 # spot instance, the frames are brought home while they are made, and the video is made locally.
 #
 # Usage:
-#   scripts/render-cycle-spot.sh BIN SCENE --seconds T --out DIR
+#   scripts/render-cycle-spot.sh BIN SCENE --seconds T --hdri RELPATH --out DIR
 #       [--instances 4] [--fps 30] [--chunk 60] [--width 1920] [--height 1080]
-#       [--timeout-per-frame SECONDS] [--texture-dir DIR] [--hdri RELPATH] [--video FILE]
+#       [--timeout-per-frame SECONDS] [--texture-dir DIR] [--video FILE]
 #       [--cost-profile FILE] [--price-per-hour 0.31] [--region eu-central-1]
-#       [--availability-zone AZ] [--aws-profile NAME] [--sync-seconds 60] [--max-attempts 3]
-#       [--retry-delay 60] [--launch-timeout 1800] [--max-hours 24] [--dry-run]
-#   scripts/render-cycle-spot.sh --reap --out DIR
+#       [--availability-zones a,b,c] [--aws-profile NAME] [--sync-seconds 60]
+#       [--max-attempts 3] [--retry-delay 60] [--launch-timeout 1800] [--max-minutes N]
+#       [--no-disk-check] [--dry-run]
+#   scripts/render-cycle-spot.sh --reap --out DIR [--discard-stranded]
+#   scripts/render-cycle-spot.sh --deadman-test MINUTES --out DIR [--region R] [--aws-profile P]
 #
 #   BIN SCENE --seconds --fps --chunk --width --height --timeout-per-frame --texture-dir --hdri
-#                  --video   as for render-cycle.sh. BIN is the staged launcher
-#                  (menger-app/target/universal/stage/bin/menger-app); its whole stage directory
-#                  is shipped to the instances, so what renders is the build you made locally
-#                  (its optix-jni jar included), not a build on the instance
+#                  --video   as for render-cycle.sh; --hdri must be given (the default of
+#                  render-cycle.sh is the 4k sunrise map, which is never what the ladder needs).
+#                  BIN is the staged launcher (menger-app/target/universal/stage/bin/menger-app);
+#                  its whole stage directory is shipped to the instances, so what renders is the
+#                  build you made locally (its optix-jni jar included), not a build on the instance
 #   --out DIR      the frames (frames/f_%05d.png, global numbering) and run.params as for
 #                  render-cycle.sh, and spot/ for this launcher: spot/tf/<part>/ the terraform
-#                  state of each instance, spot/part_<part>.log and spot/part_<part>/attempt<a>/
-#                  (launch.log, run.sh, the instance's logs), spot/attempts.tsv
+#                  state of each instance, spot/run.log, spot/part_<part>.log and
+#                  spot/part_<part>/attempt<a>/ (launch.log, run.sh, the instance's logs),
+#                  spot/attempts.tsv, spot/run-ids, spot/target (region, zones, profile of the
+#                  first run: a rerun with others is refused), spot/lock
 #   --instances N  parts and instances (positive integer, default 4); the parts are contiguous,
 #                  their borders on chunk borders (a part is at least one chunk)
 #   --cost-profile FILE  per-frame render times by t (lines "t ms" or the table rows of
@@ -29,34 +34,58 @@
 #   --price-per-hour P   the spot price for the cost estimate (default 0.31, eu-central-1a on
 #                  2026-11-28; the real price is on the AWS bill)
 #   --region R     (default eu-central-1, where the AMI in scripts/ami-registry.tsv is);
-#                  --availability-zone, --aws-profile as for nvidia-spot.sh
+#                  --availability-zones deals the zones out to the parts round robin (and sets
+#                  the region); --aws-profile reaches every terraform and aws call, the
+#                  terminations included
 #   --sync-seconds S  bring the finished frames home every S seconds (default 60): an
 #                  interruption loses at most the chunk being rendered and S seconds of finished ones
 #   --max-attempts N  launches per part (default 3, --retry-delay S apart): a part whose instance
 #                  was interrupted or lost, or whose render failed, goes again on a new instance
 #                  and renders only the frames that are not home yet
-#   --launch-timeout S  one launch (spot request, boot, ssh) may take S seconds (default 1800)
-#   --max-hours H  each instance shuts itself down after H hours (default 24), in case this
-#                  script dies without terminating it: a dead-man timer, best effort
+#   --launch-timeout S  one launch (spot request, boot, ssh) may take S seconds (default 1800);
+#                  the spot request itself expires after that and ten minutes
+#   --max-minutes N  the most an instance may live: it shuts itself down N minutes after boot
+#                  (a dead-man timer armed in user-data, so it exists without any ssh; the spot
+#                  request terminates on shutdown) and the wait for its render ends then.
+#                  Default per part: twice its estimate and an hour
+#   --no-disk-check  do not require free space for the frames still to come (about 4 MB each at 1080p)
 #   --dry-run      print the parts, the estimates and the commands, launch nothing
-#   --reap         terminate every instance with a state under DIR/spot/tf (after this script was
-#                  killed with SIGKILL, or the power went); nothing else
+#   --reap         terminate every instance with a state or a marker under DIR/spot, then look
+#                  AWS-side for spot requests and instances tagged with a run of this DIR and
+#                  cancel and terminate those; refuses while a run holds spot/lock, and while a
+#                  part has frames stranded on its instance (fetch them, or --discard-stranded)
+#   --deadman-test MINUTES  launch one instance with the timer set to MINUTES, ship nothing, wait
+#                  for it to end itself and say whether AWS shows it terminated or stopped: run
+#                  it once before the first real render (about $0.05)
 #
-# Every instance is terminated on every way out: a part that ends, fails or gives up terminates
-# its own; INT, TERM and HUP (Ctrl-C) stop the workers, bring home what is finished, terminate
-# all and exit 128 plus the signal (130 for Ctrl-C); the exit trap does the same for any other
-# exit. A termination that fails is reported with the command that does it by hand and makes the
+# Every instance is ended on every way out. A part that ends, fails or gives up terminates its own.
+# Each worker is a subshell with an exit trap that terminates its instance, so a worker that dies
+# for any reason does not leave one billing; it also stops when the launcher is gone (kill -9),
+# within a sync period. INT, TERM and HUP (Ctrl-C, a closed terminal) signal each worker once, wait
+# for its whole process tree (terraform stops gracefully on one TERM and loses its state on two),
+# terminate what is left, check AWS-side by the run's tag, and exit 128 plus the signal (130 for
+# Ctrl-C). All output goes to spot/run.log first and cannot fail, so a vanished terminal cannot
+# end the cleanup early. A second run on the same --out is refused while the first holds
+# spot/lock; at its start a run terminates the leftovers of earlier ones, whatever their part
+# numbers. A termination that fails is reported with the command to do it by hand and makes the
 # exit status 1. Running it again with the same --out continues: a part with all its frames home
 # launches nothing.
+#
+# Frames are brought home before an instance is terminated, counted against the instance's own;
+# if some will not come home the instance is kept (the only copy of hours of rendering), named
+# loudly, the run ends with exit 1, and the dead-man timer ends the instance in the end.
 #
 # At the end all F frames are checked (render-cycle.sh --assemble) and the video is made. The
 # summary lists every instance's wall time and its estimated cost.
 #
 # Needs: ssh and rsync; terraform and AWS credentials (via nvidia-spot.sh); a spot vCPU quota
-# for N x 4 vCPUs of G instances; the AMI of scripts/ami-registry.tsv in --region.
-# Environment (for the offline test): SPOT_LAUNCHER (default scripts/nvidia-spot.sh),
-# SPOT_TRANSPORT=ssh|local (local: an instance is a directory that serves as its home).
-# Exit 1: a part gave up, a termination failed, or the assembly failed. Exit 2: bad arguments.
+# for N x 4 vCPUs of G instances (a warning if it can be read and is less); the AMI of
+# scripts/ami-registry.tsv in --region; free disk space for the frames.
+# Environment (for the offline test): SPOT_LAUNCHER (default scripts/nvidia-spot.sh), AWS_CLI
+# (default aws), SPOT_TRANSPORT=ssh|local (local: an instance is a directory that serves as its
+# home), and the timings named at the top of the script.
+# Exit 1: a part gave up, frames stranded, a termination failed, or the assembly failed.
+# Exit 2: bad arguments.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_FILE="${BASH_SOURCE[0]}"
@@ -79,15 +108,29 @@ DEFAULT_SYNC_SECONDS=60
 DEFAULT_MAX_ATTEMPTS=3
 DEFAULT_RETRY_DELAY=60
 DEFAULT_LAUNCH_TIMEOUT=1800
-DEFAULT_MAX_HOURS=24
 # The mean of the T4 on the dimension ladder (frame-budget.md, 2026-11-28), for the estimate
 # when there is no --cost-profile.
 ESTIMATE_SECONDS_PER_FRAME=14.0
 BOOT_OVERHEAD_HOURS=0.2
 UNREACHABLE_LIMIT=5
+SYNC_FAIL_LIMIT=5
+SYNC_RETRIES=3
+SYNC_RETRY_SECONDS="${SYNC_RETRY_SECONDS:-10}"           # the offline test shortens these
+STRAND_GRACE_SECONDS="${STRAND_GRACE_SECONDS:-120}"
+DEADLINE_SLACK_SECONDS="${DEADLINE_SLACK_SECONDS:-1800}"
+WORKER_STOP_SECONDS="${WORKER_STOP_SECONDS:-180}"
+DEADMAN_POLL_SECONDS="${DEADMAN_POLL_SECONDS:-20}"
+RSYNC_TIMEOUT_SECONDS=120
+SPOT_VALID_SLACK_MINUTES=10
+# A 1080p PNG of the ladder is a few MB; the disk check wants 120 % of this per frame still to come.
+ESTIMATED_FRAME_BYTES_1080P=4194304
+DISK_MARGIN_PERCENT=120
+SPOT_VCPUS_PER_INSTANCE=4
+SPOT_QUOTA_CODE=L-3819A6DF
+AWS_CLI="${AWS_CLI:-aws}"
 SECONDS_PER_HOUR=3600
 TERMINATE_TRIES=3
-TERMINATE_RETRY_SECONDS="${TERMINATE_RETRY_SECONDS:-10}"   # the offline test shortens it
+TERMINATE_RETRY_SECONDS="${TERMINATE_RETRY_SECONDS:-10}"
 SSH_USER=ubuntu
 REMOTE_ROOT="split"
 SPOT_LAUNCHER="${SPOT_LAUNCHER:-$SCRIPT_DIR/nvidia-spot.sh}"
@@ -99,29 +142,49 @@ SSH_OPTIONS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogL
 
 parse_args() {
   case "${1:-}" in -h | --help) usage 0 ;; esac
-  REAP=false
-  if [ "${1:-}" = "--reap" ]; then
-    REAP=true; shift
-  else
-    [ "$#" -ge 2 ] || usage 2
-    BIN="$1"; SCENE="$2"; shift 2
-  fi
-  SECONDS_TOTAL=""; OUT_DIR=""; VIDEO=""; HDRI=$DEFAULT_HDRI; COST_PROFILE=""; DRY_RUN=false
+  MODE=run
+  case "${1:-}" in
+    --reap) MODE=reap; shift ;;
+    --deadman-test)
+      need_values 1 "$@"; positive_integer "$@"
+      MODE=deadman; DEADMAN_MINUTES="$2"; shift 2 ;;
+    *)
+      [ "$#" -ge 2 ] || usage 2
+      BIN="$1"; SCENE="$2"; shift 2 ;;
+  esac
+  SECONDS_TOTAL=""; OUT_DIR=""; VIDEO=""; HDRI=$DEFAULT_HDRI; HDRI_GIVEN=false; COST_PROFILE=""; DRY_RUN=false
   INSTANCES=$DEFAULT_INSTANCES; FPS=$DEFAULT_FPS; CHUNK=$DEFAULT_CHUNK; WIDTH=$DEFAULT_WIDTH
   HEIGHT=$DEFAULT_HEIGHT; TIMEOUT_PER_FRAME=$DEFAULT_TIMEOUT_PER_FRAME
-  PRICE_PER_HOUR=$DEFAULT_PRICE_PER_HOUR; REGION=$DEFAULT_REGION; AVAILABILITY_ZONE=""
-  AWS_PROFILE_NAME=""; SYNC_SECONDS=$DEFAULT_SYNC_SECONDS; MAX_ATTEMPTS=$DEFAULT_MAX_ATTEMPTS
-  RETRY_DELAY=$DEFAULT_RETRY_DELAY; LAUNCH_TIMEOUT=$DEFAULT_LAUNCH_TIMEOUT; MAX_HOURS=$DEFAULT_MAX_HOURS
+  PRICE_PER_HOUR=$DEFAULT_PRICE_PER_HOUR; REGION=$DEFAULT_REGION; ZONES=""; MAX_MINUTES=""
+  AWS_PROFILE_NAME="${AWS_PROFILE:-}"; SYNC_SECONDS=$DEFAULT_SYNC_SECONDS; MAX_ATTEMPTS=$DEFAULT_MAX_ATTEMPTS
+  RETRY_DELAY=$DEFAULT_RETRY_DELAY; LAUNCH_TIMEOUT=$DEFAULT_LAUNCH_TIMEOUT
+  CHECK_DISK=true; DISCARD_STRANDED=false
   TEXTURE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
   while [ "$#" -gt 0 ]; do
     parse_option "$@"
     shift "$OPTION_ARGS"
   done
   [ -n "$OUT_DIR" ] || die_usage "give --out"
-  $REAP && return 0
+  RUN_LOG="$OUT_DIR/spot/run.log"
+  [ -z "$AWS_PROFILE_NAME" ] || export AWS_PROFILE="$AWS_PROFILE_NAME"   # every terraform and aws call, the terminations included
+  set_zones
+  [ "$MODE" = run ] || return 0
   [ -n "$SECONDS_TOTAL" ] || die_usage "give --seconds"
+  $HDRI_GIVEN || die_usage "give --hdri (the default is the 4k sunrise map; the dimension ladder needs assets/hdri/kiara_4_mid-morning_8k.hdr)"
   TOTAL_FRAMES="$(cycle_frame_count "$SECONDS_TOTAL" "$FPS")"
   [ "$TOTAL_FRAMES" -ge 1 ] || die_usage "--seconds $SECONDS_TOTAL at $FPS fps is less than one frame"
+}
+
+# ZONE_LIST from --availability-zones; the region is the zones' (their letter dropped).
+set_zones() {
+  ZONE_LIST=()
+  [ -n "$ZONES" ] || return 0
+  IFS=',' read -r -a ZONE_LIST <<< "$ZONES"
+  local zone
+  for zone in "${ZONE_LIST[@]}"; do
+    [ "${zone%?}" = "${ZONE_LIST[0]%?}" ] || die_usage "--availability-zones $ZONES: the zones are in different regions"
+  done
+  REGION="${ZONE_LIST[0]%?}"
 }
 
 # Sets one option from "$@" and OPTION_ARGS, the number of arguments it used.
@@ -139,7 +202,7 @@ parse_option() {
     --sync-seconds) positive_integer "$@"; SYNC_SECONDS="$2" ;;
     --max-attempts) positive_integer "$@"; MAX_ATTEMPTS="$2" ;;
     --launch-timeout) positive_integer "$@"; LAUNCH_TIMEOUT="$2" ;;
-    --max-hours) positive_integer "$@"; MAX_HOURS="$2" ;;
+    --max-minutes) positive_integer "$@"; MAX_MINUTES="$2" ;;
     --retry-delay) need_values 1 "$@"; [[ "$2" =~ ^[0-9]+$ ]] || die_usage "--retry-delay must be seconds, got '$2'"
       RETRY_DELAY="$2" ;;
     --out) need_values 1 "$@"; OUT_DIR="$2" ;;
@@ -147,13 +210,15 @@ parse_option() {
     --video) need_values 1 "$@"; VIDEO="$2" ;;
     --cost-profile) need_values 1 "$@"; COST_PROFILE="$2" ;;
     --region) need_values 1 "$@"; REGION="$2" ;;
-    --availability-zone) need_values 1 "$@"; AVAILABILITY_ZONE="$2" ;;
+    --availability-zone | --availability-zones) need_values 1 "$@"; ZONES="$2" ;;
     --aws-profile) need_values 1 "$@"; AWS_PROFILE_NAME="$2" ;;
     --hdri)
       need_values 1 "$@"
       case "$2" in /* | *..*) die_usage "--hdri must be a relative path without '..', got '$2'" ;; esac
-      HDRI="$2" ;;
+      HDRI="$2"; HDRI_GIVEN=true ;;
     --dry-run) DRY_RUN=true; OPTION_ARGS=1 ;;
+    --no-disk-check) CHECK_DISK=false; OPTION_ARGS=1 ;;
+    --discard-stranded) DISCARD_STRANDED=true; OPTION_ARGS=1 ;;
     *) die_usage "unknown option: $1" ;;
   esac
 }
@@ -255,41 +320,128 @@ compute_parts() {
 
 # ---- paths and logging ----
 
-spot_dir() { echo "$OUT_DIR/spot"; }
 tf_dir() { echo "$OUT_DIR/spot/tf/$1"; }
 live_marker() { echo "$OUT_DIR/spot/part_$1.live"; }
+stranded_marker() { echo "$OUT_DIR/spot/part_$1.stranded"; }
 host_file() { echo "$OUT_DIR/spot/part_$1.host"; }
 part_log() { echo "$OUT_DIR/spot/part_$1.log"; }
 attempt_dir() { echo "$OUT_DIR/spot/part_$1/attempt$2"; }
 frames_dir() { echo "$OUT_DIR/frames"; }
 
-say() { # say <part> <message...>: to the terminal and the part's log
+# Output that cannot fail. After a hangup the terminal is gone and a write to it fails; under
+# errexit that ended the cleanup at its first message, before any instance was terminated. The run
+# log gets every line first, the terminal what it still takes.
+emit() {
+  printf '%s\n' "$1" >> "$RUN_LOG" 2> /dev/null || true
+  printf '%s\n' "$1" 2> /dev/null || true
+  return 0
+}
+warn() {
+  printf '%s\n' "$1" >> "$RUN_LOG" 2> /dev/null || true
+  printf '%s\n' "$1" >&2 2> /dev/null || true
+  return 0
+}
+emit_lines() {
+  local line
+  while IFS= read -r line; do emit "$line"; done
+}
+
+say() { # say <part> <message...>: to the terminal, the run log and the part's log
   local part="$1" line
   shift
   line="[part $part $(date +%H:%M:%S)] $*"
-  echo "$line"
-  echo "$line" >> "$(part_log "$part")"
+  printf '%s\n' "$line" >> "$(part_log "$part")" 2> /dev/null || true
+  emit "$line"
 }
 
-part_missing() { missing_frame_ranges "$(frames_dir)" "${PART_FROM[$1]}" "${PART_TO[$1]}"; }
+# ---- children: one at a time, waited for, so that a signal is handled at once ----
 
-# ---- the instance: launcher and transport ----
+CHILD_PID=""
 
-spot_launcher() { # spot_launcher <part> <launcher arguments...>
-  local part="$1"
-  shift
-  NVIDIA_SPOT_TERRAFORM_DIR="$(tf_dir "$part")" "$SPOT_LAUNCHER" "$@"
+# run_child <command...>: the command in the background and waited for. A trap runs as soon as the
+# signal comes, not when a foreground command ends. Its stdin is the caller's.
+run_child() {
+  local status=0
+  "$@" <&0 &
+  CHILD_PID=$!
+  wait "$CHILD_PID" || status=$?
+  CHILD_PID=""
+  return "$status"
 }
+
+nap() { run_child sleep "$1"; }
+
+process_running() { [ -r "/proc/$1/status" ] && ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status"; }
+
+any_running() {
+  local pid
+  for pid in "$@"; do process_running "$pid" && return 0; done
+  return 1
+}
+
+descendants() { # descendants <pid>: its children, their children...
+  local child
+  for child in $(pgrep -P "$1" 2> /dev/null || true); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
+# Signals the current child once (timeout passes it on to its group: terraform stops gracefully
+# on one TERM and loses its state on two), waits for the child and everything below it, KILLs
+# what is left after WORKER_STOP_SECONDS.
+stop_child() {
+  local pid="$CHILD_PID" tree waited=0
+  [ -n "$pid" ] || return 0
+  tree="$(descendants "$pid" | paste -sd' ')"
+  kill -TERM "$pid" 2> /dev/null || true
+  # shellcheck disable=SC2086  # a list of pids
+  while any_running "$pid" $tree && [ "$waited" -lt "$WORKER_STOP_SECONDS" ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  # shellcheck disable=SC2086
+  kill -KILL "$pid" $tree 2> /dev/null || true
+  wait "$pid" 2> /dev/null || true
+  CHILD_PID=""
+}
+
+# ---- the instance: launcher, termination, the AWS-side backstop ----
+
+zone_for_part() { # zone_for_part <part>: the zones are dealt out round robin
+  [ "${#ZONE_LIST[@]}" -gt 0 ] || return 0
+  echo "${ZONE_LIST[$(($1 % ${#ZONE_LIST[@]}))]}"
+}
+
+# SPOT_ARGS: region, zone and profile, for every launcher call (the terminations included).
+spot_args() { # spot_args <part>
+  local zone
+  SPOT_ARGS=(--region "$REGION")
+  zone="$(zone_for_part "$1")"
+  [ -z "$zone" ] || SPOT_ARGS+=(--availability-zone "$zone")
+  [ -z "$AWS_PROFILE_NAME" ] || SPOT_ARGS+=(--aws-profile "$AWS_PROFILE_NAME")
+}
+
+# The most an instance may live: --max-minutes, else twice the part's estimate and an hour. It
+# arms the dead-man timer in user-data and bounds the wait for the render.
+part_max_seconds() { # part_max_seconds <part>
+  if [ -n "${SPLIT_MAX_INSTANCE_SECONDS:-}" ]; then echo "$SPLIT_MAX_INSTANCE_SECONDS"
+  elif [ -n "$MAX_MINUTES" ]; then echo "$((MAX_MINUTES * 60))"
+  else echo "$((2 * ${PART_ESTIMATE[$1]:-0} + SECONDS_PER_HOUR))"
+  fi
+}
+part_max_minutes() { echo "$((($(part_max_seconds "$1") + 59) / 60))"; }
 
 # Launches the part's instance, ready and without a build; sets HOST and INSTANCE_ID.
 spot_launch() { # spot_launch <part> <launch log>
   local part="$1" log="$2" arguments ready
-  arguments=(--launch-only --no-build --no-auto-restore --region "$REGION")
-  [ -z "$AVAILABILITY_ZONE" ] || arguments+=(--availability-zone "$AVAILABILITY_ZONE")
-  [ -z "$AWS_PROFILE_NAME" ] || arguments+=(--aws-profile "$AWS_PROFILE_NAME")
+  spot_args "$part"
+  arguments=(--launch-only --no-build --no-auto-restore "${SPOT_ARGS[@]}" --run-id "$RUN_ID"
+    --max-minutes "$(part_max_minutes "$part")" --spot-valid-minutes "$((LAUNCH_TIMEOUT / 60 + SPOT_VALID_SLACK_MINUTES))")
+  [ "$INSTANCES" -le 1 ] || arguments+=(--no-subnet-creation)
   mkdir -p "$(tf_dir "$part")"
   : > "$(live_marker "$part")"   # from before the request: a launch that failed halfway may leave resources
-  timeout "$LAUNCH_TIMEOUT" env NVIDIA_SPOT_TERRAFORM_DIR="$(tf_dir "$part")" "$SPOT_LAUNCHER" \
+  run_child timeout "$LAUNCH_TIMEOUT" env NVIDIA_SPOT_TERRAFORM_DIR="$(tf_dir "$part")" "$SPOT_LAUNCHER" \
     "${arguments[@]}" > "$log" 2>&1 || return 1
   ready="$(grep '^INSTANCE_READY ' "$log" | tail -n 1)"
   [ -n "$ready" ] || return 1
@@ -301,18 +453,62 @@ spot_launch() { # spot_launch <part> <launch log>
 spot_terminate() { # spot_terminate <part>
   local part="$1" try
   [ -e "$(live_marker "$part")" ] || return 0
+  spot_args "$part"
   for ((try = 1; try <= TERMINATE_TRIES; try++)); do
-    if spot_launcher "$part" --terminate > "$OUT_DIR/spot/part_$part.terminate.log" 2>&1; then
+    if NVIDIA_SPOT_TERRAFORM_DIR="$(tf_dir "$part")" "$SPOT_LAUNCHER" --terminate "${SPOT_ARGS[@]}" \
+      > "$OUT_DIR/spot/part_$part.terminate.log" 2>&1; then
       rm -f "$(live_marker "$part")" "$(host_file "$part")"
       return 0
     fi
     sleep "$TERMINATE_RETRY_SECONDS"
   done
-  echo "ERROR: could not terminate the instance of part $part; do it by hand:" >&2
-  echo "  NVIDIA_SPOT_TERRAFORM_DIR=$(tf_dir "$part") $SPOT_LAUNCHER --terminate" >&2
+  warn "ERROR: could not terminate the instance of part $part; do it by hand:"
+  warn "  NVIDIA_SPOT_TERRAFORM_DIR=$(tf_dir "$part") AWS_PROFILE=$AWS_PROFILE_NAME $SPOT_LAUNCHER --terminate ${SPOT_ARGS[*]}"
   : > "$OUT_DIR/spot/terminate_failed"
   return 1
 }
+
+# Independent of terraform's state: every spot request and instance tagged with a run of this
+# --out that still exists is cancelled or terminated and named. Returns 1 if there was anything.
+aws_backstop() {
+  local ids requests instances request instance found=false cancel=() kill=()
+  [ -s "$OUT_DIR/spot/run-ids" ] || return 0
+  if ! command -v "$AWS_CLI" > /dev/null 2>&1; then
+    warn "WARNING: $AWS_CLI is not installed: the AWS-side check for leftovers was not made"
+    return 0
+  fi
+  ids="$(paste -sd, "$OUT_DIR/spot/run-ids")"
+  requests="$("$AWS_CLI" ec2 describe-spot-instance-requests --region "$REGION" \
+    --filters "Name=tag:MengerRun,Values=$ids" "Name=state,Values=open,active" \
+    --query 'SpotInstanceRequests[].[SpotInstanceRequestId,InstanceId]' --output text 2>&1)" \
+    || { warn "WARNING: the AWS-side check of spot requests failed: $requests"; return 1; }
+  instances="$("$AWS_CLI" ec2 describe-instances --region "$REGION" \
+    --filters "Name=tag:MengerRun,Values=$ids" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+    --query 'Reservations[].Instances[].InstanceId' --output text 2>&1)" \
+    || { warn "WARNING: the AWS-side check of instances failed: $instances"; return 1; }
+  while read -r request instance; do
+    [ -n "$request" ] || continue
+    cancel+=("$request")
+    if [ -n "${instance:-}" ] && [ "$instance" != None ]; then kill+=("$instance"); fi
+  done <<< "$requests"
+  for instance in $instances; do kill+=("$instance"); done
+  if [ "${#cancel[@]}" -gt 0 ]; then
+    found=true
+    warn "ERROR: spot requests of this run still exist: ${cancel[*]}; cancelling"
+    "$AWS_CLI" ec2 cancel-spot-instance-requests --region "$REGION" --spot-instance-request-ids "${cancel[@]}" > /dev/null 2>&1 \
+      || warn "  cancelling failed; do it by hand: aws ec2 cancel-spot-instance-requests --region $REGION --spot-instance-request-ids ${cancel[*]}"
+  fi
+  if [ "${#kill[@]}" -gt 0 ]; then
+    found=true
+    warn "ERROR: instances of this run still exist: ${kill[*]}; terminating"
+    "$AWS_CLI" ec2 terminate-instances --region "$REGION" --instance-ids "${kill[@]}" > /dev/null 2>&1 \
+      || warn "  terminating failed; do it by hand: aws ec2 terminate-instances --region $REGION --instance-ids ${kill[*]}"
+  fi
+  if $found; then return 1; fi
+  emit "AWS-side check: no spot request or instance tagged MengerRun=$ids is left"
+}
+
+# ---- the instance: transport ----
 
 # The instance's home as rsync names it: a directory for the local transport (the test), else user@host.
 host_spec() { # host_spec <host> <path relative to home>
@@ -329,18 +525,21 @@ host_reachable() { # the local transport's "instance is gone" is a file named .g
 # remote_run <host> <bash command>: on the instance, in its home. Over ssh the command goes to
 # `bash -s` on stdin: the instance's login shell is fish (user-data.sh), which would not parse it.
 # Each local "instance" has a GPU lock of its own, as every real one has its own /tmp.
+# shellcheck disable=SC2029  # the command is meant to expand on this side
 remote_run() {
   case "$SPOT_TRANSPORT" in
     local)
       host_reachable "$1" || return 255
-      (cd "$1" && env HOME="$1" GPU_LOCK="$1/gpu.lock" RUNNER_PROBE=false bash -c "$2") ;;
-    *) printf '%s\n' "$2" | ssh "${SSH_OPTIONS[@]}" "$SSH_USER@$1" bash -s ;;
+      # shellcheck disable=SC2016  # the script is for the inner shell
+      run_child bash -c 'cd "$1" && shift && exec env "$@"' _ "$1" HOME="$1" GPU_LOCK="$1/gpu.lock" \
+        RUNNER_PROBE=false bash -c "$2" ;;
+    *) run_child ssh "${SSH_OPTIONS[@]}" "$SSH_USER@$1" bash -s <<< "$2" ;;
   esac
 }
 
 rsync_to() { # rsync_to <host> <local path> <path on the instance>
   host_reachable "$1" || return 255
-  rsync -a -e "ssh ${SSH_OPTIONS[*]}" "$2" "$(host_spec "$1" "$3")"
+  run_child rsync -a --timeout="$RSYNC_TIMEOUT_SECONDS" -e "ssh ${SSH_OPTIONS[*]}" "$2" "$(host_spec "$1" "$3")"
 }
 
 rsync_from() { # rsync_from <host> <path on the instance> <local dir> [rsync options...]
@@ -348,18 +547,12 @@ rsync_from() { # rsync_from <host> <path on the instance> <local dir> [rsync opt
   shift 3
   host_reachable "$host" || return 255
   mkdir -p "$local_dir"
-  rsync -a "$@" -e "ssh ${SSH_OPTIONS[*]}" "$(host_spec "$host" "$remote")" "$local_dir/"
-}
-
-# A dead-man timer: should this script die, the instance ends itself. Real instances only.
-arm_deadman() { # arm_deadman <host>
-  [ "$SPOT_TRANSPORT" = ssh ] || return 0
-  remote_run "$1" "sudo -n shutdown -h +$((MAX_HOURS * 60)) > /dev/null 2>&1 < /dev/null || true"
+  run_child rsync -a --timeout="$RSYNC_TIMEOUT_SECONDS" "$@" -e "ssh ${SSH_OPTIONS[*]}" "$(host_spec "$host" "$remote")" "$local_dir/"
 }
 
 ship_build() { # ship_build <host>
   local host="$1"
-  remote_run "$host" "mkdir -p $REMOTE_ROOT/scripts/lib $REMOTE_ROOT/stage $REMOTE_ROOT/out $REMOTE_ROOT/tex/$(dirname "$HDRI")" \
+  remote_run "$host" "mkdir -p $REMOTE_ROOT/scripts/lib $REMOTE_ROOT/stage $REMOTE_ROOT/out $(printf '%q' "$REMOTE_ROOT/tex/$(dirname "$HDRI")")" \
     && rsync_to "$host" "$STAGE_DIR/" "$REMOTE_ROOT/stage/" \
     && rsync_to "$host" "$SCRIPT_DIR/render-cycle.sh" "$REMOTE_ROOT/scripts/" \
     && rsync_to "$host" "$SCRIPT_DIR/lib/" "$REMOTE_ROOT/scripts/lib/" \
@@ -396,10 +589,15 @@ start_remote_run() { # start_remote_run <host> <run script>
       && for _ in \$(seq 1 100); do [ -s pid ] && break; sleep 0.1; done"
 }
 
-# Prints "running", "done <exit status>" or "died" (the script is gone without a status).
+# Prints "running", "done <exit status>" or "died": the last line that starts with "STATE: ", so
+# that what a login shell prints on its own (motd, config.fish) cannot be taken for the state.
+# Returns 255 if the instance is unreachable, 1 if there was no such line.
 remote_state() { # remote_state <host>
-  remote_run "$1" "cd $REMOTE_ROOT && if [ -f status ]; then echo \"done \$(cat status)\"; \
-    elif [ -s pid ] && kill -0 \"\$(cat pid)\" 2> /dev/null; then echo running; else echo died; fi"
+  local out
+  out="$(remote_run "$1" "cd $REMOTE_ROOT && if [ -f status ]; then echo \"STATE: done \$(cat status)\"; \
+    elif [ -s pid ] && kill -0 \"\$(cat pid)\" 2> /dev/null; then echo 'STATE: running'; else echo 'STATE: died'; fi")" \
+    || return 255
+  printf '%s\n' "$out" | grep '^STATE: ' | tail -n 1 | sed 's/^STATE: //' | grep .
 }
 
 # Brings the finished frames home; a frame that is home is never fetched again or replaced.
@@ -414,66 +612,145 @@ sync_logs() { # sync_logs <host> <part> <attempt>
   rsync_from "$1" "$REMOTE_ROOT/run.log" "$dir" || true
 }
 
-# Starts the render and follows it until it ends or the instance is lost; sets ATTEMPT_OUTCOME
-# (ok, failed <status>, died, lost, ship-failed, start-failed).
+# The number of the part's frames that are on the instance and not home (255: unreachable).
+unsynced_count() { # unsynced_count <host> <part>
+  local out name index count=0
+  out="$(remote_run "$1" "ls $REMOTE_ROOT/out/frames 2> /dev/null")" || return 255
+  while IFS= read -r name; do
+    [[ "$name" =~ ^f_([0-9]{5})\.png$ ]] || continue
+    index=$((10#${BASH_REMATCH[1]}))
+    if [ "$index" -ge "${PART_FROM[$2]}" ] && [ "$index" -lt "${PART_TO[$2]}" ] && [ ! -s "$(frames_dir)/$name" ]; then
+      count=$((count + 1))
+    fi
+  done <<< "$out"
+  echo "$count"
+}
+
+# Before an instance is terminated: every frame it holds is home, after a few syncs with a pause
+# between. Fails (1) if some are not; an unreachable instance has nothing more to give (0).
+ensure_frames_home() { # ensure_frames_home <part> <host>
+  local part="$1" host="$2" try unsynced status
+  for ((try = 1; try <= SYNC_RETRIES; try++)); do
+    sync_frames "$host" > /dev/null 2>&1 || true
+    unsynced="$(unsynced_count "$host" "$part")" && status=0 || status=$?
+    if [ "$status" -eq 255 ]; then say "$part" "the instance is not reachable: no more frames to fetch"; return 0; fi
+    [ "$unsynced" -eq 0 ] && return 0
+    say "$part" "$unsynced frames are on the instance and not home yet (sync $try of $SYNC_RETRIES)"
+    nap $((SYNC_RETRY_SECONDS * try))
+  done
+  return 1
+}
+
+parent_alive() { kill -0 "$MAIN_PID" 2> /dev/null; }
+
+# Starts the render and follows it until it ends, the instance is lost, the deadline passes or the
+# parent is gone; sets ATTEMPT_OUTCOME (ok, failed <status>, died, lost, timeout, orphaned,
+# sync-failing, ship-failed, start-failed).
 drive_instance() { # drive_instance <part> <attempt> <host> <missing ranges>
-  local part="$1" attempt="$2" host="$3" state unreachable=0 dir
+  local part="$1" attempt="$2" host="$3" state status unreachable=0 sync_failures=0 dir deadline frames
   dir="$(attempt_dir "$part" "$attempt")"
-  arm_deadman "$host" || true
+  frames="$(count_frames_in_ranges <<< "$4")"
   say "$part" "shipping the build and the map"
   ship_build "$host" > "$dir/ship.log" 2>&1 || { ATTEMPT_OUTCOME=ship-failed; return 0; }
   write_run_script "$dir/run.sh" "$4"
   start_remote_run "$host" "$dir/run.sh" > "$dir/start.log" 2>&1 || { ATTEMPT_OUTCOME=start-failed; return 0; }
-  say "$part" "rendering $(count_frames_in_ranges <<< "$4") frames"
+  say "$part" "rendering $frames frames"
+  deadline=$(($(date +%s) + frames * TIMEOUT_PER_FRAME + DEADLINE_SLACK_SECONDS))
+  local limit=$(($(date +%s) + $(part_max_seconds "$part")))
+  [ "$deadline" -le "$limit" ] || deadline=$limit
   while true; do
-    if state="$(remote_state "$host" 2> /dev/null)"; then
-      unreachable=0
+    if ! parent_alive; then ATTEMPT_OUTCOME=orphaned; say "$part" "the launcher is gone"; return 0; fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then ATTEMPT_OUTCOME=timeout; return 0; fi
+    state="$(remote_state "$host" 2> /dev/null)" && status=0 || status=$?
+    if [ "$status" -eq 0 ]; then
       case "$state" in
         "done 0") ATTEMPT_OUTCOME=ok; return 0 ;;
-        done*) ATTEMPT_OUTCOME="failed ${state#done }"; return 0 ;;
+        "done "[0-9]*) ATTEMPT_OUTCOME="failed ${state#done }"; return 0 ;;
         died) ATTEMPT_OUTCOME=died; return 0 ;;
+        running)
+          unreachable=0
+          if sync_frames "$host" > /dev/null 2>&1; then
+            sync_failures=0
+          else
+            sync_failures=$((sync_failures + 1))
+            say "$part" "frame sync failed ($sync_failures of $SYNC_FAIL_LIMIT)"
+            if [ "$sync_failures" -ge "$SYNC_FAIL_LIMIT" ]; then ATTEMPT_OUTCOME=sync-failing; return 0; fi
+          fi ;;
+        *) status=1 ;;
       esac
-      sync_frames "$host" > /dev/null 2>&1 || say "$part" "frame sync failed, will try again"
-    else
+    fi
+    if [ "$status" -ne 0 ]; then
       unreachable=$((unreachable + 1))
-      say "$part" "instance not reachable ($unreachable of $UNREACHABLE_LIMIT)"
+      say "$part" "no usable answer from the instance ($unreachable of $UNREACHABLE_LIMIT)"
       if [ "$unreachable" -ge "$UNREACHABLE_LIMIT" ]; then ATTEMPT_OUTCOME=lost; return 0; fi
     fi
-    sleep "$SYNC_SECONDS"
+    nap "$SYNC_SECONDS"
   done
 }
 
-record_attempt() { # record_attempt <part> <attempt> <instance id> <start epoch> <frames brought home> <outcome>
-  awk -v part="$1" -v attempt="$2" -v id="$3" -v seconds="$(($(date +%s) - $4))" -v price="$PRICE_PER_HOUR" \
-    -v frames="$5" -v outcome="$6" -v hour="$SECONDS_PER_HOUR" 'BEGIN {
+CURRENT_ATTEMPT=""
+CURRENT_ATTEMPT_START=""
+CURRENT_BEFORE=0
+
+record_attempt() { # record_attempt <part> <instance id> <outcome>: once per attempt
+  [ -n "$CURRENT_ATTEMPT_START" ] || return 0
+  local after
+  after="$(count_frames_in_ranges <<< "$(part_missing "$1")")"
+  awk -v part="$1" -v attempt="$CURRENT_ATTEMPT" -v id="$2" -v seconds="$(($(date +%s) - CURRENT_ATTEMPT_START))" \
+    -v price="$PRICE_PER_HOUR" -v frames="$((CURRENT_BEFORE - after))" -v outcome="$3" -v hour="$SECONDS_PER_HOUR" 'BEGIN {
       printf "%s\t%s\t%s\t%d\t%.2f\t%d\t%s\n", part, attempt, id, seconds, seconds / hour * price, frames, outcome
     }' >> "$OUT_DIR/spot/attempts.tsv"
+  CURRENT_ATTEMPT_START=""
 }
 
-# One launch of a part: the instance is ended here, whatever happened.
+part_missing() { missing_frame_ranges "$(frames_dir)" "${PART_FROM[$1]}" "${PART_TO[$1]}"; }
+
+# The instance's last minutes: its frames home (a bounded number of syncs, then a pause and one
+# more round), then terminated. Frames that will not come home keep the instance alive: it is the
+# only copy of hours of rendering. The dead-man timer still ends it.
+retire_instance() { # retire_instance <part> <host>
+  local part="$1" host="$2"
+  sync_logs "$host" "$part" "$CURRENT_ATTEMPT"
+  if ! ensure_frames_home "$part" "$host"; then
+    say "$part" "frames are not home; waiting $STRAND_GRACE_SECONDS s for one more round"
+    nap "$STRAND_GRACE_SECONDS"
+    if ! ensure_frames_home "$part" "$host"; then
+      : > "$(stranded_marker "$part")"
+      ATTEMPT_OUTCOME="frames-stranded"
+      warn "ERROR: part $part: frames are on instance $INSTANCE_ID ($host) and cannot be brought home. The instance is NOT terminated."
+      warn "  fetch them: rsync -a $SSH_USER@$host:$REMOTE_ROOT/out/frames/ $(frames_dir)/ ; then: $SCRIPT_FILE --reap --discard-stranded --out $OUT_DIR"
+      warn "  the dead-man timer ends it at the latest $(part_max_minutes "$part") minutes after its boot"
+      return 1
+    fi
+  fi
+  spot_terminate "$part"
+}
+
+# One launch of a part: the instance is ended here (or, if its frames cannot be fetched, kept and named).
 run_attempt() { # run_attempt <part> <attempt>
-  local part="$1" attempt="$2" started missing before after
-  started="$(date +%s)"
+  local part="$1" attempt="$2" missing
+  CURRENT_ATTEMPT="$attempt"
+  CURRENT_ATTEMPT_START="$(date +%s)"
   HOST=""; INSTANCE_ID="none"; ATTEMPT_OUTCOME="launch-failed"
   mkdir -p "$(attempt_dir "$part" "$attempt")"
   missing="$(part_missing "$part")"
-  before="$(count_frames_in_ranges <<< "$missing")"
-  say "$part" "attempt $attempt of $MAX_ATTEMPTS: launching an instance for $before frames"
+  CURRENT_BEFORE="$(count_frames_in_ranges <<< "$missing")"
+  say "$part" "attempt $attempt of $MAX_ATTEMPTS: launching an instance for $CURRENT_BEFORE frames"
   if spot_launch "$part" "$(attempt_dir "$part" "$attempt")/launch.log"; then
+    WORKER_HOST="$HOST"
     say "$part" "instance $INSTANCE_ID is ready at $HOST"
     drive_instance "$part" "$attempt" "$HOST" "$missing"
-    sync_frames "$HOST" > /dev/null 2>&1 || say "$part" "the last frame sync failed"
-    sync_logs "$HOST" "$part" "$attempt"
+    retire_instance "$part" "$HOST" || true
   else
     say "$part" "the launch failed: $(tail -n 3 "$(attempt_dir "$part" "$attempt")/launch.log" | paste -sd' ')"
+    spot_terminate "$part" || true
   fi
-  spot_terminate "$part" || true
-  after="$(count_frames_in_ranges <<< "$(part_missing "$part")")"
-  record_attempt "$part" "$attempt" "$INSTANCE_ID" "$started" "$((before - after))" "$ATTEMPT_OUTCOME"
-  say "$part" "attempt $attempt ended: $ATTEMPT_OUTCOME; $((before - after)) frames home, $after missing"
+  WORKER_HOST=""
+  record_attempt "$part" "$INSTANCE_ID" "$ATTEMPT_OUTCOME"
+  say "$part" "attempt $attempt ended: $ATTEMPT_OUTCOME; $(count_frames_in_ranges <<< "$(part_missing "$part")") frames missing"
 }
 
-# Renders the part until its frames are home or the attempts are used up; runs as a worker.
+# Renders the part until its frames are home or the attempts are used up.
 run_part() { # run_part <part>
   local part="$1" attempt
   for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
@@ -481,91 +758,226 @@ run_part() { # run_part <part>
       say "$part" "frames ${PART_FROM[$part]} to $((PART_TO[part] - 1)) are home"
       return 0
     fi
-    if [ "$attempt" -gt 1 ]; then sleep "$RETRY_DELAY"; fi
+    parent_alive || { say "$part" "the launcher is gone: no new instance"; return 1; }
+    if [ "$attempt" -gt 1 ]; then nap "$RETRY_DELAY"; fi
     run_attempt "$part" "$attempt"
+    [ ! -e "$(stranded_marker "$part")" ] || return 1
   done
   [ -z "$(part_missing "$part")" ] && return 0
   say "$part" "gave up after $MAX_ATTEMPTS attempts; missing: $(part_missing "$part" | paste -sd' ')"
   return 1
 }
 
+# ---- the worker: a subshell of its own that ends its instance whatever ends it ----
+
+WORKER_PART=""
+WORKER_HOST=""
+
+worker_exit() {
+  set +e
+  trap '' INT TERM HUP
+  local part="$WORKER_PART"
+  [ -e "$(live_marker "$part")" ] || return 0
+  [ ! -e "$(stranded_marker "$part")" ] || return 0
+  if [ -n "$WORKER_HOST" ]; then
+    say "$part" "the worker ends with its instance alive: bringing frames home, then terminating"
+    sync_frames "$WORKER_HOST" > /dev/null 2>&1
+    sync_logs "$WORKER_HOST" "$part" "${CURRENT_ATTEMPT:-0}"
+  fi
+  spot_terminate "$part"
+  record_attempt "$part" "${INSTANCE_ID:-none}" interrupted
+}
+
+worker_signal() {
+  trap '' INT TERM HUP
+  stop_child
+  exit 143
+}
+
+run_worker() { # run_worker <part>
+  WORKER_PART="$1"
+  set +e
+  trap worker_exit EXIT
+  trap worker_signal INT TERM HUP
+  run_part "$1"
+}
+
 # ---- every way out ----
 
-descendants() { # descendants <pid>: its children, their children...
-  local child
-  for child in $(pgrep -P "$1" 2> /dev/null || true); do
-    echo "$child"
-    descendants "$child"
+leftover_state() { # leftover_state <state dir>: a terraform state that still holds resources
+  [ -s "$1/terraform.tfstate" ] && ! grep -Eq '"resources": *\[\]' "$1/terraform.tfstate"
+}
+
+# The numbers of the parts with a live marker or a state that holds resources, whatever --instances is.
+leftover_parts() {
+  local file dir name
+  for file in "$OUT_DIR"/spot/part_*.live; do
+    [ -e "$file" ] || continue
+    name="${file##*/part_}"
+    echo "${name%.live}"
+  done
+  for dir in "$OUT_DIR"/spot/tf/*/; do
+    [ -d "$dir" ] || continue
+    if leftover_state "${dir%/}"; then basename "$dir"; fi
   done
 }
 
-# Stops the workers and everything they started (terraform finishes what it is doing and exits).
+stranded_parts() {
+  local file name
+  for file in "$OUT_DIR"/spot/part_*.stranded; do
+    [ -e "$file" ] || continue
+    name="${file##*/part_}"
+    echo "${name%.stranded}"
+  done
+}
+
+# Stops the workers: one TERM each (they end their instances themselves), then waits for each tree.
 stop_workers() {
-  local pid victims
+  local pid waited=0 tree
   for pid in "${WORKER_PIDS[@]:-}"; do
     [ -n "$pid" ] || continue
-    victims="$(descendants "$pid") $pid"
-    # shellcheck disable=SC2086  # a list of pids
-    kill -TERM $victims 2> /dev/null || true
+    kill -TERM "$pid" 2> /dev/null || true
   done
   for pid in "${WORKER_PIDS[@]:-}"; do
     [ -n "$pid" ] || continue
-    wait "$pid" 2> /dev/null || true
+    tree="$pid $(descendants "$pid" | paste -sd' ')"
+    # shellcheck disable=SC2086  # a list of pids
+    while any_running $tree && [ "$waited" -lt "$((WORKER_STOP_SECONDS * 2))" ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    # shellcheck disable=SC2086
+    kill -KILL $tree 2> /dev/null || true
   done
 }
 
-# On the way out for any reason: stop the workers, bring home what is finished, terminate every
-# instance that may exist. Not interruptible, or the instances would run on.
+# A part whose worker is gone still has its host in host_file: fetch what is finished, then end it.
+retire_leftover() { # retire_leftover <part>
+  local part="$1"
+  if [ -s "$(host_file "$part")" ]; then sync_frames "$(cat "$(host_file "$part")")" > /dev/null 2>&1 || true; fi
+  : > "$(live_marker "$part")"
+  spot_terminate "$part"
+}
+
+# On the way out for any reason: stop the workers, terminate every instance that may exist, look
+# AWS-side for what is left. Never ends early (no errexit), never writes where it cannot (see
+# emit), not interruptible: or the instances would run on.
 cleanup() {
   local status=$? part
+  set +e
   trap '' INT TERM HUP
   trap - EXIT
   if [ "${CLEANING:-false}" = true ]; then exit "$status"; fi
   CLEANING=true
   if [ -n "${WORKER_PIDS[*]:-}" ]; then
-    echo "stopping: terminating all instances (do not interrupt)" >&2
+    warn "stopping: the workers end their instances (do not interrupt)"
     stop_workers
   fi
-  for ((part = 0; part < INSTANCES; part++)); do
-    [ -e "$(live_marker "$part")" ] || continue
-    bring_home_before_terminate "$part"
-    spot_terminate "$part" &
+  for part in $(leftover_parts | sort -un); do
+    [ ! -e "$(stranded_marker "$part")" ] || continue
+    retire_leftover "$part" &
   done
-  wait || true
-  if [ -e "$OUT_DIR/spot/terminate_failed" ]; then status=1; fi
+  wait
+  [ ! -e "$OUT_DIR/spot/terminate_failed" ] || status=1
+  if [ -n "$(stranded_parts)" ]; then status=1; fi
+  aws_backstop || status=1
   exit "$status"
 }
 
-# A part whose worker was stopped still has its host in host_file: fetch what is finished.
-bring_home_before_terminate() { # bring_home_before_terminate <part>
-  [ -s "$(host_file "$1")" ] || return 0
-  sync_frames "$(cat "$(host_file "$1")")" > /dev/null 2>&1 || true
+# The leftovers of earlier runs of this --out, all part numbers: terminated before anything is launched.
+scan_leftovers() {
+  local part stranded
+  stranded="$(stranded_parts | paste -sd' ')"
+  [ -z "$stranded" ] || fail "parts $stranded of an earlier run have frames stranded on a live instance (see $OUT_DIR/spot/part_*.log); fetch them, then: $SCRIPT_FILE --reap --discard-stranded --out $OUT_DIR"
+  for part in $(leftover_parts | sort -un); do
+    emit "terminating the instance of part $part, left by an earlier run"
+    retire_leftover "$part" || fail "could not terminate the instance of part $part (see $OUT_DIR/spot/part_$part.terminate.log); not starting"
+  done
+  aws_backstop || emit "(the leftovers named above were cancelled or terminated)"
+  return 0
+}
+
+take_lock() {
+  mkdir -p "$OUT_DIR/spot"
+  exec 9> "$OUT_DIR/spot/lock"
+  flock -n 9 || fail "another run uses $OUT_DIR (pid $(cat "$OUT_DIR/spot/run.pid" 2> /dev/null || echo unknown)); if it was killed, its workers stop by themselves within about a minute"
+  echo "$$" > "$OUT_DIR/spot/run.pid"
+}
+
+# The region, zones and profile of the first run: a rerun with others would put new instances
+# next to a state whose instance is somewhere else.
+stamp_target() {
+  check_run_params "$OUT_DIR/spot/target" "$OUT_DIR/spot" "region=$REGION" "zones=$ZONES" "profile=$AWS_PROFILE_NAME"
+}
+
+new_run_id() {
+  RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
+  echo "$RUN_ID" >> "$OUT_DIR/spot/run-ids"
+}
+
+load_target() { # load_target: region, zones and profile of the first run, for --reap
+  local stamp="$OUT_DIR/spot/target"
+  [ -f "$stamp" ] || return 0
+  REGION="$(grep -m1 '^region=' "$stamp" | cut -d= -f2-)"
+  ZONES="$(grep -m1 '^zones=' "$stamp" | cut -d= -f2-)"
+  AWS_PROFILE_NAME="$(grep -m1 '^profile=' "$stamp" | cut -d= -f2-)"
+  [ -z "$AWS_PROFILE_NAME" ] || export AWS_PROFILE="$AWS_PROFILE_NAME"
+  set_zones
 }
 
 reap() {
-  local dir part failed=0
-  [ -d "$OUT_DIR/spot/tf" ] || fail "$OUT_DIR/spot/tf does not exist: nothing to reap"
-  INSTANCES=0
-  for dir in "$OUT_DIR"/spot/tf/*/; do
-    [ -d "$dir" ] || continue
-    part="$(basename "$dir")"
-    : > "$(live_marker "$part")"
-    spot_terminate "$part" || failed=1
+  local part failed=0
+  [ -d "$OUT_DIR/spot" ] || fail "$OUT_DIR/spot does not exist: nothing to reap"
+  take_lock
+  load_target
+  INSTANCES=1
+  if [ -n "$(stranded_parts)" ] && ! $DISCARD_STRANDED; then
+    fail "parts $(stranded_parts | paste -sd' ') have frames stranded on a live instance; fetch them first, or give --discard-stranded"
+  fi
+  for part in $(leftover_parts | sort -un); do
+    emit "terminating the instance of part $part"
+    retire_leftover "$part" || failed=1
+    rm -f "$(stranded_marker "$part")"
   done
+  aws_backstop || failed=1
   exit "$failed"
+}
+
+# ---- before the run ----
+
+preflight() {
+  local missing_frames need available
+  if $CHECK_DISK; then
+    missing_frames="$(missing_frame_ranges "$(frames_dir)" 0 "$TOTAL_FRAMES" | count_frames_in_ranges)"
+    need="$(awk -v n="$missing_frames" -v w="$WIDTH" -v h="$HEIGHT" -v b="$ESTIMATED_FRAME_BYTES_1080P" -v m="$DISK_MARGIN_PERCENT" \
+      'BEGIN { printf "%.0f", n * b * (w * h) / (1920 * 1080) * m / 100 }')"
+    available="$(df --output=avail -B1 "$OUT_DIR" | tail -n 1 | tr -d ' ')"
+    [ "$available" -ge "$need" ] \
+      || fail "$OUT_DIR has $((available / 1048576)) MB free, the $missing_frames frames still to come need about $((need / 1048576)) MB; free space, or --no-disk-check"
+  fi
+  if [ "$SPOT_TRANSPORT" = ssh ] && command -v "$AWS_CLI" > /dev/null 2>&1; then
+    local quota
+    quota="$("$AWS_CLI" service-quotas get-service-quota --service-code ec2 --quota-code "$SPOT_QUOTA_CODE" \
+      --region "$REGION" --query Quota.Value --output text 2> /dev/null)" || quota=""
+    if [ -z "$quota" ]; then
+      emit "(the spot vCPU quota could not be read; $INSTANCES instances need $((INSTANCES * SPOT_VCPUS_PER_INSTANCE)) vCPUs)"
+    elif awk -v q="$quota" -v need="$((INSTANCES * SPOT_VCPUS_PER_INSTANCE))" 'BEGIN { exit !(q < need) }'; then
+      emit "WARNING: the spot quota for G instances in $REGION is $quota vCPUs, $INSTANCES instances need $((INSTANCES * SPOT_VCPUS_PER_INSTANCE))"
+    fi
+  fi
 }
 
 # ---- reports ----
 
 print_plan() {
   local part
-  echo "Cycle: $TOTAL_FRAMES frames ($SECONDS_TOTAL s at $FPS fps, ${WIDTH}x$HEIGHT), chunks of $CHUNK, $INSTANCES instances in $REGION"
+  echo "Cycle: $TOTAL_FRAMES frames ($SECONDS_TOTAL s at $FPS fps, ${WIDTH}x$HEIGHT), chunks of $CHUNK, $INSTANCES instances in $REGION${ZONES:+ ($ZONES)}"
   echo "Build shipped: $STAGE_DIR; map: $TEXTURE_DIR/$HDRI"
   for ((part = 0; part < INSTANCES; part++)); do
     awk -v part="$part" -v from="${PART_FROM[$part]}" -v to="${PART_TO[$part]}" -v seconds="${PART_ESTIMATE[$part]}" \
-      -v boot="$BOOT_OVERHEAD_HOURS" -v price="$PRICE_PER_HOUR" -v hour="$SECONDS_PER_HOUR" 'BEGIN {
+      -v boot="$BOOT_OVERHEAD_HOURS" -v price="$PRICE_PER_HOUR" -v hour="$SECONDS_PER_HOUR" -v max="$(part_max_minutes "$part")" 'BEGIN {
         hours = seconds / hour + boot
-        printf "  part %d: frames %d to %d (%d frames), about %.1f h, about $%.2f\n", part, from, to - 1, to - from, hours, hours * price
+        printf "  part %d: frames %d to %d (%d frames), about %.1f h, about $%.2f, dead-man timer %d min\n", part, from, to - 1, to - from, hours, hours * price, max
       }'
   done
   awk -v boot="$BOOT_OVERHEAD_HOURS" -v price="$PRICE_PER_HOUR" -v hour="$SECONDS_PER_HOUR" -v estimates="${PART_ESTIMATE[*]}" 'BEGIN {
@@ -606,7 +1018,7 @@ run_workers() {
   local part failed=0
   WORKER_PIDS=()
   for ((part = 0; part < INSTANCES; part++)); do
-    run_part "$part" &
+    run_worker "$part" &
     WORKER_PIDS[part]=$!
   done
   for ((part = 0; part < INSTANCES; part++)); do
@@ -616,32 +1028,81 @@ run_workers() {
   return "$failed"
 }
 
-main() {
-  parse_args "$@"
-  if $REAP; then reap; fi
-  check_environment
-  compute_parts
-  export COST_PROFILE_NAME="${COST_PROFILE:+the profile $COST_PROFILE}"
-  if $DRY_RUN; then
-    print_plan
-    echo "Dry run: nothing was launched."
-    return 0
-  fi
-  make_output_directories
-  check_run_params "$OUT_DIR/run.params" "$OUT_DIR" "scene=$SCENE" "seconds=$SECONDS_TOTAL" \
-    "fps=$FPS" "width=$WIDTH" "height=$HEIGHT" "hdri=$HDRI"
-  rm -f "$OUT_DIR/spot/terminate_failed"
+install_exit_traps() {
+  trap '' PIPE   # a write to a vanished terminal fails (see emit) and does not kill the script
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
-  print_plan
+}
+
+begin_run() { # the steps every mode that launches takes before it launches
+  make_output_directories
+  take_lock
+  stamp_target
+  scan_leftovers
+  new_run_id
+  MAIN_PID=$$
+  rm -f "$OUT_DIR/spot/terminate_failed"
+}
+
+# Verifies that the dead-man timer ends a one-time spot instance (terminated, not stopped): one
+# instance, no render, the timer set to the given minutes. The real run's first step.
+deadman_test() {
+  local state="" waited=0 limit=$((DEADMAN_MINUTES * 60 + 600)) result=1
+  INSTANCES=1; ESTIMATE_SECONDS_PER_FRAME=0; PART_ESTIMATE=(0); MAX_MINUTES="$DEADMAN_MINUTES"
+  begin_run
+  install_exit_traps
+  mkdir -p "$(attempt_dir 0 1)"
+  emit "launching one instance with a dead-man timer of $DEADMAN_MINUTES minutes"
+  spot_launch 0 "$(attempt_dir 0 1)/launch.log" || fail "the launch failed: $(tail -n 3 "$(attempt_dir 0 1)/launch.log" | paste -sd' ')"
+  emit "instance $INSTANCE_ID is up at $HOST; waiting for it to end itself (at most $((limit / 60)) minutes)"
+  while [ "$waited" -lt "$limit" ]; do
+    state="$("$AWS_CLI" ec2 describe-instances --region "$REGION" --instance-ids "$INSTANCE_ID" \
+      --query 'Reservations[0].Instances[0].State.Name' --output text 2> /dev/null)" || state="unknown"
+    case "$state" in terminated | stopped | stopping) break ;; esac
+    sleep "$DEADMAN_POLL_SECONDS"
+    waited=$((waited + DEADMAN_POLL_SECONDS))
+  done
+  case "$state" in
+    terminated) emit "OK: the dead-man timer terminated the instance after about $((waited / 60)) minutes"; result=0 ;;
+    stopped | stopping) emit "FAIL: the dead-man timer STOPPED the instance (its volume keeps billing): do not rely on it" ;;
+    *) emit "FAIL: after $((waited / 60)) minutes the instance is '$state', not terminated" ;;
+  esac
+  spot_terminate 0 || true
+  return "$result"
+}
+
+main() {
+  parse_args "$@"
+  case "$MODE" in
+    reap) reap ;;
+    deadman) deadman_test; return ;;
+  esac
+  check_environment
+  compute_parts
+  export COST_PROFILE_NAME="${COST_PROFILE:+the profile $COST_PROFILE}"
+  if $DRY_RUN; then
+    print_plan | emit_lines
+    emit "Dry run: nothing was launched."
+    return 0
+  fi
+  begin_run
+  check_run_params "$OUT_DIR/run.params" "$OUT_DIR" "scene=$SCENE" "seconds=$SECONDS_TOTAL" \
+    "fps=$FPS" "width=$WIDTH" "height=$HEIGHT" "hdri=$HDRI"
+  preflight
+  install_exit_traps
+  print_plan | emit_lines
   local started status=0
   started="$(date +%s)"
   run_workers || status=1
-  print_summary "$(($(date +%s) - started))"
+  print_summary "$(($(date +%s) - started))" | emit_lines
+  if [ -n "$(stranded_parts)" ]; then
+    warn "ERROR: frames are stranded on a live instance (see above); the run is not complete"
+    return 1
+  fi
   if [ "$status" -ne 0 ]; then
-    echo "ERROR: not all frames are home (see the part logs in $OUT_DIR/spot/); rerun the same command to continue" >&2
+    warn "ERROR: not all frames are home (see the part logs in $OUT_DIR/spot/); rerun the same command to continue"
     return 1
   fi
   assemble

@@ -167,13 +167,22 @@ AWS_PROFILE=personal scripts/render-cycle-spot.sh \
 ```
 
 `--dry-run` prints the parts, the estimated wall time and cost, and launches nothing; leave it
-out to render. Needs a spot quota of N x 4 vCPUs for G instances in the region. The frames are
-fetched every minute, a part whose instance was interrupted goes again on a new instance for its
-missing frames only, and every instance is terminated however the run ends (Ctrl-C included).
-After a `kill -9` or a power loss: `scripts/render-cycle-spot.sh --reap --out out/ladder`, and
-check `aws ec2 describe-instances` for the tag `Project=menger-nvidia-dev`. `--cost-profile` takes
-the table of `frame-budget.sh` so that the parts cost the same instead of having the same number of
-frames.
+out to render. `--hdri` is required. Needs a spot quota of N x 4 vCPUs for G instances in the
+region (the script warns if it can read a smaller one). The frames are fetched every minute, a
+part whose instance was interrupted goes again on a new instance for its missing frames only, and
+every instance is terminated however the run ends: a part that ends terminates its own, a worker
+that dies terminates its own, Ctrl-C and a closed terminal (INT, TERM, HUP) end all of them and
+look AWS-side for anything tagged with the run (`MengerRun`). Every instance also shuts itself
+down after twice its estimate and an hour (`--max-minutes`), armed in user-data. A second run on
+the same `--out` is refused while the first holds `out/ladder/spot/lock`; a rerun after a crash
+first terminates the leftovers of the earlier one. After a `kill -9` or a power loss the workers
+end their instances within a minute; `scripts/render-cycle-spot.sh --reap --out out/ladder` does it
+by hand and checks AWS-side. If the frames of an instance cannot be brought home it is kept (they
+are the only copy), named in red, and `--reap --discard-stranded` ends it once you fetched them.
+Once, before the first real render, check that the timer ends a one-time spot instance (about
+$0.05): `scripts/render-cycle-spot.sh --deadman-test 5 --out /tmp/deadman`.
+`--cost-profile` takes the table of `frame-budget.sh` so that the parts cost the same instead of
+having the same number of frames; `--availability-zones a,b,c` spreads the parts over zones.
 
 ### Interactive session
 

@@ -45,7 +45,9 @@
   frames, every instance terminated on every way out, the video made locally. `render-cycle.sh`
   gets `--frames FROM:TO` and `--assemble`; `nvidia-spot.sh` gets `--launch-only`, `--no-build`
   (terraform variable `build_menger`) and `NVIDIA_SPOT_TERRAFORM_DIR` (one terraform state per
-  instance). Tested offline (`scripts/test-render-cycle-spot.sh`, fake launcher and app).
+  instance), `--run-id`, `--max-minutes` (a dead-man timer armed in user-data),
+  `--spot-valid-minutes` and `--no-subnet-creation`. Tested offline
+  (`scripts/test-render-cycle-spot.sh`, fake launcher, aws, rsync and app).
 
 - `Sun.fromEnvMap(path)` (menger-toplevel#115; the names `Sun.fromEnvMap` and
   `Sun.measuredFromEnvMap` decided by user 2026-11-15: "The names are approved."): the sun of an environment map as a `Sun`
