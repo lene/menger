@@ -1113,6 +1113,19 @@ test_3d_fractional_sponges() {
         --objects type=sponge:level=1.3:pos=0.35,0.15,1.3:size=1.0:material=glass:color=#FF7777 \
         --camera-pos 0.5,0.8,4.4 --camera-lookat 0,0,0
 
+    # A material inside the band of the refractive switch (IOR 1.025 to 1.10) is drawn on both
+    # sides of it, plain and refractive, and the two renders are mixed (lene/optix-jni#137).
+    # The glass (IOR 1.5) and chrome rows are the same scene outside the band: the review
+    # reference of the band scene is judged against them.
+    run_test_hd "sponge fractional in the refractive band" --plane y:-2 \
+        --objects type=sponge:level=1.5:material=glass:ior=1.07:size=0.8
+    run_test_hd "sponge fractional in the refractive band, as glass" --plane y:-2 \
+        --objects type=sponge:level=1.5:material=glass:size=0.8
+    run_test_hd "sponge fractional in the refractive band, as chrome" --plane y:-2 \
+        --objects type=sponge:level=1.5:material=chrome:size=0.8
+    run_test_hd "sponge whole level in the refractive band" --plane y:-2 \
+        --objects type=sponge:level=2:material=glass:ior=1.07:size=0.8
+
     # Mixed fractional and integer levels
     run_test "mixed sponge fractional + integer" --plane y:-2 \
         --objects type=sponge:level=1.5:pos=-1.2,0,0:size=0.5 \

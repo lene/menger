@@ -346,6 +346,8 @@ run_test "Sponge Level 1.5" "-o --objects type=sponge:level=1.5 -s $OUTPUT_DIR/7
 run_test "Sponge Level 1.75" "-o --objects type=sponge:level=1.75 -s $OUTPUT_DIR/74-sponge-l1.75.png"
 run_test "3D Fractional (glass)" "-o --objects type=sponge:level=1.5:material=glass -s $OUTPUT_DIR/79-3d-frac-glass.png"
 run_test "3D Fractional (chrome)" "-o --objects type=sponge:level=1.3:material=chrome -s $OUTPUT_DIR/80-3d-frac-chrome.png"
+run_test "3D Fractional in the refractive band (IOR 1.07: drawn plain and refractive, mixed; compare with the glass and chrome rows)" "-o --objects type=sponge:level=1.5:material=glass:ior=1.07 -s $OUTPUT_DIR/79b-3d-frac-refractive-band.png"
+run_test "3D Whole level in the refractive band (IOR 1.07)" "-o --objects type=sponge:level=2:material=glass:ior=1.07 -s $OUTPUT_DIR/79c-3d-whole-refractive-band.png"
 run_test "3D Mixed fractional + integer" "-o --objects type=sponge:level=1.5:pos=-0.8,0,0:color=#FF8844 --objects type=sponge:level=1:pos=0.8,0,0:color=#4488FF -s $OUTPUT_DIR/81-3d-mixed-frac-int.png"
 run_test "Two crossing glass sponges 0.2 + 1.3 (each level combination rendered and mixed; the red one in front stays clear glass, no jump to a finer level)" "-o --objects type=sponge:level=0.2:size=1.6:material=glass:color=#7799FF --objects type=sponge:level=1.3:pos=0.35,0.15,1.3:size=1.0:material=glass:color=#FF7777 --camera-pos 0.5,0.8,4.4 --camera-lookat 0,0,0 --plane y:-1.2 -s $OUTPUT_DIR/82b-crossing-glass-frac.png"
 
