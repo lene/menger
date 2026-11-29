@@ -61,11 +61,12 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
   // 4 bytes: dist_threshold (int) for menger4d, hit_bias (float bits) for the others.
   private val instanceState = TrieMap[InstanceId, InstanceState]()
 
-  // Fractional-level objects drawn as their two whole levels; every frame mixes them.
+  // Objects drawn as alternatives (their two whole levels, or also a plain side); every frame
+  // mixes them.
   private val levelMixes = new AtomicReference(List.empty[LevelMix])
 
-  /** Registers a fractional-level object drawn as its two whole levels. From now on each frame
-    * renders every combination of the registered objects' levels and mixes the images
+  /** Registers an object drawn as alternatives. From now on each frame renders every
+    * combination of the registered objects' alternatives and mixes the images
     * ([[LevelMix]]); `clearAllInstances` and `reinitialize` forget the registrations. */
   def addLevelMix(mix: LevelMix): Unit =
     val _ = levelMixes.updateAndGet(_ :+ mix)
@@ -90,9 +91,9 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     val mixes = levelMixes.get()
     if mixes.isEmpty then super.renderWithStats(size) else renderLevelMixes(size, mixes)
 
-  // One render per level combination (LevelMix.worlds), each showing one level of every mixed
-  // object, mixed with the combinations' weights -- in one native call (optix-jni's renderMix,
-  // menger#85), which keeps the passes' images on the native side.
+  // One render per combination of alternatives (LevelMix.alternativeWorlds), each showing one
+  // alternative of every mixed object, mixed with the combinations' weights -- in one native
+  // call (optix-jni's renderMix, menger#85), which keeps the passes' images on the native side.
   private def renderLevelMixes(size: ImageSize, mixes: List[LevelMix]): Optional[RenderResult] =
     val ids = mixes.flatMap(_.instances).toArray
     val passes = LevelMix.alternativeWorlds(mixes.map(_.alternatives.map(_._2)).toVector).map {
