@@ -315,6 +315,19 @@
   Fetch it with `scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning`; the ladder's frames of
   `scripts/integration-tests.sh` and `scripts/manual-test.sh` look for it there (they skip when
   it is missing, as before for the 4K map).
+- The dimension ladder's default look is session 2's (menger#169, menger#171, menger#172): the
+  metal is steel (colour 0.62, 0.64, 0.67, roughness 0.25), the glass the dispersive one
+  (`Material.GlassDispersive`), the cross-fade of metal and film keeps the film's alpha until the
+  last tenth (`Look.opaqueLate`), a warm bounce light (8% of the sun's irradiance at the object,
+  `Stage.bounceLight`) and a sky of strength 1.5 fill the shadows, and the breath still mixes
+  metal and glass linearly. The steel warms towards gold (1.00, 0.86, 0.57) by the `Tint`
+  schedule `Tint.deepens` at strength 0.5 (decided by user 2026-11-29: "1. deepens 2. 0.5"):
+  one eased step per dimension reached on the ascent, held through the descent and the opening
+  cube, fading during the 3D breath's inhale, so the loop is seamless; the top dimension's
+  breath is gold glass. `Look` carries the tint (`tint`, the cold `metal` stays what it was) and
+  the top breath's glass (`summitGlass`); `Look.at` gives the materials at a moment.
+  `DimensionLadder.tint` is gone. The ladder's references of the integration and manual suites
+  change and are reviewed by the user.
 - n-sponge level limits come from a tighter bound of the faces (3, 2, 2, 1, 1 for 4D to 8D); the
   cost check no longer builds meshes (menger#183).
 - `ConeSceneBuilder` and the new `CylinderSceneBuilder` share `AxialPrimitiveSceneBuilder`: the

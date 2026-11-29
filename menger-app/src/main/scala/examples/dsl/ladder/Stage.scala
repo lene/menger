@@ -41,6 +41,22 @@ final case class Stage(sunDirection: Vec3, restDepth: Float, framing: Framing = 
     case Fit.Bound  => Choreography.boundingRadius(dimension, last)
     case Fit.Extent => Choreography.halfExtent(dimension, last)
 
+  // The plinth's colour scaled to a largest channel of 1: the stone's warm tint at full strength.
+  private def stoneTint: Color =
+    val colour = plinth.material.fold(Color.White)(_.color)
+    val largest = math.max(colour.r, math.max(colour.g, colour.b))
+    Color(colour.r / largest, colour.g / largest, colour.b / largest)
+
+  /** The light the stone throws back at the object (menger#171): a point light between the camera
+    * and the object, whose light at the object's centre is `bounceShare` of the sun's. Its falloff
+    * is 1 / (1 + d^2) at distance d, so the intensity is scaled up by that. */
+  def bounceLight(sunIntensity: Float): Point =
+    val towardsCamera = Vec3(cameraDirection.x, 0f, cameraDirection.z).normalize
+    val position = towardsCamera * bounceRadius + Vec3(0f, plinthTopY + bounceHeight, 0f)
+    val distance = (position - centre).magnitude
+    Point(position = position, color = stoneTint,
+      intensity = bounceShare * sunIntensity * (1f + distance * distance))
+
   /** Aimed between the object and the plinth; as far as the object, plinth edge and width need. */
   def cameraAt(segment: Segment, u: Float): Camera =
     val last = Choreography.extrusion(segment, u)
@@ -61,6 +77,11 @@ object Stage:
   // The warm grey the plinth had (0.85, 0.82, 0.76), scaled to a largest channel of 0.28, for
   // physical lighting (albedo * E / pi). Decided by user 2026-11-14: "3. 0.28/1.0".
   private val plinthColor = Color(0.28f, 0.27012f, 0.25035f)
+  // The bounce light stands this far from the plinth's axis toward the camera, this high above the
+  // plinth's top; its light at the object's centre is this share of the sun's.
+  private val bounceRadius = 1.2f
+  private val bounceHeight = 0.15f
+  private val bounceShare = 0.08f
   // 0.01 above the plinth's top cap: a bottom face on the cap itself speckles the refraction.
   private[ladder] val plinthClearance = 0.01f
   // How far below its centre the object reaches, edge tubes included, in the lowest frame of the

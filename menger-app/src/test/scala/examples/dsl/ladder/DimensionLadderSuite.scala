@@ -307,7 +307,9 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   it should "light the scene with the sun first, because only the first light emits caustics" in:
     DimensionLadder.scene(10f).lights.head shouldBe a[Sun]
 
-  private val chrome = Look.default.copy(metal = menger.dsl.Material.Chrome)
+  // The metal is the cold metal: the object wears it warmed by the tint, so a look that sets the
+  // metal and shows exactly it has no tint.
+  private val chrome = Look.default.copy(metal = menger.dsl.Material.Chrome, tint = Tint.none)
 
   "A look" should "change materials and nothing else" in:
     for t <- List(0f, 22.7f, 51.2f, 72f, 162f) do
@@ -431,11 +433,19 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   private val lightsBeforeNewFields =
     "List(Sun(Vec3(0.5,-0.7,0.5),0.53,1000.0,Color(1.0,1.0,1.0,1.0),1.0,None))"
 
-  it should "build the object and the lights it built at base commit 0c728092" in:
+  // The default look before session 2's decisions (menger#169, #171, #172: steel, dispersive
+  // glass, gold, the cross-fade, the bounce light and the sky): the shapes, turns, cameras and
+  // sun the pins above were taken at do not depend on them, and the materials they pin are these.
+  private val beforeSession2 = Look.default.copy(
+    metal = menger.dsl.Material.metal(menger.dsl.Color(0.78f, 0.82f, 0.95f)),
+    glass = menger.dsl.Material.Glass, crossfade = Look.mix, fillLights = Nil,
+    ibl = menger.dsl.IBL(), tint = Tint.none, summitGlass = None)
+
+  it should "build the object and the lights it built at base commit 0c728092, but for session 2" in:
     objectBeforeNewFields.keySet shouldBe sixTimes.toSet
     for (t, expected) <- objectBeforeNewFields do
       withClue(s"t $t: "):
-        val scene = DimensionLadder.sceneAt(t)
+        val scene = DimensionLadder.sceneAt(t, look = beforeSession2)
         objectOf(scene).toString shouldBe expected
         scene.lights.toString shouldBe lightsBeforeNewFields
         scene.objects should have length 2
@@ -478,7 +488,7 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   private val metalAlways: Look.Crossfade = (metal, _, _) => metal
 
   "Look.crossfade" should "set how metal and film mix while solidifying, and nothing else" in:
-    val look = Look.default.copy(crossfade = metalAlways)
+    val look = Look.default.copy(crossfade = metalAlways, tint = Tint.none)
     val solidifying = DimensionLadder.segments(cycle).find(_.kind == Kind.Solidify).get
     val t = solidifying.start + solidifying.seconds / 2f
     val (plain, changed) = (DimensionLadder.sceneAt(t), DimensionLadder.sceneAt(t, look = look))

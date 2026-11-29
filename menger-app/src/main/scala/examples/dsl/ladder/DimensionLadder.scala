@@ -2,6 +2,8 @@ package examples.dsl.ladder
 
 import scala.language.implicitConversions
 
+import examples.dsl.ladder.Choreography.Kind
+import examples.dsl.ladder.Choreography.Segment
 import examples.dsl.ladder.Choreography.baseSize
 import examples.dsl.ladder.Choreography.bell
 import examples.dsl.ladder.Choreography.extrusion
@@ -30,7 +32,10 @@ import menger.spec.PlaneRotation
   *    order, so that the 3D and the 4D object of a hand-over never differ in orientation;
   *  - `restDepth`: how far below its centre the object reaches in the whole cycle; `None` takes
   *    the stored depths, which hold for the default `turns` and `edgeRadius` (`RestDepth`
-  *    measures it for others). */
+  *    measures it for others);
+  *  - `tint`: the hue the metal warms towards, how far and when (menger#172); `metal` is the
+  *    cold metal, the object wears `tint.warm` of it at its phase;
+  *  - `summitGlass`: the glass of the top dimension's breath, where it differs from `glass`. */
 final case class Look(
   metal: Material,
   film: Material,
@@ -50,10 +55,19 @@ final case class Look(
   breathMaterial: Option[Float => Material] = None,
   framing: Framing = Framing.default,
   turns: Look.Turns = Look.choreographyTurns,
-  restDepth: Option[Float] = None
+  restDepth: Option[Float] = None,
+  tint: Tint = Tint.none,
+  summitGlass: Option[Material] = None
 ):
   /** This look with the rest depth its `turns` and `edgeRadius` need for `top`. */
   def withMeasuredRestDepth(top: Int): Look = copy(restDepth = Some(RestDepth.measure(top, this)))
+
+  /** This look's materials as they stand at `phase`, in `segment` of `timeline`: the metal warmed
+    * by the tint, and the glass of the top dimension's breath. */
+  def at(timeline: Choreography, segment: Segment, phase: Float): Look =
+    val atSummit = segment.kind == Kind.Breath && segment.dimension == timeline.top
+    copy(metal = tint.warm(metal, timeline, phase),
+      glass = summitGlass.filter(_ => atSummit).getOrElse(glass))
 
 object Look:
   /** The material a fraction `t` of the way from the first to the second. */
@@ -72,8 +86,28 @@ object Look:
       lerp(a.specular, b.specular), lerp(a.emission, b.emission),
       lerp(a.filmThickness, b.filmThickness), lerp(a.dispersion, b.dispersion))
 
+  /** The film's alpha until the last tenth of the fade from film to metal, then to the metal's;
+    * colour, metallic and the rest mix linearly (E5c, menger#169: "opaque late"). `t` is the
+    * film's share, 1 film and 0 metal. */
+  val opaqueLate: Crossfade = (metal, film, t) =>
+    val fade = 1f - t
+    val tail = math.min(1f, math.max(0f, (fade - (1f - fadeTail)) / fadeTail))
+    val mixed = mix(metal, film, t)
+    mixed.copy(color = mixed.color.copy(a = film.color.a + (metal.color.a - film.color.a) * tail))
+
   /** The timeline's own plane angles: `Choreography.planeAngles`. */
   val choreographyTurns: Turns = timeline => timeline.planeAngles
+
+  private val skyStrength = 1.5f
+  // How far from the steel to the gold the full tint mixes.
+  private val tintStrength = 0.5f
+
+  // The tail of the fade from film to metal in which `opaqueLate` returns the metal's alpha.
+  private val fadeTail = 0.1f
+
+  // Session 2's look (menger#169, #172): steel for the metal, gold for the tint's hue.
+  val steel: Material = Material.metal(Color(0.62f, 0.64f, 0.67f)).copy(roughness = 0.25f)
+  val gold: Color = Color(1.00f, 0.86f, 0.57f)
 
   // The 8K map behind a 1080p render (decided by user 2026-11-21, menger#173: "8k/1080p").
   private val envMapPath = "assets/hdri/kiara_4_mid-morning_8k.hdr"
@@ -91,28 +125,36 @@ object Look:
 
   // Lazy: measuring the map's sun reads the 8K file, and a scene index that only lists the ladder
   // must not need the map.
-  lazy val default: Look = Look(
-    metal = Material.metal(DimensionLadder.tint),
-    film = Material.Film.copy(ior = 1.0f),
-    glass = Material.Glass,
-    edgeRadius = 0.012f,
-    filmRamp = 0.25f,
+  lazy val default: Look =
     // The sun is the one the mid-morning map shows, measured from it at its physical strength,
     // and left out of the map's own lighting so it counts once. Physical IBL: a matte surface
     // returns albedo * E / pi, with no ambient fill. Tone mapping and plinth albedo decided by
     // user 2026-11-14: "3. 0.28/1.0".
-    keyLight = Sun.fromEnvMap(envMapPath),
-    fillLights = Nil,
-    envMap = envMapPath,
-    ibl = IBL(),
-    toneMapping = ToneMapping.ACES(exposure = 1.0f),
-    caustics = Caustics(photonsPerIteration = 200000, iterations = 10),
-    // Decided 2026-11-12: accumulation 16, no adaptive AA (~140x on glass, optix-jni#115);
-    // revisit when optix-jni#116 (jitter) lands, as accumulation does not smooth edges.
-    render = RenderSettings(antialiasing = false, accumulation = 16),
-    depths = defaultDepths,
-    turns = LadderTurns.combined
-  )
+    val sun = Sun.fromEnvMap(envMapPath)
+    val tint = Tint(gold, tintStrength, Tint.deepens)
+    Look(
+      metal = steel,
+      film = Material.Film.copy(ior = 1.0f),
+      glass = Material.GlassDispersive,
+      edgeRadius = 0.012f,
+      filmRamp = 0.25f,
+      keyLight = sun,
+      // The warm light the stone throws back, and a sky at 1.5 (menger#171).
+      fillLights = List(Stage(sun.direction, Stage.restDepth(DimensionLadder.topDimension))
+        .bounceLight(sun.intensity)),
+      envMap = envMapPath,
+      ibl = IBL(strength = skyStrength),
+      toneMapping = ToneMapping.ACES(exposure = 1.0f),
+      caustics = Caustics(photonsPerIteration = 200000, iterations = 10),
+      // Decided 2026-11-12: accumulation 16, no adaptive AA (~140x on glass, optix-jni#115);
+      // revisit when optix-jni#116 (jitter) lands, as accumulation does not smooth edges.
+      render = RenderSettings(antialiasing = false, accumulation = 16),
+      depths = defaultDepths,
+      turns = LadderTurns.combined,
+      crossfade = opaqueLate,
+      tint = tint,
+      summitGlass = Some(tint.tinted(Material.GlassDispersive))
+    )
 
 /**
  * Example: the dimension ladder (menger#160), a looping animation. A metal cube breathes into a
@@ -130,7 +172,6 @@ object DimensionLadder:
   // Derived, not chosen: the pace of the ascent and of the descent, at the default breath depths.
   val cycleSeconds: Float = Choreography.naturalCycle(topDimension, Look.defaultDepths)
   val durationSeconds = cycleSeconds
-  val tint = Color(0.78f, 0.82f, 0.95f) // E8 (menger#172) derives it from the top dimension
 
   export Choreography.{Kind, Segment, Turn, axisLetters}
 
@@ -239,21 +280,23 @@ object DimensionLadder:
 
   private def objectIn(timeline: Choreography, segment: Segment, u: Float, look: Look)
       : SceneObject =
-    val planes = look.turns(timeline)(segment.start + u * segment.seconds)
+    val phase = segment.start + u * segment.seconds
+    val planes = look.turns(timeline)(phase)
+    val worn = look.at(timeline, segment, phase)
     val n = segment.dimension
     val last = extrusion(segment, u)
     val pos = stage(timeline.top, look).centre
     val (shown, shownLast) = if last <= standInExtrusion then (n - 1, 1f) else (n, last)
     segment.kind match
-      case Kind.Hold => hypercubeOf(3, skin(0f, look), 1f, planes, pos)
+      case Kind.Hold => hypercubeOf(3, skin(0f, worn), 1f, planes, pos)
       case Kind.Breath =>
-        breathObject(n, timeline.breathDepth(n) * bell(u), breathMaterialAt(bell(u), look), planes,
+        breathObject(n, timeline.breathDepth(n) * bell(u), breathMaterialAt(bell(u), worn), planes,
           pos, look.sponge3D)
-      case Kind.Solidify => hypercubeOf(n, skin(1f - smoothstep(u), look), 1f, planes, pos)
-      case Kind.Unsolidify => hypercubeOf(n, skin(smoothstep(u), look), 1f, planes, pos)
-      case Kind.Fold => hypercubeOf(shown, skin(1f, look), shownLast, planes, pos)
+      case Kind.Solidify => hypercubeOf(n, skin(1f - smoothstep(u), worn), 1f, planes, pos)
+      case Kind.Unsolidify => hypercubeOf(n, skin(smoothstep(u), worn), 1f, planes, pos)
+      case Kind.Fold => hypercubeOf(shown, skin(1f, worn), shownLast, planes, pos)
       case Kind.Collapse =>
-        hypercubeOf(shown, skin(collapseFilm(n, u, timeline.top, look), look), shownLast,
+        hypercubeOf(shown, skin(collapseFilm(n, u, timeline.top, worn), worn), shownLast,
           planes, pos)
 
   def sceneAt(t: Float, cycle: Float = cycleSeconds, top: Int = topDimension,
