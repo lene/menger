@@ -44,6 +44,10 @@ SAVE_STATE=""
 NO_AUTO_RESTORE=false
 LAUNCH_ONLY=false
 BUILD_MENGER=true
+RUN_ID="none"
+MAX_MINUTES=0
+SPOT_VALID_MINUTES=0
+ALLOW_SUBNET_CREATION=true
 
 # Colors for output
 RED='\033[0;31m'
@@ -81,6 +85,12 @@ OPTIONS:
                              running; --terminate (same NVIDIA_SPOT_TERRAFORM_DIR) ends it
   --no-build                 Do not clone and build menger on the instance (the caller ships a
                              build); the instance is ready as soon as it has booted
+  --run-id ID                Tag every resource with MengerRun=ID (a caller finds its leftovers by it)
+  --max-minutes N            The instance shuts itself down N minutes after boot (a dead-man timer
+                             set in user-data; the spot request terminates on shutdown)
+  --spot-valid-minutes N     The spot request expires after N minutes if it is not fulfilled
+  --no-subnet-creation       Fail instead of creating the fixed-CIDR fallback subnet when the
+                             default VPC has none (several instances would collide on it)
   --command "CMD"            Run command and auto-terminate
   --no-auto-terminate        Disable auto-termination on logout
   --ssh-key PATH             Path to SSH public key (auto-detected from ~/.ssh/)
@@ -201,6 +211,22 @@ while [[ $# -gt 0 ]]; do
       BUILD_MENGER=false
       shift
       ;;
+    --run-id)
+      RUN_ID="$2"
+      shift 2
+      ;;
+    --max-minutes)
+      MAX_MINUTES="$2"
+      shift 2
+      ;;
+    --spot-valid-minutes)
+      SPOT_VALID_MINUTES="$2"
+      shift 2
+      ;;
+    --no-subnet-creation)
+      ALLOW_SUBNET_CREATION=false
+      shift
+      ;;
     --list-amis)
       LIST_AMIS=true
       shift
@@ -250,6 +276,15 @@ if [ -n "$AVAILABILITY_ZONE" ]; then
   REGION="${AVAILABILITY_ZONE%?}"
   echo -e "${YELLOW}Note: Using region $REGION derived from availability zone $AVAILABILITY_ZONE${NC}"
   echo ""
+fi
+
+# Every AWS call below, --terminate and --list-running included, needs the profile in its environment
+if [ -n "$AWS_PROFILE" ]; then
+  export AWS_PROFILE
+fi
+
+if [ "$LAUNCH_ONLY" = true ] && { [ -n "$COMMAND" ] || [ -n "$RETRIEVE_GLOB" ]; }; then
+  echo -e "${YELLOW}Warning: --launch-only ignores --command and --retrieve${NC}"
 fi
 
 # List instances if requested
@@ -370,7 +405,7 @@ if [ "$TERMINATE" = true ]; then
   echo -e "${YELLOW}Terminating infrastructure...${NC}"
 
   # Destroy with minimal output
-  if terraform destroy -auto-approve > /dev/null 2>&1; then
+  if terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1; then
     echo -e "${GREEN}✓ Instance terminated${NC}"
     [ -n "$INSTANCE_ID" ] && echo "  Instance ID: $INSTANCE_ID"
   else
@@ -444,12 +479,11 @@ if [ "$TERRAFORM_DIR" != "$TERRAFORM_SOURCE_DIR" ]; then
   mkdir -p "$TERRAFORM_DIR" "$PLUGIN_CACHE_DIR"
   cp "$TERRAFORM_SOURCE_DIR"/*.tf "$TERRAFORM_SOURCE_DIR"/user-data.sh "$TERRAFORM_DIR/"
   export TF_PLUGIN_CACHE_DIR="$PLUGIN_CACHE_DIR"
-  if [ ! -d "$TERRAFORM_DIR/.terraform" ]; then
-    echo -e "${YELLOW}Initializing Terraform in $TERRAFORM_DIR...${NC}"
-    if ! (cd "$TERRAFORM_DIR" && flock "$PLUGIN_CACHE_DIR/.init.lock" terraform init > /dev/null 2>&1); then
-      echo -e "${RED}Error: Terraform initialization failed in $TERRAFORM_DIR${NC}"
-      exit 1
-    fi
+  # Every time: an init that was killed halfway leaves .terraform behind, and init is idempotent
+  # and quick with the plugin cache.
+  if ! (cd "$TERRAFORM_DIR" && flock "$PLUGIN_CACHE_DIR/.init.lock" terraform init -input=false > /dev/null 2>&1); then
+    echo -e "${RED}Error: Terraform initialization failed in $TERRAFORM_DIR${NC}"
+    exit 1
   fi
 fi
 
@@ -485,6 +519,10 @@ user_public_key    = "$SSH_PUBLIC_KEY"
 auto_terminate     = $AUTO_TERMINATE
 menger_branch      = "$MENGER_BRANCH"
 build_menger       = $BUILD_MENGER
+run_id             = "$RUN_ID"
+max_minutes        = $MAX_MINUTES
+spot_valid_minutes = $SPOT_VALID_MINUTES
+allow_subnet_creation = $ALLOW_SUBNET_CREATION
 allowed_ssh_cidrs  = $ALLOWED_SSH_CIDRS
 EOF
 
@@ -553,7 +591,7 @@ if ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'grep -q "Initialization 
   echo -e "${RED}Instance initialization failed:${NC}"
   ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'tail -40 /var/log/user-data.log' || true
   if [ "$AUTO_TERMINATE" = "true" ]; then
-    (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve > /dev/null 2>&1) \
+    (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1) \
       && echo -e "${GREEN}✓ Instance terminated${NC}" \
       || echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
   fi
@@ -642,7 +680,7 @@ if [ -n "$COMMAND" ]; then
   # running and billing before; the help promised auto-terminate).
   if [ "$AUTO_TERMINATE" = "true" ]; then
     echo -e "${YELLOW}Terminating the instance...${NC}"
-    if (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve > /dev/null 2>&1); then
+    if (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1); then
       echo -e "${GREEN}✓ Instance terminated${NC}"
     else
       echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
@@ -717,7 +755,7 @@ if [ "$AUTO_TERMINATE" = "true" ]; then
   if sleep 300; then
     echo -e "${YELLOW}Grace period expired. Terminating instance...${NC}"
     cd "$TERRAFORM_DIR"
-    if terraform destroy -auto-approve > /dev/null 2>&1; then
+    if terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1; then
       echo -e "${GREEN}✓ Instance terminated${NC}"
     else
       echo -e "${RED}Error: Failed to destroy infrastructure${NC}"
@@ -736,7 +774,7 @@ else
   if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo -e "${YELLOW}Destroying instance...${NC}"
     cd "$TERRAFORM_DIR"
-    terraform destroy -auto-approve
+    terraform destroy -auto-approve -lock-timeout=300s
     echo -e "${GREEN}Instance destroyed${NC}"
   else
     echo "Instance left running. To destroy later:"

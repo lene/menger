@@ -13,6 +13,13 @@ trap 'echo "=== Initialization FAILED at line $LINENO ==="' ERR
 
 echo "=== Instance initialization at $(date) ==="
 
+%{ if max_minutes > 0 ~}
+# Dead-man timer (menger#189): the instance ends itself ${max_minutes} minutes after boot, whatever
+# happens to the launcher. user-data runs as root.
+shutdown -h +${max_minutes} "menger dead-man timer"
+echo "=== dead-man timer: shutdown in ${max_minutes} minutes ==="
+%{ endif ~}
+
 # Set fish as default shell for ubuntu user
 chsh -s /usr/bin/fish ubuntu
 

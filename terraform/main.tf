@@ -72,8 +72,9 @@ resource "aws_security_group" "nvidia_dev" {
   }
 
   tags = {
-    Name    = "${var.project_name}-sg"
-    Project = var.project_name
+    Name      = "${var.project_name}-sg"
+    Project   = var.project_name
+    MengerRun = var.run_id
   }
 }
 
@@ -83,8 +84,9 @@ resource "aws_key_pair" "deployer" {
   public_key      = var.user_public_key
 
   tags = {
-    Name    = "${var.project_name}-key"
-    Project = var.project_name
+    Name      = "${var.project_name}-key"
+    Project   = var.project_name
+    MengerRun = var.run_id
   }
 }
 
@@ -96,6 +98,10 @@ resource "aws_spot_instance_request" "nvidia_dev" {
   wait_for_fulfillment           = true
   spot_type                      = "one-time"
   instance_interruption_behavior = "terminate"
+  # The dead-man timer in user-data.sh shuts the OS down; for a one-time spot instance that must
+  # end it (terminate), never stop it (a stopped instance keeps its 100 GB volume billed).
+  instance_initiated_shutdown_behavior = "terminate"
+  valid_until                          = var.spot_valid_minutes > 0 ? timeadd(timestamp(), "${var.spot_valid_minutes}m") : null
 
   key_name               = aws_key_pair.deployer.key_name
   vpc_security_group_ids = [aws_security_group.nvidia_dev.id]
@@ -104,6 +110,7 @@ resource "aws_spot_instance_request" "nvidia_dev" {
   user_data = templatefile("${path.module}/user-data.sh", {
     menger_branch = var.menger_branch
     build_menger  = var.build_menger
+    max_minutes   = var.max_minutes
   })
 
   root_block_device {
@@ -117,6 +124,17 @@ resource "aws_spot_instance_request" "nvidia_dev" {
     Project        = var.project_name
     AutoTerminate  = var.auto_terminate
     MaxSessionCost = var.max_session_cost
+    MengerRun      = var.run_id
+  }
+
+  lifecycle {
+    # timestamp() differs on every run; the request is made once
+    ignore_changes = [valid_until]
+
+    precondition {
+      condition     = var.allow_subnet_creation || length(data.aws_subnets.default.ids) > 0
+      error_message = "The default VPC has no subnet${var.availability_zone != "" ? " in ${var.availability_zone}" : ""}, and creating the fixed-CIDR fallback subnet is refused (several instances at once would collide on it). Create a subnet or pick another availability zone."
+    }
   }
 }
 
@@ -127,6 +145,7 @@ resource "aws_ec2_tag" "instance_tags" {
     Project        = var.project_name
     AutoTerminate  = var.auto_terminate
     MaxSessionCost = var.max_session_cost
+    MengerRun      = var.run_id
   }
 
   resource_id = aws_spot_instance_request.nvidia_dev.spot_instance_id
