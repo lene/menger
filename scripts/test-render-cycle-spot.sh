@@ -131,6 +131,7 @@ case " $* " in
       [ -s "$pid_file" ] && kill -TERM -- "-$(cat "$pid_file")" 2> /dev/null
     done
     echo '{"resources": []}' > "$state_dir/terraform.tfstate"
+    rm -f "$FAKE_DIR"/live_instances/i-"$part"-*
     exit 0 ;;
   *" --launch-only "*)
     echo "launch $part $state_dir profile=${AWS_PROFILE:-} args=$*" >> "$FAKE_DIR/events"
@@ -150,14 +151,16 @@ case " $* " in
     home="$state_dir/home.$(date +%s%N)"
     mkdir -p "$home"
     rm -f "$state_dir/launch.pid"
+    mkdir -p "$FAKE_DIR/live_instances"
+    : > "$FAKE_DIR/live_instances/i-$part-$$"
     echo "INSTANCE_READY $home i-$part-$$"
     exit 0 ;;
 esac
 exit 2
 EOF
-# Writes --frames PNGs like the app; FAKE_DIR/error_at, die_at, hang_at, slow_at name a --start-t at
-# which it logs an ERROR (exit 0), takes the instance down for good (once), hangs, or is slow (and
-# says when it ends).
+# Writes --frames PNGs like the app; FAKE_DIR/error_at, die_at, hang_at (one or more lines), slow_at
+# name a --start-t at which it logs an ERROR (exit 0), takes the instance down for good (once), hangs
+# (hang_for seconds, default 60), or is slow (and says when it ends).
 cat > "$FAKE_APP" <<'EOF'
 #!/bin/bash
 frames=""; start=""; end=""; pattern=""
@@ -179,9 +182,9 @@ if [ "$start" = "$(cat "$FAKE_DIR/die_at" 2> /dev/null)" ] && [ ! -e "$FAKE_DIR/
   kill -TERM -- "-$(cat "$HOME/split/pid")"
   sleep 30
 fi
-if [ "$start" = "$(cat "$FAKE_DIR/hang_at" 2> /dev/null)" ]; then
-  echo "$HOME" > "$FAKE_DIR/hanging"
-  sleep 60 &
+if grep -qxF -- "$start" "$FAKE_DIR/hang_at" 2> /dev/null; then
+  echo "$HOME" >> "$FAKE_DIR/hanging"
+  sleep "$(cat "$FAKE_DIR/hang_for" 2> /dev/null || echo 60)" &
   wait
 fi
 if [ "$start" = "$(cat "$FAKE_DIR/slow_at" 2> /dev/null)" ]; then sleep 6; fi
@@ -199,9 +202,11 @@ echo "aws $*" >> "$FAKE_DIR/events"
 case "$*" in
   *"describe-instances"*"--instance-ids"*) cat "$FAKE_DIR/aws_state" 2> /dev/null || echo terminated ;;
   *describe-spot-instance-requests*) cat "$FAKE_DIR/aws_requests" 2> /dev/null ;;
-  *describe-instances*) cat "$FAKE_DIR/aws_instances" 2> /dev/null ;;
+  *describe-instances*) ls "$FAKE_DIR/live_instances" 2> /dev/null | tr '\n' ' '; cat "$FAKE_DIR/aws_instances" 2> /dev/null; echo ;;
   *cancel-spot-instance-requests*) rm -f "$FAKE_DIR/aws_requests" ;;
-  *terminate-instances*) rm -f "$FAKE_DIR/aws_instances" ;;
+  *terminate-instances*)
+    for id in ${*#*--instance-ids}; do rm -f "$FAKE_DIR/live_instances/$id"; done
+    rm -f "$FAKE_DIR/aws_instances" ;;
   *service-quotas*) echo 16 ;;
 esac
 exit 0
@@ -231,7 +236,7 @@ frame_names() { (cd "$1/frames" && ls) | paste -sd' '; }
 frame_comment() { identify -format '%c' "$1"; }
 ALL_FRAMES="$(printf 'f_%05d.png ' $(seq 0 39))"
 reset_fake() {
-    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,slow_at,died,hanging,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
+    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
     rm -f "$FAKE_DIR"/fail_launch_* "$FAKE_DIR"/rsync_fail_*
 }
 wait_until() { # wait_until <seconds> <command...>
@@ -422,6 +427,10 @@ grep -q "ERROR: part 1: frames are on instance i-1-" <<< "$RUN_OUT" && grep -qF 
     && grep -qF "rsync -a ubuntu@" <<< "$RUN_OUT"
 report "...it names the instance, says it is not terminated and how to fetch the frames" $?
 expect_equal "...part 1's instance was not terminated (1 launch of 2 has no terminate)" "$(events launch) $(events terminate)" "2 1"
+STRANDED_ID="$(cat "$STRAND/spot/part_1.stranded")"
+grep -q '^i-1-' <<< "$STRANDED_ID" && holds [ -e "$FAKE_DIR/live_instances/$STRANDED_ID" ]
+report "...AWS still lists it ($STRANDED_ID), the stranded marker holds its id"  $?
+! grep -q "terminate-instances.*$STRANDED_ID" "$FAKE_DIR/events"; report "...and the AWS-side check did not terminate it (it holds the only copy of the frames)" $?
 holds [ -e "$STRAND/spot/part_1.stranded" ] && holds [ -e "$STRAND/spot/part_1.live" ]; report "...it stays marked live and stranded" $?
 SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --reap --out "$STRAND" > "$TEST_DIR/reap.out" 2>&1
 expect_equal "--reap refuses while frames are stranded: exit 1" "$?" 1
@@ -544,6 +553,7 @@ rm -f "$FAKE_DIR/launch_delay"
 # kill -9 of the launcher: a second run is refused while the workers live, they end their instances by themselves, then a rerun goes on
 reset_fake
 echo "1.000000" > "$FAKE_DIR/hang_at"
+echo 600 > "$FAKE_DIR/hang_for"   # the render never ends by itself: the orphan can only stop through parent_alive
 KILLED="$TEST_DIR/killed"
 start_spot "$KILLED"
 FIRST_PID="$SCRIPT_PID"
@@ -556,34 +566,67 @@ expect_equal "--reap while a run holds the lock: exit 1" "$?" 1
 holds [ "$(events launch)" -eq 4 ] && holds [ "$(events terminate)" -lt 4 ]; report "...the second run and --reap launched and terminated nothing" $?
 kill -KILL "$FIRST_PID"
 wait "$FIRST_PID" 2> /dev/null
-wait_until 60 balanced
-holds balanced; report "kill -9 of the launcher: the orphaned workers terminate every instance (4 of 4)" $?
+wait_until 40 balanced
+holds balanced; report "kill -9 of the launcher: the orphaned workers terminate every instance (4 of 4), the render still hanging" $?
 holds no_live_markers "$KILLED"; report "...no instance is marked live" $?
-rm -f "$FAKE_DIR/hang_at" "$FAKE_DIR/hanging"
+rm -f "$FAKE_DIR/hang_at" "$FAKE_DIR/hanging" "$FAKE_DIR/hang_for"
 wait_until 60 flock -n "$KILLED/spot/lock" true
 : > "$FAKE_DIR/events"
 run_spot "$KILLED"
 expect_equal "...the same command again: exit 0" "$RC" 0
 expect_equal "...all 40 frames are home" "$(frame_names "$KILLED")" "${ALL_FRAMES% }"
 
-# one worker killed (TERM): its instance is terminated at once, not when the run ends; the run fails and says so
+# one worker killed (TERM) while another keeps rendering: its instance is terminated by its own exit trap at once;
+# the launcher's cleanup cannot be what does it, it has not started
 reset_fake
-echo "1.000000" > "$FAKE_DIR/hang_at"
+printf '1.000000\n3.000000\n' > "$FAKE_DIR/hang_at"
+echo 600 > "$FAKE_DIR/hang_for"
 WORKER="$TEST_DIR/worker"
 start_spot "$WORKER"
-wait_until 60 file_has_content "$FAKE_DIR/hanging"
-sleep 1
-only_one_worker() { [ "$(pgrep -P "$SCRIPT_PID" | wc -l)" -eq 1 ]; }
-wait_until 60 only_one_worker
-VICTIM="$(pgrep -P "$SCRIPT_PID")"   # the worker of part 1, whose render hangs: the others have finished
-EVENTS_BEFORE="$(events terminate)"
-terminated_more() { [ "$(events terminate)" -gt "$EVENTS_BEFORE" ]; }
+two_hung() { [ -f "$FAKE_DIR/hanging" ] && [ "$(wc -l < "$FAKE_DIR/hanging")" -ge 2 ]; }
+two_workers() { [ "$(pgrep -P "$SCRIPT_PID" | wc -l)" -eq 2 ]; }
+wait_until 60 two_hung
+wait_until 60 two_workers
+VICTIM="$(pgrep -P "$SCRIPT_PID" | sort -n | head -n 1)"   # the worker of part 1; part 3's is the other
+terminate_1_seen() { grep -q '^terminate 1 ' "$FAKE_DIR/events"; }
 kill -TERM "$VICTIM"
-wait_until 30 terminated_more
-holds terminated_more; report "a worker killed with TERM terminates its own instance at once"  $?
+wait_until 30 terminate_1_seen
+holds terminate_1_seen && holds kill -0 "$SCRIPT_PID" && ! grep -q '^terminate 3 ' "$FAKE_DIR/events"
+report "a worker killed with TERM terminates its own instance at once, while the launcher runs and part 3 still renders" $?
+kill -TERM "$SCRIPT_PID"
 wait "$SCRIPT_PID"
-expect_equal "...the run ends with exit 1: part 1 is not complete" "$?" 1
 holds balanced; report "...and at the end every instance is terminated" $?
+rm -f "$FAKE_DIR/hang_for" "$FAKE_DIR/hanging"
+
+# ---- ensure_frames_home and sync_frames on a fake instance directory ----
+
+reset_fake
+UNIT_OUT="$TEST_DIR/unit"
+UNIT_HOST="$TEST_DIR/unit-host"
+# shellcheck disable=SC2034  # read by the functions of the sourced script
+OUT_DIR="$UNIT_OUT"
+# shellcheck disable=SC2034
+RUN_LOG="$UNIT_OUT/spot/run.log"
+# shellcheck disable=SC2034
+PART_FROM=(0)
+# shellcheck disable=SC2034
+PART_TO=(4)
+mkdir -p "$UNIT_OUT/spot" "$UNIT_OUT/frames" "$UNIT_HOST/split/out/frames"
+for i in 0 1 2 3; do cp "$FAKE_DIR/base.png" "$(printf '%s/split/out/frames/f_%05d.png' "$UNIT_HOST" "$i")"; done
+: > "$UNIT_OUT/frames/f_00000.png"
+sync_frames "$UNIT_HOST"
+holds [ -s "$UNIT_OUT/frames/f_00000.png" ]; report "a zero-length local frame is fetched again, --ignore-existing does not keep it" $?
+rm -f "$UNIT_OUT"/frames/f_*.png
+touch "$UNIT_HOST/.gone"
+( sleep 1.5; rm -f "$UNIT_HOST/.gone" ) &
+ensure_frames_home 0 "$UNIT_HOST" > /dev/null
+expect_equal "an instance that does not answer once or twice is not 'gone': ensure_frames_home: status" "$?" 0
+expect_equal "...it asked again and fetched the 4 frames" "$(find "$UNIT_OUT/frames" -name 'f_*.png' -size +0 | wc -l)" 4
+rm -f "$UNIT_OUT"/frames/f_*.png
+touch "$UNIT_HOST/.gone"
+ensure_frames_home 0 "$UNIT_HOST" > /dev/null
+expect_equal "an instance that never answers is given up after 3 tries (status 0: nothing more to fetch)" "$?" 0
+grep -qF "not reachable (3 tries)" "$UNIT_OUT/spot/part_0.log"; report "...and says so" $?
 
 # ---- the dead-man test mode, and a --reap on states a killed run left ----
 

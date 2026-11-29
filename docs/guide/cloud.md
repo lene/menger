@@ -176,11 +176,11 @@ look AWS-side for anything tagged with the run (`MengerRun`). Every instance als
 down after twice its estimate and an hour (`--max-minutes`), armed in user-data. A second run on
 the same `--out` is refused while the first holds `out/ladder/spot/lock`; a rerun after a crash
 first terminates the leftovers of the earlier one. After a `kill -9` or a power loss the workers
-end their instances within a minute; `scripts/render-cycle-spot.sh --reap --out out/ladder` does it
+end their instances when they next look (at most a sync period, or the launch in progress); `scripts/render-cycle-spot.sh --reap --out out/ladder` does it
 by hand and checks AWS-side. If the frames of an instance cannot be brought home it is kept (they
 are the only copy), named in red, and `--reap --discard-stranded` ends it once you fetched them.
 Once, before the first real render, check that the timer ends a one-time spot instance (about
-$0.05): `scripts/render-cycle-spot.sh --deadman-test 5 --out /tmp/deadman`.
+$0.05): `scripts/render-cycle-spot.sh --deadman-test 10 --out /tmp/deadman`.
 `--cost-profile` takes the table of `frame-budget.sh` so that the parts cost the same instead of
 having the same number of frames; `--availability-zones a,b,c` spreads the parts over zones.
 

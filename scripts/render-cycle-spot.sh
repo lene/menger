@@ -61,8 +61,8 @@
 # Every instance is ended on every way out. A part that ends, fails or gives up terminates its own.
 # Each worker is a subshell with an exit trap that terminates its instance, so a worker that dies
 # for any reason does not leave one billing; it also stops when the launcher is gone (kill -9),
-# within a sync period. INT, TERM and HUP (Ctrl-C, a closed terminal) signal each worker once, wait
-# for its whole process tree (terraform stops gracefully on one TERM and loses its state on two),
+# at its next poll (a launch or an upload in progress finishes first). INT, TERM and HUP (Ctrl-C,
+# a closed terminal) signal each worker once, wait for its whole process tree (terraform stops gracefully on one TERM and loses its state on two),
 # terminate what is left, check AWS-side by the run's tag, and exit 128 plus the signal (130 for
 # Ctrl-C). All output goes to spot/run.log first and cannot fail, so a vanished terminal cannot
 # end the cleanup early. A second run on the same --out is refused while the first holds
@@ -471,7 +471,8 @@ spot_terminate() { # spot_terminate <part>
 # Independent of terraform's state: every spot request and instance tagged with a run of this
 # --out that still exists is cancelled or terminated and named. Returns 1 if there was anything.
 aws_backstop() {
-  local ids requests instances request instance found=false cancel=() kill=()
+  local ids requests instances request instance found=false cancel=() kill=() stranded
+  stranded=" $(stranded_instance_ids | paste -sd' ') "   # kept on purpose: their frames are not home
   [ -s "$OUT_DIR/spot/run-ids" ] || return 0
   if ! command -v "$AWS_CLI" > /dev/null 2>&1; then
     warn "WARNING: $AWS_CLI is not installed: the AWS-side check for leftovers was not made"
@@ -488,10 +489,14 @@ aws_backstop() {
     || { warn "WARNING: the AWS-side check of instances failed: $instances"; return 1; }
   while read -r request instance; do
     [ -n "$request" ] || continue
+    [[ "$stranded" != *" ${instance:-none} "* ]] || continue
     cancel+=("$request")
     if [ -n "${instance:-}" ] && [ "$instance" != None ]; then kill+=("$instance"); fi
   done <<< "$requests"
-  for instance in $instances; do kill+=("$instance"); done
+  for instance in $instances; do
+    [[ "$stranded" != *" $instance "* ]] || continue
+    kill+=("$instance")
+  done
   if [ "${#cancel[@]}" -gt 0 ]; then
     found=true
     warn "ERROR: spot requests of this run still exist: ${cancel[*]}; cancelling"
@@ -602,6 +607,8 @@ remote_state() { # remote_state <host>
 
 # Brings the finished frames home; a frame that is home is never fetched again or replaced.
 sync_frames() { # sync_frames <host>
+  # An empty local frame is not data, and --ignore-existing would keep it for ever.
+  find "$(frames_dir)" -maxdepth 1 -name 'f_[0-9][0-9][0-9][0-9][0-9].png' -size 0 -delete 2> /dev/null || true
   rsync_from "$1" "$REMOTE_ROOT/out/frames/" "$(frames_dir)" --ignore-existing
 }
 
@@ -629,11 +636,22 @@ unsynced_count() { # unsynced_count <host> <part>
 # Before an instance is terminated: every frame it holds is home, after a few syncs with a pause
 # between. Fails (1) if some are not; an unreachable instance has nothing more to give (0).
 ensure_frames_home() { # ensure_frames_home <part> <host>
-  local part="$1" host="$2" try unsynced status
+  local part="$1" host="$2" try unsynced status unreachable=0
   for ((try = 1; try <= SYNC_RETRIES; try++)); do
     sync_frames "$host" > /dev/null 2>&1 || true
     unsynced="$(unsynced_count "$host" "$part")" && status=0 || status=$?
-    if [ "$status" -eq 255 ]; then say "$part" "the instance is not reachable: no more frames to fetch"; return 0; fi
+    if [ "$status" -eq 255 ]; then
+      # one failed ssh is not a lost instance: ask again before giving the frames up
+      unreachable=$((unreachable + 1))
+      if [ "$unreachable" -ge "$SYNC_RETRIES" ]; then
+        say "$part" "the instance is not reachable ($unreachable tries): no more frames to fetch"
+        return 0
+      fi
+      say "$part" "no answer from the instance ($unreachable of $SYNC_RETRIES); asking again"
+      nap "$SYNC_RETRY_SECONDS"
+      continue
+    fi
+    unreachable=0
     [ "$unsynced" -eq 0 ] && return 0
     say "$part" "$unsynced frames are on the instance and not home yet (sync $try of $SYNC_RETRIES)"
     nap $((SYNC_RETRY_SECONDS * try))
@@ -641,7 +659,7 @@ ensure_frames_home() { # ensure_frames_home <part> <host>
   return 1
 }
 
-parent_alive() { kill -0 "$MAIN_PID" 2> /dev/null; }
+parent_alive() { process_running "$MAIN_PID"; }   # not kill -0: a launcher nobody reaped is a zombie that still answers
 
 # Starts the render and follows it until it ends, the instance is lost, the deadline passes or the
 # parent is gone; sets ATTEMPT_OUTCOME (ok, failed <status>, died, lost, timeout, orphaned,
@@ -715,7 +733,7 @@ retire_instance() { # retire_instance <part> <host>
     say "$part" "frames are not home; waiting $STRAND_GRACE_SECONDS s for one more round"
     nap "$STRAND_GRACE_SECONDS"
     if ! ensure_frames_home "$part" "$host"; then
-      : > "$(stranded_marker "$part")"
+      echo "$INSTANCE_ID" > "$(stranded_marker "$part")"   # the backstop must not terminate it
       ATTEMPT_OUTCOME="frames-stranded"
       warn "ERROR: part $part: frames are on instance $INSTANCE_ID ($host) and cannot be brought home. The instance is NOT terminated."
       warn "  fetch them: rsync -a $SSH_USER@$host:$REMOTE_ROOT/out/frames/ $(frames_dir)/ ; then: $SCRIPT_FILE --reap --discard-stranded --out $OUT_DIR"
@@ -822,6 +840,8 @@ leftover_parts() {
   done
 }
 
+stranded_instance_ids() { cat "$OUT_DIR"/spot/part_*.stranded 2> /dev/null || true; }
+
 stranded_parts() {
   local file name
   for file in "$OUT_DIR"/spot/part_*.stranded; do
@@ -900,7 +920,7 @@ scan_leftovers() {
 take_lock() {
   mkdir -p "$OUT_DIR/spot"
   exec 9> "$OUT_DIR/spot/lock"
-  flock -n 9 || fail "another run uses $OUT_DIR (pid $(cat "$OUT_DIR/spot/run.pid" 2> /dev/null || echo unknown)); if it was killed, its workers stop by themselves within about a minute"
+  flock -n 9 || fail "another run uses $OUT_DIR (pid $(cat "$OUT_DIR/spot/run.pid" 2> /dev/null || echo unknown)); if it was killed, its workers stop by themselves when they next look (a launch in progress can take up to --launch-timeout)"
   echo "$$" > "$OUT_DIR/spot/run.pid"
 }
 
