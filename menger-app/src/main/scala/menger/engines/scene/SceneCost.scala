@@ -106,7 +106,7 @@ object SceneCost:
       val lower = level.floor.toInt
       val held =
         if level == level.floor then estimate(lower) else estimate(lower) + estimate(lower + 1)
-      if LevelMixing.blends(MaterialExtractor.extract(spec)) then saturatingTimes(held, BothSides)
+      if LevelMixing.blendsAcrossSwitch(spec) then saturatingTimes(held, BothSides)
       else held
     byLevel.getOrElse(spec.meshData.map(_.indices.length.toLong / 3).getOrElse(0L))
 
@@ -117,12 +117,9 @@ object SceneCost:
   /** Whole renders per displayed frame: one per level-mix world, each repeated per accumulation
     * frame. */
   def rendersPerFrame(specs: List[ObjectSpec], accumulation: Int): Long =
-    val alternatives = specs.map(spec =>
-      LevelMixing.alternativeCount(spec.level, MaterialExtractor.extract(spec))).filter(_ > 0)
-    val worlds =
-      if alternatives.isEmpty then 1
-      else LevelMix.alternativeWorlds(alternatives.map(n => Vector.fill(n)(1.0 / n)).toVector).size
-    worlds.toLong * math.max(1, accumulation).toLong
+    val worlds = LevelMix.worldCount(
+      specs.map(LevelMixing.alternativeCount).filter(_ > 0))
+    worlds * math.max(1, accumulation).toLong
 
   def edgeTubeSpongeLevel(specs: List[ObjectSpec]): Int =
     specs.filter(MeshEdges3D.appliesTo).flatMap(_.level).map(_.ceil.toInt).maxOption.getOrElse(0)
@@ -172,8 +169,8 @@ object SceneCost:
       Option.when(estimate.rendersPerFrame > ResourceLimits.sceneMaxRendersPerFrame)(
         s"${estimate.rendersPerFrame} renders per frame, budget " +
           s"${ResourceLimits.sceneMaxRendersPerFrame} (each fractional-level glass object doubles " +
-          "the renders up to 16, accumulation multiplies them; lower accumulation, or use whole " +
-          "levels)"),
+          "the renders up to 16, three inside the refractive switch's IOR band; accumulation " +
+          "multiplies them; lower accumulation, or use whole levels)"),
       Option.when(estimate.photonsPerFrame > ResourceLimits.sceneMaxPhotonsPerFrame)(
         s"${estimate.photonsPerFrame} caustics photons per frame, budget " +
           s"${ResourceLimits.sceneMaxPhotonsPerFrame} (lower photonsPerIteration, iterations or " +

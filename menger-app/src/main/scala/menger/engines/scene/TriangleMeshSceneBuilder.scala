@@ -89,18 +89,9 @@ class TriangleMeshSceneBuilder(
     // levels, which the renderer mixes (LevelMixing). All other specs produce one entry.
     specs.zipWithIndex.foreach { case (spec, specIdx) =>
       val baseMaterial = MaterialExtractor.extract(spec)
-      val levelMixer = LevelMixing.mixer(renderer)
-        .filter(_ => isLeveled(spec) && LevelMixing.appliesTo(spec.level, baseMaterial))
-      val blendMixer = LevelMixing.mixer(renderer).filter(_ => blendsAcrossSwitch(spec))
-      val mixer = blendMixer.orElse(levelMixer)
-      val allOps: List[FractionalOp] =
-        if blendMixer.isDefined then buildBlendedOps(spec, baseMaterial)
-        else if levelMixer.isDefined && !ObjectType.isRecursiveIASSponge(spec.objectType) then
-          buildTwoLevelOps(spec, baseMaterial)
-        else if isFractionalProjectedSponge(spec) then
-          buildFractionalGpuOps(spec, baseMaterial)
-        else
-          List(FractionalOp(MeshFactory.createUpload(spec), baseMaterial))
+      val mixer = LevelMixing.mixer(renderer)
+        .filter(_ => isLeveled(spec) && LevelMixing.alternativeCount(spec) > 0)
+      val allOps = drawingsOf(spec, baseMaterial, mixed = mixer.isDefined)
       // a mesh with every face clipped at an eye has no triangles: nothing to upload or instance
       val ops = allOps.filterNot(op => TriangleMeshSceneBuilder.isEmptyCpuMesh(op.plan))
 
@@ -160,18 +151,26 @@ class TriangleMeshSceneBuilder(
         logger.debug(s"Added ${spec.objectType} instance ${instanceId.value} ($levelInfo) at position=(${spec.x}, ${spec.y}, ${spec.z})$textureInfo")
         recursiveRoles ++ op.role.map(role => (instanceId, role))
       }
-      mixer.foreach { m =>
-        val lower = levelInstances.collect { case (id, LevelRole.Lower) => id }
-        val upper = levelInstances.collect { case (id, LevelRole.Upper) => id }
-        if blendMixer.isDefined then
-          LevelMixing.registerBlended(
-            m, plain = levelInstances.collect { case (id, LevelRole.Plain) => id },
-            lower, upper, spec.level.get, LevelMixing.refractiveShare(baseMaterial))
-        else LevelMixing.register(m, lower, upper, spec.level.get)
-      }
+      mixer.foreach(m => LevelMixing.register(
+        m, spec,
+        plain = levelInstances.collect { case (id, LevelRole.Plain) => id },
+        lower = levelInstances.collect { case (id, LevelRole.Lower) => id },
+        upper = levelInstances.collect { case (id, LevelRole.Upper) => id }
+      ))
       if MeshEdges3D.appliesTo(spec) then
         val _ = MeshEdges3D.add(spec, renderer)
     }
+
+  /** The meshes and materials a spec is drawn with: its alternatives if the renderer mixes it
+    * (LevelMixing), else one mesh, or the two of a fractional projected sponge. */
+  private[scene] def drawingsOf(
+    spec: ObjectSpec, baseMaterial: menger.common.Material, mixed: Boolean
+  )(using ProfilingConfig): List[FractionalOp] =
+    if mixed && LevelMixing.blendsAcrossSwitch(spec) then buildBlendedOps(spec, baseMaterial)
+    else if mixed && LevelMixing.appliesTo(spec.level, baseMaterial) &&
+      !ObjectType.isRecursiveIASSponge(spec.objectType) then buildTwoLevelOps(spec, baseMaterial)
+    else if isFractionalProjectedSponge(spec) then buildFractionalGpuOps(spec, baseMaterial)
+    else List(FractionalOp(MeshFactory.createUpload(spec), baseMaterial))
 
   private def addMeshInstance(
     spec: ObjectSpec, op: FractionalOp, textureIndex: TextureIndex, renderer: OptiXRenderer
@@ -216,9 +215,10 @@ class TriangleMeshSceneBuilder(
       if isFractionalProjectedSponge(spec) then buildFractionalGpuOps(spec, plainMaterial)
       else List(FractionalOp(MeshFactory.createUpload(spec), plainMaterial))
     val refractive =
-      if spec.level.exists(isFractional) then buildTwoLevelOps(spec, refractiveMaterial)
+      if spec.level.exists(LevelMixing.isFractional) then
+        buildTwoLevelOps(spec, refractiveMaterial)
       else List(FractionalOp(
-        MeshFactory.createUpload(spec), refractiveMaterial, role = Some(LevelRole.Upper)))
+        MeshFactory.createUpload(spec), refractiveMaterial, role = Some(LevelRole.Lower)))
     plain.map(_.copy(role = Some(LevelRole.Plain))) ++ refractive
 
   /** GPU-projected fractional 4D sponge: emit two meshes sharing the projection
@@ -249,7 +249,7 @@ class TriangleMeshSceneBuilder(
       )
     )
 
-  private final case class FractionalOp(
+  private[scene] final case class FractionalOp(
     plan: MeshUploadPlan,
     material: menger.common.Material,
     isHoleCaps: Boolean = false,
@@ -259,7 +259,7 @@ class TriangleMeshSceneBuilder(
 
   // Which alternative of a mixed object (LevelMixing) an instance draws: its plain side, or one
   // level of its refractive side.
-  private enum LevelRole:
+  private[scene] enum LevelRole:
     case Plain, Lower, Upper
 
   private def setCoverage(renderer: OptiXRenderer, id: InstanceId, coverage: Float): Unit =
@@ -282,17 +282,16 @@ class TriangleMeshSceneBuilder(
     // fractional 3D sponge too (its two levels, LevelMixing), counted whatever the renderer.
     // Plus one per edge tube (MeshEdges3D).
     specs.iterator.map { spec =>
-      val fractionalIAS =
-        ObjectType.isRecursiveIASSponge(spec.objectType) && spec.level.exists(isFractional)
+      val fractionalIAS = ObjectType.isRecursiveIASSponge(spec.objectType) &&
+        spec.level.exists(LevelMixing.isFractional)
       val faces =
-        if fractionalIAS then 2L
-        else if blendsAcrossSwitch(spec) then
-          (if isFractionalProjectedSponge(spec) then 2L else 1L) +
-            (if spec.level.exists(isFractional) then 2L else 1L)
-        else if isFractionalProjectedSponge(spec) then 2L
+        if fractionalIAS then TwoInstances
+        else if LevelMixing.blendsAcrossSwitch(spec) then
+          plainInstances(spec) + refractiveInstances(spec)
+        else if isFractionalProjectedSponge(spec) then TwoInstances
         else if isLeveled(spec) &&
-          LevelMixing.appliesTo(spec.level, MaterialExtractor.extract(spec)) then 2L
-        else 1L
+          LevelMixing.appliesTo(spec.level, MaterialExtractor.extract(spec)) then TwoInstances
+        else OneInstance
       faces + MeshEdges3D.count(spec)
     }.sum
 
@@ -303,11 +302,17 @@ class TriangleMeshSceneBuilder(
       math.min(calculateInstanceCount(specs), Int.MaxValue.toLong).toInt
     else 0
 
-  // Whether the object's material is inside the band of the refractive switch, so that it is
-  // drawn on both sides of it (LevelMixing). A recursive-IAS sponge is not.
-  private def blendsAcrossSwitch(spec: ObjectSpec): Boolean =
-    isLeveled(spec) && spec.level.isDefined && !ObjectType.isRecursiveIASSponge(spec.objectType) &&
-      LevelMixing.blends(MaterialExtractor.extract(spec))
+  private val OneInstance = 1L
+  private val TwoInstances = 2L
+
+  // The instances `buildBlendedOps` makes: the plain side is level n+1 and the hole caps of
+  // level n for a fractional projected sponge, one mesh otherwise; the refractive side is the
+  // two whole levels for a fractional level, one mesh otherwise.
+  private def plainInstances(spec: ObjectSpec): Long =
+    if isFractionalProjectedSponge(spec) then TwoInstances else OneInstance
+
+  private def refractiveInstances(spec: ObjectSpec): Long =
+    if spec.level.exists(LevelMixing.isFractional) then TwoInstances else OneInstance
 
   // A sponge type whose level this builder draws (3D, 4D or recursive IAS).
   private def isLeveled(spec: ObjectSpec): Boolean =
@@ -323,13 +328,7 @@ class TriangleMeshSceneBuilder(
    */
   private def isFractionalProjectedSponge(spec: ObjectSpec): Boolean =
     (ObjectType.is4DSponge(spec.objectType) || ObjectType.isNdSponge(spec.objectType)) &&
-      spec.level.exists(isFractional)
-
-  /**
-   * Check if a level value has a fractional component.
-   */
-  private def isFractional(level: Float): Boolean =
-    level != level.floor
+      spec.level.exists(LevelMixing.isFractional)
 
   private def invalidRecursiveIASLevel(spec: ObjectSpec): Boolean =
     if !ObjectType.isRecursiveIASSponge(spec.objectType) then false

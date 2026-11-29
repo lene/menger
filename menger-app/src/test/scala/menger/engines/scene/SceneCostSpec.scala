@@ -49,6 +49,30 @@ class SceneCostSpec extends AnyFlatSpec with Matchers:
     SceneCost.triangles(sponge(1.5f, Some(Material.Glass.copy(ior = 1.06f)))) shouldBe
       2 * SceneCost.triangles(clear)
 
+  // The cliff at the band's edge, documented in LevelMixing: it is the budget, not a bug.
+  it should "refuse two fractional objects in the band that fit just outside it" in:
+    def pair(ior: Float) = List.fill(2)(sponge(1.5f, Some(Material.Glass.copy(ior = ior))))
+    SceneCost.rendersPerFrame(pair(1.5f), 16) shouldBe 64
+    SceneCost.rendersPerFrame(pair(1.07f), 16) shouldBe 144
+    fits(pair(1.5f), accumulation = 16) shouldBe true
+    fits(pair(1.07f), accumulation = 16) shouldBe false
+
+  it should "not count an object whose band side weighs nothing as another alternative" in:
+    val entering = sponge(1.5f, Some(Material.Glass.copy(ior = LevelMixing.BlendFromIor + 1e-4f)))
+    val glass = sponge(1.5f, Some(Material.Glass))
+    SceneCost.rendersPerFrame(List.fill(3)(glass) :+ entering, 1) shouldBe 8
+    SceneCost.rendersPerFrame(List.fill(3)(glass), 1) shouldBe 8
+
+  it should "judge a scene of many mixed objects without overflowing" in:
+    SceneCost.rendersPerFrame(List.fill(40)(sponge(1.5f, Some(Material.Glass))), 1) shouldBe 41
+
+  it should "count the 4D fractals and the recursive-IAS sponge in the band as two levels" in:
+    val material = Some(Material.Glass.copy(ior = 1.07f))
+    val specs = List(
+      ObjectSpec(objectType = "sponge-recursive-ias", level = Some(2.5f), material = material),
+      ObjectSpec(objectType = "sierpinski4d", level = Some(1.5f), material = material))
+    SceneCost.rendersPerFrame(specs, 1) shouldBe 4
+
   it should "bound caustics photons per frame" in:
     fits(List(sponge(1f)), caustics = SceneCost.CausticsLoad(500_000L, 20L)) shouldBe true
     fits(List(sponge(1f)), caustics = SceneCost.CausticsLoad(10_000_000L, 1000L)) shouldBe

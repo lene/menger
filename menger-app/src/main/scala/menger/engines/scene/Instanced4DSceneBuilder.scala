@@ -102,7 +102,7 @@ class Instanced4DSceneBuilder(
         // shrink, which only kept the two levels apart when they shared a render.
         val upper = addInstance(rawLevel.floor.toInt + 1, material, spec.size)
         val lower = addInstance(rawLevel.floor.toInt, material, spec.size)
-        LevelMixing.register(mengerRenderer, Seq(lower), Seq(upper), rawLevel)
+        LevelMixing.register(mengerRenderer, spec, plain = Nil, Seq(lower), Seq(upper))
       else if isFractional(rawLevel) then
         val frac      = rawLevel - rawLevel.floor
         val coarseMat = material.copy(color = material.color.copy(a = material.color.a * (1f - frac)))

@@ -134,6 +134,51 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     val spec = ObjectSpecParser.parse("type=sponge:level=1.5:material=glass").toOption.get
     builder.calculateInstanceCount(List(spec)) shouldBe 2L
 
+  // What `buildScene` uploads and registers for a sponge in the band: the drawings by role.
+  private def drawings(definition: String, mixed: Boolean = true) =
+    val spec = ObjectSpecParser.parse(definition).toOption.get
+    builder.drawingsOf(spec, MaterialExtractor.extract(spec), mixed)
+
+  private val glass106 = "material=glass:ior=1.06"
+
+  "TriangleMeshSceneBuilder.drawingsOf" should "draw a fractional sponge in the band as three" in:
+    val ops = drawings(s"type=sponge:level=1.5:$glass106")
+    ops.map(_.role) shouldBe List(
+      Some(builder.LevelRole.Plain), Some(builder.LevelRole.Upper), Some(builder.LevelRole.Lower))
+    ops.head.material.ior shouldBe LevelMixing.RefractiveIor
+    ops.tail.map(_.material.ior) shouldBe List(1.06f, 1.06f)
+
+  it should "draw a whole-level sponge in the band as plain and lower" in:
+    val ops = drawings(s"type=sponge:level=2:$glass106")
+    ops.map(_.role) shouldBe List(Some(builder.LevelRole.Plain), Some(builder.LevelRole.Lower))
+    LevelMixing.isRefractive(ops.head.material) shouldBe false
+    LevelMixing.isRefractive(ops.last.material) shouldBe true
+
+  it should "draw a fractional 4D sponge's plain side as level n + 1 and level n's caps" in:
+    val ops = drawings(s"type=tesseract-sponge:level=1.5:$glass106")
+    ops.map(_.role) shouldBe List(
+      Some(builder.LevelRole.Plain), Some(builder.LevelRole.Plain),
+      Some(builder.LevelRole.Upper), Some(builder.LevelRole.Lower))
+    ops.map(_.isHoleCaps) shouldBe List(false, true, false, false)
+
+  it should "draw a fractional glass sponge outside the band as its two levels, as before" in:
+    drawings("type=sponge:level=1.5:material=glass").map(_.role) shouldBe
+      List(Some(builder.LevelRole.Upper), Some(builder.LevelRole.Lower))
+
+  it should "draw a sponge that is not mixed as one mesh, with no role" in:
+    drawings(s"type=sponge:level=1.5:$glass106", mixed = false).map(_.role) shouldBe List(None)
+
+  it should "draw as many meshes as calculateInstanceCount counts instances" in:
+    List(
+      s"type=sponge:level=1.5:$glass106", s"type=sponge:level=2:$glass106",
+      s"type=tesseract-sponge:level=1.5:$glass106", s"type=tesseract-sponge:level=2:$glass106",
+      "type=tesseract-sponge:level=1.5:material=glass", "type=sponge:level=1.5:material=glass",
+      "type=sponge:level=1.5:material=matte"
+    ).foreach: definition =>
+      val spec = ObjectSpecParser.parse(definition).toOption.get
+      withClue(definition):
+        drawings(definition).size.toLong shouldBe builder.calculateInstanceCount(List(spec))
+
   // === validate: instance count ===
 
   "TriangleMeshSceneBuilder.validate" should "reject too many instances" in:

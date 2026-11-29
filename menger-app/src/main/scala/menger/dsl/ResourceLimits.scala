@@ -136,7 +136,7 @@ object ResourceLimits:
     * instead (`VramBudget`, menger#179), which on a bigger GPU is more. */
   val sceneMaxTriangles = 16_000_000L
 
-  /** Whole renders per displayed frame: level-mix worlds (`LevelMix.worlds`) x accumulation. */
+  /** Whole renders per displayed frame: level-mix worlds (`LevelMix.worldCount`) x accumulation. */
   val sceneMaxRendersPerFrame = 128L
 
   /** Caustics photons traced per displayed frame: photons x iterations x renders per frame.
