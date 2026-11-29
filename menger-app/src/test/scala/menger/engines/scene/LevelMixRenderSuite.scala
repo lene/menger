@@ -1,5 +1,6 @@
 package menger.engines.scene
 
+import io.github.lene.optix.TextureIndex
 import menger.geometry.LevelMix
 import menger.geometry.MengerRenderer
 import io.github.lene.optix.OptiXRenderer
@@ -96,39 +97,78 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
     meanDifference(mixed, expected) should be < SameImage
 
   // Inside the band of the refractive switch (lene/optix-jni#137) the object is drawn on both
-  // sides of it and the frame is the mix of the two, by the refractive share. The sides cannot be
-  // built alone (any IOR between them is in the band), so they are compared to the object at the
-  // band's two edges, where it is drawn as before: its plain side and its refractive side only
-  // differ from those in the IOR itself, which the plain path does not use and the refractive
-  // path bends the light by.
+  // sides of it and the frame is the mix of the two, by the refractive share. Each drawing is
+  // rendered alone, uploaded as `drawingsOf` makes it, and the mix of the three renders (plain,
+  // lower, upper) is what the renderer's own mix must equal.
   private def bandSponge(level: Float, ior: Float) =
     spec(s"type=sponge:level=$level:size=1.5:material=glass:ior=$ior")
 
-  // Mean per-channel difference, 0..255, allowed for a different IOR on the refractive side.
-  private val SameLook = 1.5
+  // The renderer's mix and this suite's are the same sum, rounded at the same place.
+  private val ExactMix = 0.01
+  // Observed 0.036 for an IOR step of 1e-4 and a thousandth of weight; the sides differ by 7.
+  private val NoStep = 0.1
+
+  private val sceneBuilder = TriangleMeshSceneBuilder(".")
+
+  private def renderOnly(ops: List[sceneBuilder.FractionalOp]): Array[Byte] =
+    renderer.clearAllInstances()
+    ops.foreach: op =>
+      op.plan match
+        case MeshUploadPlan.Cpu(data) =>
+          val _ = renderer.addTriangleMesh(data)
+          val _ = renderer.addTriangleMeshInstance(
+            Vector[3](0f, 0f, 0f), op.material, TextureIndex.NoTexture)
+        case other => fail(s"a CPU mesh was expected, got $other")
+    renderer.render(Size)
+
+  private def shareAt(ior: Float): Double =
+    LevelMixing.refractiveShare(menger.common.Material.Glass.copy(ior = ior)).toDouble
+
+  private def bandSides(level: Float, ior: Float): (Array[Byte], Array[Byte], Array[Byte]) =
+    val sponge = bandSponge(level, ior)
+    val ops = sceneBuilder.drawingsOf(sponge, MaterialExtractor.extract(sponge), mixed = true)
+    def only(role: sceneBuilder.LevelRole) = renderOnly(ops.filter(_.role.contains(role)))
+    (only(sceneBuilder.LevelRole.Plain), only(sceneBuilder.LevelRole.Lower),
+      only(sceneBuilder.LevelRole.Upper))
+
+  // The mix of the three drawings of a sponge at `fraction` of its level, `share` refractive.
+  private def mixOfSides(
+    sides: (Array[Byte], Array[Byte], Array[Byte]), share: Double, fraction: Double
+  ): Array[Byte] =
+    val (plain, lower, upper) = sides
+    LevelMix.mix(Seq(
+      (plain, 1.0 - share), (lower, share * (1.0 - fraction)), (upper, share * fraction)))
 
   "A fractional sponge inside the band of the refractive switch" should
-    "render as the mix of the object at the band's edges" taggedAs Slow in:
-      val ior = 1.07f
-      val share = LevelMixing.refractiveShare(menger.common.Material.Glass.copy(ior = ior)).toDouble
-      share should be > 0.0
-      share should be < 1.0
-      val mixed = render(List(bandSponge(1.25f, ior)))
-      renderer.levelMixCount shouldBe 1
-      val plain = render(List(bandSponge(1.25f, LevelMixing.BlendFromIor)))
-      val refractive = render(List(bandSponge(1.25f, LevelMixing.BlendToIor)))
-      renderer.levelMixCount shouldBe 1
-      meanDifference(plain, refractive) should be > (4 * SameLook)
-      val expected = LevelMix.mix(Seq((plain, 1.0 - share), (refractive, share)))
-      meanDifference(mixed, expected) should be < SameLook
+    "render as the mix of its plain, lower and upper drawings" taggedAs Slow in:
+      List(1.03f, 1.0625f, 1.09f).foreach: ior =>
+        val sides = bandSides(1.25f, ior)
+        val mixed = render(List(bandSponge(1.25f, ior)))
+        renderer.levelMixCount shouldBe 1
+        val share = shareAt(ior)
+        val fit = meanDifference(mixed, mixOfSides(sides, share, 0.25))
+        // the same sides at a share a quarter off must be told apart from the render
+        val shifted = meanDifference(mixed, mixOfSides(sides, share + 0.25, 0.25))
+        info(f"IOR $ior%.4f, share $share%.3f: fit $fit%.3f, share shifted by 0.25: $shifted%.3f")
+        fit should be < ExactMix
+        shifted should be > 1.0
 
-  it should "show one side only at each edge of the band" taggedAs Slow in:
-    val belowEdge = render(List(bandSponge(1.25f, LevelMixing.BlendFromIor + 1e-4f)))
-    val plain = render(List(bandSponge(1.25f, LevelMixing.BlendFromIor)))
-    meanDifference(belowEdge, plain) should be < SameLook
-    val aboveEdge = render(List(bandSponge(1.25f, LevelMixing.BlendToIor - 1e-4f)))
-    val refractive = render(List(bandSponge(1.25f, LevelMixing.BlendToIor)))
-    meanDifference(aboveEdge, refractive) should be < SameLook
+  // Where a side's weight falls below the negligible one the object is drawn unmixed, as it is
+  // outside the band: the frame must not step there. The IOR itself changes the picture (a
+  // glass at 1.0 and at 1.02 differ by about 3), so the two frames are an IOR step of 1e-4 apart.
+  it should "not step where a side's weight becomes negligible" taggedAs Slow in:
+    def at(ior: Float) = render(List(bandSponge(1.25f, ior)))
+    val bandWidth = LevelMixing.BlendToIor - LevelMixing.BlendFromIor
+    val edge = bandWidth * math.sqrt(LevelMix.NegligibleWeight / 3).toFloat
+    val straddle = 5e-5f
+    val bottom = LevelMixing.BlendFromIor + edge
+    val top = LevelMixing.BlendToIor - edge
+    shareAt(bottom - straddle) should be < LevelMix.NegligibleWeight
+    shareAt(bottom + straddle) should be > LevelMix.NegligibleWeight
+    meanDifference(at(bottom - straddle), at(bottom + straddle)) should be < NoStep
+    shareAt(top - straddle) should be < 1.0 - LevelMix.NegligibleWeight
+    shareAt(top + straddle) should be > 1.0 - LevelMix.NegligibleWeight
+    meanDifference(at(top - straddle), at(top + straddle)) should be < NoStep
 
   it should "change continuously through the band" taggedAs Slow in:
     val steps = 6
