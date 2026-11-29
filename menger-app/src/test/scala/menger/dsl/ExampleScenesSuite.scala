@@ -467,5 +467,7 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
     for t <- List(0f, 30f, 90f, 150f, 175f) do
       val scene = fn(t)
       scene.objects should have length 2
-      scene.lights should have length 1
+      // the sun and the stone's bounce light (menger#171)
+      scene.lights should have length 2
+      scene.lights.head shouldBe a[Sun]
       scene.envMap should not be empty
