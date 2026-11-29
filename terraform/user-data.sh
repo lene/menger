@@ -24,6 +24,7 @@ sudo -u ubuntu cp /etc/skel/.bashrc /home/ubuntu/.bashrc
 # Create workspace directory
 sudo -u ubuntu mkdir -p /home/ubuntu/workspace
 
+%{ if build_menger ~}
 # Clone menger repository
 cd /home/ubuntu/workspace
 sudo -u ubuntu git clone --branch "${menger_branch}" https://gitlab.com/lilacashes/menger.git
@@ -52,6 +53,7 @@ grep -q 'fish_add_path.*bin' /home/ubuntu/.config/fish/config.fish 2>/dev/null |
   sudo -u ubuntu bash -c "echo 'fish_add_path ~/bin' >> /home/ubuntu/.config/fish/config.fish"
 
 echo "=== menger-app installed to ~/bin/menger-app ==="
+%{ endif ~}
 
 # Create welcome message
 cat > /home/ubuntu/WELCOME.txt <<'EOF'

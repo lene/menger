@@ -103,6 +103,7 @@ resource "aws_spot_instance_request" "nvidia_dev" {
 
   user_data = templatefile("${path.module}/user-data.sh", {
     menger_branch = var.menger_branch
+    build_menger  = var.build_menger
   })
 
   root_block_device {

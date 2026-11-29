@@ -6,7 +6,13 @@ set -e
 # Script directory
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-TERRAFORM_DIR="$PROJECT_ROOT/terraform"
+TERRAFORM_SOURCE_DIR="$PROJECT_ROOT/terraform"
+# One instance per terraform state, and a state lives in the directory terraform runs in: set
+# NVIDIA_SPOT_TERRAFORM_DIR to give an instance a state of its own (render-cycle-spot.sh runs
+# several at once). The directory is made on launch, with the configuration copied from
+# terraform/ and the providers from a plugin cache shared under a lock.
+TERRAFORM_DIR="${NVIDIA_SPOT_TERRAFORM_DIR:-$TERRAFORM_SOURCE_DIR}"
+PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-$HOME/.terraform.d/plugin-cache}"
 
 # Default configuration
 REGION="${AWS_REGION:-us-east-1}"
@@ -36,6 +42,8 @@ RETRIEVE_TO="./artifacts"
 RESTORE_STATE=""
 SAVE_STATE=""
 NO_AUTO_RESTORE=false
+LAUNCH_ONLY=false
+BUILD_MENGER=true
 
 # Colors for output
 RED='\033[0;31m'
@@ -68,6 +76,11 @@ OPTIONS:
   --restore-state NAME       Restore specific saved state on launch
   --save-state NAME          Save instance state with given name before shutdown
   --no-auto-restore          Don't automatically restore 'last' state on launch
+  --launch-only              Launch, wait until the instance is ready, print one line
+                             "INSTANCE_READY <ip> <instance id>" and exit with the instance
+                             running; --terminate (same NVIDIA_SPOT_TERRAFORM_DIR) ends it
+  --no-build                 Do not clone and build menger on the instance (the caller ships a
+                             build); the instance is ready as soon as it has booted
   --command "CMD"            Run command and auto-terminate
   --no-auto-terminate        Disable auto-termination on logout
   --ssh-key PATH             Path to SSH public key (auto-detected from ~/.ssh/)
@@ -178,6 +191,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-auto-restore)
       NO_AUTO_RESTORE=true
+      shift
+      ;;
+    --launch-only)
+      LAUNCH_ONLY=true
+      shift
+      ;;
+    --no-build)
+      BUILD_MENGER=false
       shift
       ;;
     --list-amis)
@@ -417,6 +438,21 @@ echo "Auto-terminate:    $AUTO_TERMINATE"
 [ -n "$COMMAND" ] && echo "Command:           $COMMAND"
 echo ""
 
+# A state of its own: the configuration copied in, the providers from the shared cache (the
+# lock lets several launches initialise one after the other instead of downloading together).
+if [ "$TERRAFORM_DIR" != "$TERRAFORM_SOURCE_DIR" ]; then
+  mkdir -p "$TERRAFORM_DIR" "$PLUGIN_CACHE_DIR"
+  cp "$TERRAFORM_SOURCE_DIR"/*.tf "$TERRAFORM_SOURCE_DIR"/user-data.sh "$TERRAFORM_DIR/"
+  export TF_PLUGIN_CACHE_DIR="$PLUGIN_CACHE_DIR"
+  if [ ! -d "$TERRAFORM_DIR/.terraform" ]; then
+    echo -e "${YELLOW}Initializing Terraform in $TERRAFORM_DIR...${NC}"
+    if ! (cd "$TERRAFORM_DIR" && flock "$PLUGIN_CACHE_DIR/.init.lock" terraform init > /dev/null 2>&1); then
+      echo -e "${RED}Error: Terraform initialization failed in $TERRAFORM_DIR${NC}"
+      exit 1
+    fi
+  fi
+fi
+
 # Change to terraform directory
 cd "$TERRAFORM_DIR"
 
@@ -448,6 +484,7 @@ ami_id             = "$AMI_ID"
 user_public_key    = "$SSH_PUBLIC_KEY"
 auto_terminate     = $AUTO_TERMINATE
 menger_branch      = "$MENGER_BRANCH"
+build_menger       = $BUILD_MENGER
 allowed_ssh_cidrs  = $ALLOWED_SSH_CIDRS
 EOF
 
@@ -525,6 +562,12 @@ fi
 
 echo -e "${GREEN}Instance ready!${NC}"
 echo ""
+
+# The caller takes over (it reaches the instance by ssh and ends it with --terminate).
+if [ "$LAUNCH_ONLY" = true ]; then
+  echo "INSTANCE_READY $INSTANCE_IP $INSTANCE_ID"
+  exit 0
+fi
 
 # Configure git identity on remote instance
 if [ -n "$GIT_USER_NAME" ] && [ -n "$GIT_USER_EMAIL" ]; then

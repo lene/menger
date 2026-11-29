@@ -66,3 +66,9 @@ variable "menger_branch" {
   type        = string
   default     = "main"
 }
+
+variable "build_menger" {
+  description = "Clone menger and build it on the instance at boot (sbt stage, about 30 minutes). Set false when the caller ships a build."
+  type        = bool
+  default     = true
+}
