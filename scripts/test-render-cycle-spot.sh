@@ -131,7 +131,13 @@ case " $* " in
       [ -s "$pid_file" ] && kill -TERM -- "-$(cat "$pid_file")" 2> /dev/null
     done
     echo '{"resources": []}' > "$state_dir/terraform.tfstate"
-    rm -f "$FAKE_DIR"/live_instances/i-"$part"-*
+    if [ -e "$FAKE_DIR/leave_instance" ]; then
+      # the 2026-11-29 defect: destroy "succeeds", strips the tags and the request, leaves the instance running
+      mkdir -p "$FAKE_DIR/stripped_tags"
+      for live in "$FAKE_DIR"/live_instances/i-"$part"-*; do [ -e "$live" ] && : > "$FAKE_DIR/stripped_tags/${live##*/}"; done
+    else
+      rm -f "$FAKE_DIR"/live_instances/i-"$part"-*
+    fi
     exit 0 ;;
   *" --launch-only "*)
     echo "launch $part $state_dir profile=${AWS_PROFILE:-} args=$*" >> "$FAKE_DIR/events"
@@ -153,7 +159,7 @@ case " $* " in
     rm -f "$state_dir/launch.pid"
     mkdir -p "$FAKE_DIR/live_instances"
     : > "$FAKE_DIR/live_instances/i-$part-$$"
-    echo "INSTANCE_READY $home i-$part-$$"
+    echo "INSTANCE_READY $home i-$part-$$ sir-$part-$$"
     exit 0 ;;
 esac
 exit 2
@@ -199,12 +205,25 @@ EOF
 cat > "$TEST_DIR/bin/aws" <<'EOF'
 #!/bin/sh
 echo "aws $*" >> "$FAKE_DIR/events"
+id=""; prev=""
+for arg in "$@"; do [ "$prev" = --instance-ids ] && id="$arg"; prev="$arg"; done
 case "$*" in
-  *"describe-instances"*"--instance-ids"*) cat "$FAKE_DIR/aws_state" 2> /dev/null || echo terminated ;;
+  *" wait "*) [ ! -e "$FAKE_DIR/live_instances/$id" ] || exit 255 ;;
+  *"describe-instances"*"--instance-ids"*)
+    if [ -f "$FAKE_DIR/aws_state" ]; then cat "$FAKE_DIR/aws_state"
+    elif [ -e "$FAKE_DIR/live_instances/$id" ]; then echo running
+    else echo terminated; fi ;;
+  *describe-spot-instance-requests*--spot-instance-request-ids*) cat "$FAKE_DIR/aws_request_state" 2> /dev/null || echo cancelled ;;
   *describe-spot-instance-requests*) cat "$FAKE_DIR/aws_requests" 2> /dev/null ;;
-  *describe-instances*) ls "$FAKE_DIR/live_instances" 2> /dev/null | tr '\n' ' '; cat "$FAKE_DIR/aws_instances" 2> /dev/null; echo ;;
+  *describe-instances*)
+    for file in "$FAKE_DIR"/live_instances/*; do
+      [ -e "$file" ] || continue
+      [ ! -e "$FAKE_DIR/stripped_tags/${file##*/}" ] && printf '%s ' "${file##*/}"
+    done
+    cat "$FAKE_DIR/aws_instances" 2> /dev/null; echo ;;
   *cancel-spot-instance-requests*) rm -f "$FAKE_DIR/aws_requests" ;;
   *terminate-instances*)
+    [ ! -e "$FAKE_DIR/aws_terminate_ignored" ] || exit 0
     for id in ${*#*--instance-ids}; do rm -f "$FAKE_DIR/live_instances/$id"; done
     rm -f "$FAKE_DIR/aws_instances" ;;
   *service-quotas*) echo 16 ;;
@@ -236,7 +255,7 @@ frame_names() { (cd "$1/frames" && ls) | paste -sd' '; }
 frame_comment() { identify -format '%c' "$1"; }
 ALL_FRAMES="$(printf 'f_%05d.png ' $(seq 0 39))"
 reset_fake() {
-    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
+    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
     rm -f "$FAKE_DIR"/fail_launch_* "$FAKE_DIR"/rsync_fail_*
 }
 wait_until() { # wait_until <seconds> <command...>
@@ -272,6 +291,7 @@ grep -qF "part 0: frames 0 to 9 (10 frames)" <<< "$RUN_OUT" && grep -qF "part 3:
     && grep -qF -- "--frames 0:10" <<< "$RUN_OUT" && grep -qF "Dry run: nothing was launched." <<< "$RUN_OUT" \
     && grep -qF "dead-man timer" <<< "$RUN_OUT"
 report "...it prints the four parts, the instance's command, the timer, and says nothing was launched" $?
+! grep -q "No such file" <<< "$RUN_OUT"; report "...no complaint about a missing run log (the output directory does not exist yet)" $?
 holds [ ! -e "$FAKE_DIR/events" ] && holds [ ! -e "$TEST_DIR/dry" ]
 report "...no instance was launched and no directory was made" $?
 
@@ -304,7 +324,7 @@ report "...every launch carries the run id" $?
 grep '^launch' "$FAKE_DIR/events" | grep -qF -- "--no-subnet-creation" && grep '^launch' "$FAKE_DIR/events" | grep -qF -- "--spot-valid-minutes 11" \
     && grep '^launch' "$FAKE_DIR/events" | grep -qE -- "--max-minutes [0-9]+"
 report "...and the subnet refusal (4 instances), the request expiry and the dead-man minutes" $?
-grep -qF "Name=tag:MengerRun,Values=$RUN_ID_OF_RUN" "$FAKE_DIR/events" && grep -qF "no spot request or instance tagged" <<< "$RUN_OUT"
+grep -qF "Name=tag:MengerRun,Values=$RUN_ID_OF_RUN" "$FAKE_DIR/events" && grep -qF "no spot request or instance of this run is left" <<< "$RUN_OUT"
 report "...the run ends with an AWS-side check by its tag, which finds nothing" $?
 
 # a rerun with everything home launches nothing
@@ -598,6 +618,76 @@ wait "$SCRIPT_PID"
 holds balanced; report "...and at the end every instance is terminated" $?
 rm -f "$FAKE_DIR/hang_for" "$FAKE_DIR/hanging"
 
+# the instance that terraform destroy leaves running with its tags gone (seen on AWS, 2026-11-29): the tag
+# query cannot see it, the ids recorded at launch can
+reset_fake
+echo yes > "$FAKE_DIR/leave_instance"
+STRIPPED="$TEST_DIR/stripped"
+run_spot "$STRIPPED" --instances 2
+expect_equal "destroy leaves both instances running, untagged: exit 1" "$RC" 1
+grep -qF "instances of this run still exist" <<< "$RUN_OUT"; report "...the backstop names them" $?
+expect_equal "...and terminated them by their recorded ids (nothing is left running)" "$(find "$FAKE_DIR/live_instances" -type f | wc -l)" 0
+expect_equal "...spot/instances.tsv has both ids and their requests" "$(awk -F'\t' '$2 ~ /^i-/ && $3 ~ /^sir-/' "$STRIPPED/spot/instances.tsv" | wc -l)" 2
+reset_fake
+REAPID="$TEST_DIR/reapid"
+mkdir -p "$REAPID/spot" "$FAKE_DIR/live_instances" "$FAKE_DIR/stripped_tags"
+printf '0\ti-orphan-9\tsir-orphan-9\n' > "$REAPID/spot/instances.tsv"
+: > "$FAKE_DIR/live_instances/i-orphan-9"; : > "$FAKE_DIR/stripped_tags/i-orphan-9"
+echo active > "$FAKE_DIR/aws_request_state"
+SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --reap --out "$REAPID" > /dev/null 2>&1
+expect_equal "--reap terminates an untagged instance by its recorded id: exit 0" "$?" 0
+holds [ ! -e "$FAKE_DIR/live_instances/i-orphan-9" ] && grep -q "cancel-spot-instance-requests.*sir-orphan-9" "$FAKE_DIR/events"
+report "...and cancels its request" $?
+
+# nvidia-spot.sh --terminate for real (its terraform and aws are fakes): the instance is ended by id before the destroy, and checked after
+FAKEBIN="$TEST_DIR/fakebin"
+mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/terraform" <<'EOF'
+#!/bin/bash
+# state in the current directory: fake.resources (non-empty = something to destroy), fake.instance_id, fake.request_id
+case "$1" in
+  state) [ -s fake.resources ] && echo aws_spot_instance_request.nvidia_dev ;;
+  output)
+    case "$3" in
+      instance_id) cat fake.instance_id 2> /dev/null || exit 1 ;;
+      spot_request_id) cat fake.request_id 2> /dev/null || exit 1 ;;
+    esac ;;
+  destroy)
+    echo "terraform destroy" >> "$FAKE_DIR/events"
+    id="$(cat fake.instance_id)"
+    : > fake.resources
+    mkdir -p "$FAKE_DIR/stripped_tags"; : > "$FAKE_DIR/stripped_tags/$id"      # the request and the tags go
+    if [ -e "$FAKE_DIR/live_instances/$id" ]; then echo "security group in use" >&2; exit 1; fi   # the instance holds the SG
+    echo '{"resources": []}' > terraform.tfstate ;;
+esac
+exit 0
+EOF
+chmod +x "$FAKEBIN/terraform"
+spot_terminate_real() { # spot_terminate_real <dir>: sets RC and RUN_OUT
+    RUN_OUT="$(cd "$1" && PATH="$FAKEBIN:$PATH" NVIDIA_SPOT_TERRAFORM_DIR="$1" TERMINATE_WAIT_SECONDS=5 "$SCRIPTS/nvidia-spot.sh" --terminate --region eu-central-1 2>&1)"
+    RC=$?
+}
+make_real_state() { # make_real_state <dir> <instance id>
+    mkdir -p "$1" "$FAKE_DIR/live_instances"
+    echo '{"resources": [{"type": "aws_spot_instance_request"}]}' > "$1/terraform.tfstate"
+    echo x > "$1/fake.resources"; echo "$2" > "$1/fake.instance_id"; echo "sir-$2" > "$1/fake.request_id"
+    : > "$FAKE_DIR/live_instances/$2"
+}
+reset_fake
+make_real_state "$TEST_DIR/real1" i-real-1
+spot_terminate_real "$TEST_DIR/real1"
+expect_equal "nvidia-spot.sh --terminate: a destroy that cannot remove the security group of a running instance: exit 0" "$RC" 0
+holds [ ! -e "$FAKE_DIR/live_instances/i-real-1" ]; report "...the instance was ended by id" $?
+grep -q "cancel-spot-instance-requests.*sir-i-real-1" "$FAKE_DIR/events"; report "...its request was cancelled" $?
+holds [ "$(event_line 'terminate-instances.*i-real-1')" -lt "$(event_line '^terraform destroy')" ]; report "...before the destroy ran" $?
+reset_fake
+make_real_state "$TEST_DIR/real2" i-real-2
+touch "$FAKE_DIR/aws_terminate_ignored"
+spot_terminate_real "$TEST_DIR/real2"
+expect_equal "an instance that stays running after the terminate call: exit 1" "$RC" 1
+grep -qF "instance i-real-2 is 'running', not terminated" <<< "$RUN_OUT" && grep -qF "terminate-instances --region eu-central-1 --instance-ids i-real-2" <<< "$RUN_OUT"
+report "...it says so and names the command" $?
+
 # ---- ensure_frames_home and sync_frames on a fake instance directory ----
 
 reset_fake
@@ -631,6 +721,7 @@ grep -qF "not reachable (3 tries)" "$UNIT_OUT/spot/part_0.log"; report "...and s
 # ---- the dead-man test mode, and a --reap on states a killed run left ----
 
 reset_fake
+echo terminated > "$FAKE_DIR/aws_state"
 DEADMAN="$TEST_DIR/deadman"
 SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --deadman-test 1 --out "$DEADMAN" > "$TEST_DIR/deadman.out" 2>&1
 expect_equal "--deadman-test: the instance ends itself (terminated): exit 0" "$?" 0

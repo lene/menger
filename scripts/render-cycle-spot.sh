@@ -332,12 +332,12 @@ frames_dir() { echo "$OUT_DIR/frames"; }
 # errexit that ended the cleanup at its first message, before any instance was terminated. The run
 # log gets every line first, the terminal what it still takes.
 emit() {
-  printf '%s\n' "$1" >> "$RUN_LOG" 2> /dev/null || true
+  { printf '%s\n' "$1" >> "$RUN_LOG"; } 2> /dev/null || true
   printf '%s\n' "$1" 2> /dev/null || true
   return 0
 }
 warn() {
-  printf '%s\n' "$1" >> "$RUN_LOG" 2> /dev/null || true
+  { printf '%s\n' "$1" >> "$RUN_LOG"; } 2> /dev/null || true
   printf '%s\n' "$1" >&2 2> /dev/null || true
   return 0
 }
@@ -350,7 +350,7 @@ say() { # say <part> <message...>: to the terminal, the run log and the part's l
   local part="$1" line
   shift
   line="[part $part $(date +%H:%M:%S)] $*"
-  printf '%s\n' "$line" >> "$(part_log "$part")" 2> /dev/null || true
+  { printf '%s\n' "$line" >> "$(part_log "$part")"; } 2> /dev/null || true
   emit "$line"
 }
 
@@ -445,8 +445,10 @@ spot_launch() { # spot_launch <part> <launch log>
     "${arguments[@]}" > "$log" 2>&1 || return 1
   ready="$(grep '^INSTANCE_READY ' "$log" | tail -n 1)"
   [ -n "$ready" ] || return 1
-  read -r _ HOST INSTANCE_ID <<< "$ready"
+  SPOT_REQUEST_ID=none
+  read -r _ HOST INSTANCE_ID SPOT_REQUEST_ID <<< "$ready"
   echo "$HOST" > "$(host_file "$part")"
+  printf '%s\t%s\t%s\n' "$part" "$INSTANCE_ID" "${SPOT_REQUEST_ID:-none}" >> "$OUT_DIR/spot/instances.tsv"
 }
 
 # Terminates the part's instance, tries a few times; removes the live marker when it is gone.
@@ -468,49 +470,100 @@ spot_terminate() { # spot_terminate <part>
   return 1
 }
 
-# Independent of terraform's state: every spot request and instance tagged with a run of this
-# --out that still exists is cancelled or terminated and named. Returns 1 if there was anything.
-aws_backstop() {
-  local ids requests instances request instance found=false cancel=() kill=() stranded
-  stranded=" $(stranded_instance_ids | paste -sd' ') "   # kept on purpose: their frames are not home
-  [ -s "$OUT_DIR/spot/run-ids" ] || return 0
-  if ! command -v "$AWS_CLI" > /dev/null 2>&1; then
-    warn "WARNING: $AWS_CLI is not installed: the AWS-side check for leftovers was not made"
-    return 0
+# Independent of terraform's state, and of tags: terraform destroy was seen (2026-11-29) to strip an
+# instance's tags and leave the instance running. So the instances and requests of this run are
+# looked up twice: by the MengerRun tag, and by the ids recorded locally at each launch
+# (spot/instances.tsv), which no tag removal can hide. What still exists is cancelled or
+# terminated and named; instances kept on purpose for stranded frames are spared. Returns 1 if
+# anything was found (2 if AWS could not be asked).
+BACKSTOP_CANCEL=()
+BACKSTOP_KILL=()
+BACKSTOP_UNKNOWN=false
+BACKSTOP_STRANDED=" "
+
+backstop_add() { # backstop_add CANCEL|KILL <id>: once, and not a stranded instance
+  local list="$1" id="$2"
+  [ -n "$id" ] && [ "$id" != None ] && [ "$id" != none ] || return 0
+  [[ "$BACKSTOP_STRANDED" != *" $id "* ]] || return 0
+  if [ "$list" = CANCEL ]; then
+    [[ " ${BACKSTOP_CANCEL[*]:-} " == *" $id "* ]] || BACKSTOP_CANCEL+=("$id")
+  else
+    [[ " ${BACKSTOP_KILL[*]:-} " == *" $id "* ]] || BACKSTOP_KILL+=("$id")
   fi
+}
+
+backstop_by_tag() {
+  local ids requests instances request instance
+  [ -s "$OUT_DIR/spot/run-ids" ] || return 0
   ids="$(paste -sd, "$OUT_DIR/spot/run-ids")"
   requests="$("$AWS_CLI" ec2 describe-spot-instance-requests --region "$REGION" \
     --filters "Name=tag:MengerRun,Values=$ids" "Name=state,Values=open,active" \
     --query 'SpotInstanceRequests[].[SpotInstanceRequestId,InstanceId]' --output text 2>&1)" \
-    || { warn "WARNING: the AWS-side check of spot requests failed: $requests"; return 1; }
+    || { warn "WARNING: the AWS-side check of spot requests failed: $requests"; BACKSTOP_UNKNOWN=true; return 0; }
   instances="$("$AWS_CLI" ec2 describe-instances --region "$REGION" \
     --filters "Name=tag:MengerRun,Values=$ids" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
     --query 'Reservations[].Instances[].InstanceId' --output text 2>&1)" \
-    || { warn "WARNING: the AWS-side check of instances failed: $instances"; return 1; }
+    || { warn "WARNING: the AWS-side check of instances failed: $instances"; BACKSTOP_UNKNOWN=true; return 0; }
   while read -r request instance; do
     [ -n "$request" ] || continue
-    [[ "$stranded" != *" ${instance:-none} "* ]] || continue
-    cancel+=("$request")
-    if [ -n "${instance:-}" ] && [ "$instance" != None ]; then kill+=("$instance"); fi
+    [[ "$BACKSTOP_STRANDED" != *" ${instance:-none} "* ]] || continue
+    backstop_add CANCEL "$request"
+    backstop_add KILL "${instance:-}"
   done <<< "$requests"
-  for instance in $instances; do
-    [[ "$stranded" != *" $instance "* ]] || continue
-    kill+=("$instance")
-  done
-  if [ "${#cancel[@]}" -gt 0 ]; then
-    found=true
-    warn "ERROR: spot requests of this run still exist: ${cancel[*]}; cancelling"
-    "$AWS_CLI" ec2 cancel-spot-instance-requests --region "$REGION" --spot-instance-request-ids "${cancel[@]}" > /dev/null 2>&1 \
-      || warn "  cancelling failed; do it by hand: aws ec2 cancel-spot-instance-requests --region $REGION --spot-instance-request-ids ${cancel[*]}"
+  for instance in $instances; do backstop_add KILL "$instance"; done
+}
+
+# Every instance and request ever launched for this --out, by id: a state that is not a terminated
+# or terminating one is a leftover. An id AWS no longer knows is gone.
+backstop_by_id() {
+  local part instance request state
+  [ -s "$OUT_DIR/spot/instances.tsv" ] || return 0
+  while IFS=$'\t' read -r part instance request; do
+    if [ -n "$instance" ] && [ "$instance" != none ] && [[ "$BACKSTOP_STRANDED" != *" $instance "* ]]; then
+      state="$("$AWS_CLI" ec2 describe-instances --region "$REGION" --instance-ids "$instance" \
+        --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)" || true
+      case "$state" in
+        terminated | shutting-down | *NotFound*) ;;
+        pending | running | stopping | stopped) backstop_add KILL "$instance" ;;
+        *) warn "WARNING: the state of instance $instance (part $part) could not be read: $state"; BACKSTOP_UNKNOWN=true ;;
+      esac
+    fi
+    if [ -n "$request" ] && [ "$request" != none ]; then
+      state="$("$AWS_CLI" ec2 describe-spot-instance-requests --region "$REGION" --spot-instance-request-ids "$request" \
+        --query 'SpotInstanceRequests[0].State' --output text 2>&1)" || true
+      case "$state" in
+        open | active) backstop_add CANCEL "$request" ;;
+      esac
+    fi
+  done < "$OUT_DIR/spot/instances.tsv"
+}
+
+aws_backstop() {
+  local found=false
+  BACKSTOP_CANCEL=(); BACKSTOP_KILL=(); BACKSTOP_UNKNOWN=false
+  BACKSTOP_STRANDED=" $(stranded_instance_ids | paste -sd' ') "   # kept on purpose: their frames are not home
+  [ -s "$OUT_DIR/spot/run-ids" ] || [ -s "$OUT_DIR/spot/instances.tsv" ] || return 0
+  if ! command -v "$AWS_CLI" > /dev/null 2>&1; then
+    warn "WARNING: $AWS_CLI is not installed: the AWS-side check for leftovers was not made"
+    return 0
   fi
-  if [ "${#kill[@]}" -gt 0 ]; then
+  backstop_by_tag
+  backstop_by_id
+  if [ "${#BACKSTOP_CANCEL[@]}" -gt 0 ]; then
     found=true
-    warn "ERROR: instances of this run still exist: ${kill[*]}; terminating"
-    "$AWS_CLI" ec2 terminate-instances --region "$REGION" --instance-ids "${kill[@]}" > /dev/null 2>&1 \
-      || warn "  terminating failed; do it by hand: aws ec2 terminate-instances --region $REGION --instance-ids ${kill[*]}"
+    warn "ERROR: spot requests of this run still exist: ${BACKSTOP_CANCEL[*]}; cancelling"
+    "$AWS_CLI" ec2 cancel-spot-instance-requests --region "$REGION" --spot-instance-request-ids "${BACKSTOP_CANCEL[@]}" > /dev/null 2>&1 \
+      || warn "  cancelling failed; do it by hand: aws ec2 cancel-spot-instance-requests --region $REGION --spot-instance-request-ids ${BACKSTOP_CANCEL[*]}"
   fi
+  if [ "${#BACKSTOP_KILL[@]}" -gt 0 ]; then
+    found=true
+    warn "ERROR: instances of this run still exist: ${BACKSTOP_KILL[*]}; terminating"
+    "$AWS_CLI" ec2 terminate-instances --region "$REGION" --instance-ids "${BACKSTOP_KILL[@]}" > /dev/null 2>&1 \
+      || warn "  terminating failed; do it by hand: aws ec2 terminate-instances --region $REGION --instance-ids ${BACKSTOP_KILL[*]}"
+  fi
+  if $BACKSTOP_UNKNOWN; then return 2; fi
   if $found; then return 1; fi
-  emit "AWS-side check: no spot request or instance tagged MengerRun=$ids is left"
+  emit "AWS-side check: no spot request or instance of this run is left (by tag and by recorded id)"
 }
 
 # ---- the instance: transport ----
@@ -959,7 +1012,7 @@ reap() {
     retire_leftover "$part" || failed=1
     rm -f "$(stranded_marker "$part")"
   done
-  aws_backstop || failed=1
+  aws_backstop || { [ "$?" -ne 2 ] || failed=1; }   # leftovers found and ended are what --reap is for
   exit "$failed"
 }
 

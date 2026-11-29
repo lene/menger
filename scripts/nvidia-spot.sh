@@ -13,6 +13,8 @@ TERRAFORM_SOURCE_DIR="$PROJECT_ROOT/terraform"
 # terraform/ and the providers from a plugin cache shared under a lock.
 TERRAFORM_DIR="${NVIDIA_SPOT_TERRAFORM_DIR:-$TERRAFORM_SOURCE_DIR}"
 PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-$HOME/.terraform.d/plugin-cache}"
+AWS_CLI="${AWS_CLI:-aws}"
+TERMINATE_WAIT_SECONDS="${TERMINATE_WAIT_SECONDS:-900}"
 
 # Default configuration
 REGION="${AWS_REGION:-us-east-1}"
@@ -55,6 +57,27 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
+# In the terraform directory: ends the instance by its id. terraform destroy removes the spot request
+# and the instance's tags but was seen (2026-11-29) to leave the instance itself running, untagged and
+# holding the security group (so the destroy failed and nothing tag-based could find it). Sets
+# INSTANCE_ID; waits for "terminated", bounded.
+end_instance_by_id() {
+  INSTANCE_ID=$(terraform output -raw instance_id 2>/dev/null || echo "")
+  local spot_request_id
+  spot_request_id=$(terraform output -raw spot_request_id 2>/dev/null || echo "")
+  if [ -n "$spot_request_id" ]; then
+    "$AWS_CLI" ec2 cancel-spot-instance-requests --region "$REGION" \
+      --spot-instance-request-ids "$spot_request_id" > /dev/null 2>&1 || true
+  fi
+  if [ -n "$INSTANCE_ID" ]; then
+    echo "  terminating $INSTANCE_ID by id"
+    "$AWS_CLI" ec2 terminate-instances --region "$REGION" --instance-ids "$INSTANCE_ID" > /dev/null 2>&1 || true
+    timeout "$TERMINATE_WAIT_SECONDS" "$AWS_CLI" ec2 wait instance-terminated --region "$REGION" \
+      --instance-ids "$INSTANCE_ID" > /dev/null 2>&1 || true
+  fi
+  return 0
+}
+
 # Usage function
 usage() {
   cat <<EOF
@@ -81,7 +104,7 @@ OPTIONS:
   --save-state NAME          Save instance state with given name before shutdown
   --no-auto-restore          Don't automatically restore 'last' state on launch
   --launch-only              Launch, wait until the instance is ready, print one line
-                             "INSTANCE_READY <ip> <instance id>" and exit with the instance
+                             "INSTANCE_READY <ip> <instance id> <spot request id>" and exit with the instance
                              running; --terminate (same NVIDIA_SPOT_TERRAFORM_DIR) ends it
   --no-build                 Do not clone and build menger on the instance (the caller ships a
                              build); the instance is ready as soon as it has booted
@@ -399,13 +422,27 @@ if [ "$TERMINATE" = true ]; then
     exit 0
   fi
 
-  # Get instance info before destroying
-  INSTANCE_ID=$(terraform output -raw instance_id 2>/dev/null || echo "")
-
   echo -e "${YELLOW}Terminating infrastructure...${NC}"
+  end_instance_by_id
 
   # Destroy with minimal output
-  if terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1; then
+  DESTROY_OK=true
+  terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1 || DESTROY_OK=false
+
+  if [ -n "$INSTANCE_ID" ]; then
+    INSTANCE_STATE=$("$AWS_CLI" ec2 describe-instances --region "$REGION" --instance-ids "$INSTANCE_ID" \
+      --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1 || true)
+    case "$INSTANCE_STATE" in
+      terminated | *InvalidInstanceID.NotFound*) ;;
+      *)
+        echo -e "${RED}Error: instance $INSTANCE_ID is '$INSTANCE_STATE', not terminated${NC}"
+        echo "Run manually: $AWS_CLI ec2 terminate-instances --region $REGION --instance-ids $INSTANCE_ID"
+        exit 1
+        ;;
+    esac
+  fi
+
+  if [ "$DESTROY_OK" = true ]; then
     echo -e "${GREEN}✓ Instance terminated${NC}"
     [ -n "$INSTANCE_ID" ] && echo "  Instance ID: $INSTANCE_ID"
   else
@@ -591,7 +628,7 @@ if ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'grep -q "Initialization 
   echo -e "${RED}Instance initialization failed:${NC}"
   ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'tail -40 /var/log/user-data.log' || true
   if [ "$AUTO_TERMINATE" = "true" ]; then
-    (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1) \
+    (cd "$TERRAFORM_DIR" && end_instance_by_id > /dev/null && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1) \
       && echo -e "${GREEN}✓ Instance terminated${NC}" \
       || echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
   fi
@@ -603,7 +640,7 @@ echo ""
 
 # The caller takes over (it reaches the instance by ssh and ends it with --terminate).
 if [ "$LAUNCH_ONLY" = true ]; then
-  echo "INSTANCE_READY $INSTANCE_IP $INSTANCE_ID"
+  echo "INSTANCE_READY $INSTANCE_IP $INSTANCE_ID $(terraform output -raw spot_request_id 2> /dev/null || echo none)"
   exit 0
 fi
 
@@ -680,7 +717,7 @@ if [ -n "$COMMAND" ]; then
   # running and billing before; the help promised auto-terminate).
   if [ "$AUTO_TERMINATE" = "true" ]; then
     echo -e "${YELLOW}Terminating the instance...${NC}"
-    if (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1); then
+    if (cd "$TERRAFORM_DIR" && end_instance_by_id > /dev/null && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1); then
       echo -e "${GREEN}✓ Instance terminated${NC}"
     else
       echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
@@ -755,6 +792,7 @@ if [ "$AUTO_TERMINATE" = "true" ]; then
   if sleep 300; then
     echo -e "${YELLOW}Grace period expired. Terminating instance...${NC}"
     cd "$TERRAFORM_DIR"
+    end_instance_by_id > /dev/null
     if terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1; then
       echo -e "${GREEN}✓ Instance terminated${NC}"
     else
@@ -774,6 +812,7 @@ else
   if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo -e "${YELLOW}Destroying instance...${NC}"
     cd "$TERRAFORM_DIR"
+    end_instance_by_id
     terraform destroy -auto-approve -lock-timeout=300s
     echo -e "${GREEN}Instance destroyed${NC}"
   else
