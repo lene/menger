@@ -68,7 +68,9 @@ struct S4DEntry {
 
 // Holds the deepest depth-first walk at the level ceiling: no push is ever skipped.
 #define S4D_MAX_STACK IFS4D_STACK_CAPACITY(S4D_GENERATOR_COUNT)
-static_assert(S4D_MAX_STACK >= IFS4D_MAX_LEVEL * (S4D_GENERATOR_COUNT - 1) + 1,
+// The worst case spelled out apart from the macro: the root's entry, and per level all children
+// pushed for the one entry popped.
+static_assert(S4D_MAX_STACK >= 1 + IFS4D_MAX_LEVEL * S4D_GENERATOR_COUNT - IFS4D_MAX_LEVEL,
               "the sierpinski4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 // Project vertex i (0-4) of 4D pentachoron cell at (ox,oy,oz,ow) into 3D world space.

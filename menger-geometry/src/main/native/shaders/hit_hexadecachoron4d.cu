@@ -97,7 +97,9 @@ static_assert(sizeof(hexadecachoron4d_generators) / sizeof(hexadecachoron4d_gene
 
 // Holds the deepest depth-first walk at the level ceiling: no push is ever skipped.
 #define H4D_MAX_STACK IFS4D_STACK_CAPACITY(H4D_GENERATOR_COUNT)
-static_assert(H4D_MAX_STACK >= IFS4D_MAX_LEVEL * (H4D_GENERATOR_COUNT - 1) + 1,
+// The worst case spelled out apart from the macro: the root's entry, and per level all children
+// pushed for the one entry popped.
+static_assert(H4D_MAX_STACK >= 1 + IFS4D_MAX_LEVEL * H4D_GENERATOR_COUNT - IFS4D_MAX_LEVEL,
               "the hexadecachoron4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 // Project vertex i (0-7) of 4D hexadecachoron cell at (ox,oy,oz,ow) into 3D world space.

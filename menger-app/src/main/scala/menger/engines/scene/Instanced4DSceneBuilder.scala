@@ -23,9 +23,7 @@ import menger.spec.Projection4DSpec
   *                    => raw instance id; distanceThreshold is read only by menger4d
   * @param maxLevel    recursion-depth upper bound, [[menger.dsl.ResourceLimits.ifs4dMaxLevel]]
   *                    for all three types (usability review 2026-09, T1#3 -- sierpinski4d and
-  *                    hexadecachoron4d had none; each shader's own traversal stack guards
-  *                    against overflow, but silently prunes rather than rendering what was
-  *                    asked for). Lower bound is always 0.
+  *                    hexadecachoron4d had none). Lower bound is always 0.
   */
 case class IFS4DType(
   name: String,

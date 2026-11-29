@@ -231,7 +231,9 @@ struct M4DEntry {
 // Holds the deepest depth-first walk at the level ceiling: pushing a node's children can never
 // overrun, so no push is ever skipped (a skipped push dropped whole subtrees, lene/menger#206).
 #define M4D_MAX_STACK IFS4D_STACK_CAPACITY(M4D_GENERATOR_COUNT)
-static_assert(M4D_MAX_STACK >= IFS4D_MAX_LEVEL * (M4D_GENERATOR_COUNT - 1) + 1,
+// The worst case spelled out apart from the macro: the root's entry, and per level all children
+// pushed for the one entry popped.
+static_assert(M4D_MAX_STACK >= 1 + IFS4D_MAX_LEVEL * M4D_GENERATOR_COUNT - IFS4D_MAX_LEVEL,
               "the menger4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 extern "C" __global__ void __intersection__menger4d() {
