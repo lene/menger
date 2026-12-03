@@ -13,11 +13,18 @@ TERRAFORM_SOURCE_DIR="$PROJECT_ROOT/terraform"
 # terraform/ and the providers from a plugin cache shared under a lock.
 TERRAFORM_DIR="${NVIDIA_SPOT_TERRAFORM_DIR:-$TERRAFORM_SOURCE_DIR}"
 PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-$HOME/.terraform.d/plugin-cache}"
+# shellcheck source-path=SCRIPTDIR source=lib/spot-ids.sh
+source "$SCRIPT_DIR/lib/spot-ids.sh"
 AWS_CLI="${AWS_CLI:-aws}"
 TERMINATE_WAIT_SECONDS="${TERMINATE_WAIT_SECONDS:-900}"
 
 # Default configuration
 REGION="${AWS_REGION:-us-east-1}"
+# Whether REGION was chosen (--region, an availability zone, AWS_REGION, or the state's own
+# terraform.tfvars) and not just the default: an instance id that the default region does not know
+# is not a terminated instance.
+REGION_KNOWN=false
+[ -z "${AWS_REGION:-}" ] || REGION_KNOWN=true
 AWS_PROFILE="${AWS_PROFILE:-}"
 AVAILABILITY_ZONE=""
 INSTANCE_TYPE="g4dn.xlarge"
@@ -57,24 +64,49 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# In the terraform directory: ends the instance by its id. terraform destroy removes the spot request
-# and the instance's tags but was seen (2026-11-29) to leave the instance itself running, untagged and
-# holding the security group (so the destroy failed and nothing tag-based could find it). Sets
-# INSTANCE_ID; waits for "terminated", bounded.
+# The region the state's instances were launched in is in its terraform.tfvars: it wins over --region
+# and the default (a by-hand --terminate without --region would ask us-east-1 about an instance in
+# eu-central-1, find nothing, and call that terminated).
+adopt_state_region() {
+  local state_region
+  state_region=$(sed -n 's/^region *= *"\(.*\)"/\1/p' "$TERRAFORM_DIR/terraform.tfvars" 2> /dev/null | head -n 1)
+  [ -n "$state_region" ] || return 0
+  if [ "$REGION_KNOWN" = true ] && [ "$REGION" != "$state_region" ]; then
+    echo -e "${YELLOW}Note: the state was launched in $state_region, not $REGION: using $state_region${NC}"
+  fi
+  REGION="$state_region"
+  REGION_KNOWN=true
+}
+
+# In the terraform directory: ends the instances by their ids. terraform destroy removes the spot
+# request and the instance's tags but was seen (2026-11-29) to leave the instance itself running,
+# untagged and holding the security group (so the destroy failed and nothing tag-based could find
+# it). The ids come from the state (present as soon as the resource exists, also after an apply that
+# was interrupted), else from the outputs. Sets INSTANCE_IDS and INSTANCE_ID; waits for
+# "terminated", bounded.
+INSTANCE_IDS=()
 end_instance_by_id() {
-  INSTANCE_ID=$(terraform output -raw instance_id 2>/dev/null || echo "")
-  local spot_request_id
-  spot_request_id=$(terraform output -raw spot_request_id 2>/dev/null || echo "")
-  if [ -n "$spot_request_id" ]; then
-    "$AWS_CLI" ec2 cancel-spot-instance-requests --region "$REGION" \
-      --spot-instance-request-ids "$spot_request_id" > /dev/null 2>&1 || true
+  local rows instance request
+  adopt_state_region
+  INSTANCE_IDS=()
+  rows=$(state_spot_ids terraform.tfstate)
+  if [ -z "$rows" ]; then
+    rows="$(terraform output -raw instance_id 2>/dev/null || echo -)	$(terraform output -raw spot_request_id 2>/dev/null || echo -)"
   fi
-  if [ -n "$INSTANCE_ID" ]; then
-    echo "  terminating $INSTANCE_ID by id"
-    "$AWS_CLI" ec2 terminate-instances --region "$REGION" --instance-ids "$INSTANCE_ID" > /dev/null 2>&1 || true
+  while IFS=$'\t' read -r instance request; do
+    if [ -n "$request" ] && [ "$request" != - ]; then
+      "$AWS_CLI" ec2 cancel-spot-instance-requests --region "$REGION" \
+        --spot-instance-request-ids "$request" > /dev/null 2>&1 || true
+    fi
+    [ -n "$instance" ] && [ "$instance" != - ] && INSTANCE_IDS+=("$instance")
+  done <<< "$rows"
+  for instance in "${INSTANCE_IDS[@]}"; do
+    echo "  terminating $instance by id"
+    "$AWS_CLI" ec2 terminate-instances --region "$REGION" --instance-ids "$instance" > /dev/null 2>&1 || true
     timeout "$TERMINATE_WAIT_SECONDS" "$AWS_CLI" ec2 wait instance-terminated --region "$REGION" \
-      --instance-ids "$INSTANCE_ID" > /dev/null 2>&1 || true
-  fi
+      --instance-ids "$instance" > /dev/null 2>&1 || true
+  done
+  INSTANCE_ID="${INSTANCE_IDS[0]:-}"
   return 0
 }
 
@@ -176,6 +208,7 @@ while [[ $# -gt 0 ]]; do
   case $1 in
     --region)
       REGION="$2"
+      REGION_KNOWN=true
       shift 2
       ;;
     --availability-zone)
@@ -297,6 +330,7 @@ done
 if [ -n "$AVAILABILITY_ZONE" ]; then
   # Extract region by removing the last character (the AZ letter)
   REGION="${AVAILABILITY_ZONE%?}"
+  REGION_KNOWN=true
   echo -e "${YELLOW}Note: Using region $REGION derived from availability zone $AVAILABILITY_ZONE${NC}"
   echo ""
 fi
@@ -422,6 +456,12 @@ if [ "$TERMINATE" = true ]; then
     exit 0
   fi
 
+  # Without the aws CLI nothing could be ended by id or checked: say so before anything is destroyed.
+  if ! command -v "$AWS_CLI" > /dev/null 2>&1; then
+    echo -e "${RED}Error: the aws CLI ($AWS_CLI) was not found: the instance cannot be ended by id or checked. Nothing was destroyed.${NC}"
+    exit 1
+  fi
+
   echo -e "${YELLOW}Terminating infrastructure...${NC}"
   end_instance_by_id
 
@@ -429,18 +469,26 @@ if [ "$TERMINATE" = true ]; then
   DESTROY_OK=true
   terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1 || DESTROY_OK=false
 
-  if [ -n "$INSTANCE_ID" ]; then
+  for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
     INSTANCE_STATE=$("$AWS_CLI" ec2 describe-instances --region "$REGION" --instance-ids "$INSTANCE_ID" \
       --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1 || true)
     case "$INSTANCE_STATE" in
-      terminated | *InvalidInstanceID.NotFound*) ;;
+      terminated) ;;
+      *InvalidInstanceID.NotFound*)
+        # gone, but only if this is the region it was launched in
+        if [ "$REGION_KNOWN" != true ]; then
+          echo -e "${RED}Error: $REGION does not know instance $INSTANCE_ID, and the region it was launched in is not known (give --region)${NC}"
+          exit 1
+        fi
+        ;;
       *)
         echo -e "${RED}Error: instance $INSTANCE_ID is '$INSTANCE_STATE', not terminated${NC}"
         echo "Run manually: $AWS_CLI ec2 terminate-instances --region $REGION --instance-ids $INSTANCE_ID"
         exit 1
         ;;
     esac
-  fi
+  done
+  INSTANCE_ID="${INSTANCE_IDS[0]:-}"
 
   if [ "$DESTROY_OK" = true ]; then
     echo -e "${GREEN}✓ Instance terminated${NC}"
@@ -593,6 +641,7 @@ INSTANCE_ID=$(terraform output -raw instance_id)
 
 echo -e "${GREEN}Instance launched successfully!${NC}"
 echo "Instance ID: $INSTANCE_ID"
+echo "Spot request ID: $(terraform output -raw spot_request_id 2> /dev/null || echo none)"
 echo "Public IP:   $INSTANCE_IP"
 echo ""
 

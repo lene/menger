@@ -144,6 +144,14 @@ case " $* " in
     mkdir -p "$state_dir"
     echo $$ > "$state_dir/launch.pid"
     echo '{"resources": [{"type": "aws_spot_instance_request"}]}' > "$state_dir/terraform.tfstate"
+    state_with_ids() {
+      printf '{"resources":[{"type":"aws_spot_instance_request","instances":[{"attributes":{"id":"sir-%s-%s","spot_instance_id":"i-%s-%s"}}]}]}' \
+        "$part" "$$" "$part" "$$" > "$state_dir/terraform.tfstate"
+      mkdir -p "$FAKE_DIR/live_instances"
+      : > "$FAKE_DIR/live_instances/i-$part-$$"
+    }
+    # fulfilled: the request is fulfilled (the state has the ids, the instance runs) before the apply is interrupted
+    if [ -e "$FAKE_DIR/launch_fulfilled" ]; then state_with_ids; mkdir -p "$FAKE_DIR/stripped_tags"; : > "$FAKE_DIR/stripped_tags/i-$part-$$"; fi
     if [ -e "$FAKE_DIR/launch_delay" ]; then
       trap '[ -e "$state_dir/got-term" ] && exit 143; touch "$state_dir/got-term"
             echo "launcher-got-term $part" >> "$FAKE_DIR/events"; sleep 2
@@ -157,8 +165,7 @@ case " $* " in
     home="$state_dir/home.$(date +%s%N)"
     mkdir -p "$home"
     rm -f "$state_dir/launch.pid"
-    mkdir -p "$FAKE_DIR/live_instances"
-    : > "$FAKE_DIR/live_instances/i-$part-$$"
+    state_with_ids
     echo "INSTANCE_READY $home i-$part-$$ sir-$part-$$"
     exit 0 ;;
 esac
@@ -208,9 +215,15 @@ echo "aws $*" >> "$FAKE_DIR/events"
 id=""; prev=""
 for arg in "$@"; do [ "$prev" = --instance-ids ] && id="$arg"; prev="$arg"; done
 case "$*" in
-  *" wait "*) [ ! -e "$FAKE_DIR/live_instances/$id" ] || exit 255 ;;
+  *sts*get-caller-identity*)
+    if [ -e "$FAKE_DIR/fake_no_creds" ]; then echo "ExpiredToken: the security token is expired" >&2; exit 255; fi
+    echo arn:aws:iam::123456789012:user/test ;;
+  *" wait "*)
+    [ ! -e "$FAKE_DIR/aws_wait_hangs" ] || exec sleep 30
+    [ ! -e "$FAKE_DIR/live_instances/$id" ] || exit 255 ;;
   *"describe-instances"*"--instance-ids"*)
-    if [ -f "$FAKE_DIR/aws_state" ]; then cat "$FAKE_DIR/aws_state"
+    if [ -e "$FAKE_DIR/aws_notfound" ]; then echo "An error occurred (InvalidInstanceID.NotFound) when calling the DescribeInstances operation" >&2; exit 254
+    elif [ -f "$FAKE_DIR/aws_state" ]; then cat "$FAKE_DIR/aws_state"
     elif [ -e "$FAKE_DIR/live_instances/$id" ]; then echo running
     else echo terminated; fi ;;
   *describe-spot-instance-requests*--spot-instance-request-ids*) cat "$FAKE_DIR/aws_request_state" 2> /dev/null || echo cancelled ;;
@@ -255,7 +268,7 @@ frame_names() { (cd "$1/frames" && ls) | paste -sd' '; }
 frame_comment() { identify -format '%c' "$1"; }
 ALL_FRAMES="$(printf 'f_%05d.png ' $(seq 0 39))"
 reset_fake() {
-    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
+    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,launch_fulfilled,fake_no_creds,aws_wait_hangs,aws_notfound,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
     rm -f "$FAKE_DIR"/fail_launch_* "$FAKE_DIR"/rsync_fail_*
 }
 wait_until() { # wait_until <seconds> <command...>
@@ -490,7 +503,7 @@ grep -qF "still exist" <<< "$RUN_OUT"; report "...and named" $?
 reset_fake
 run_spot "$TEST_DIR/disk" --width 400000 --height 400000
 expect_equal "frames that cannot fit: exit 1" "$RC" 1
-grep -qF "free" <<< "$RUN_OUT" && holds [ ! -e "$FAKE_DIR/events" ]; report "...it says so and launches nothing" $?
+grep -qF "free" <<< "$RUN_OUT" && holds [ "$(events launch)" -eq 0 ]; report "...it says so and launches nothing" $?
 
 # ---- the exits: INT, HUP, TERM, a signal during a launch, kill -9, a dead worker ----
 
@@ -654,7 +667,7 @@ case "$1" in
     esac ;;
   destroy)
     echo "terraform destroy" >> "$FAKE_DIR/events"
-    id="$(cat fake.instance_id)"
+    id="$(cat fake.instance_id 2> /dev/null || cat fake.hidden_id)"
     : > fake.resources
     mkdir -p "$FAKE_DIR/stripped_tags"; : > "$FAKE_DIR/stripped_tags/$id"      # the request and the tags go
     if [ -e "$FAKE_DIR/live_instances/$id" ]; then echo "security group in use" >&2; exit 1; fi   # the instance holds the SG
@@ -667,10 +680,17 @@ spot_terminate_real() { # spot_terminate_real <dir>: sets RC and RUN_OUT
     RUN_OUT="$(cd "$1" && PATH="$FAKEBIN:$PATH" NVIDIA_SPOT_TERRAFORM_DIR="$1" TERMINATE_WAIT_SECONDS=5 "$SCRIPTS/nvidia-spot.sh" --terminate --region eu-central-1 2>&1)"
     RC=$?
 }
-make_real_state() { # make_real_state <dir> <instance id>
+make_real_state() { # make_real_state <dir> <instance id> [outputs|state]: the ids in the terraform outputs and the state, or only one of them
+    local where="${3:-both}"
     mkdir -p "$1" "$FAKE_DIR/live_instances"
-    echo '{"resources": [{"type": "aws_spot_instance_request"}]}' > "$1/terraform.tfstate"
-    echo x > "$1/fake.resources"; echo "$2" > "$1/fake.instance_id"; echo "sir-$2" > "$1/fake.request_id"
+    echo x > "$1/fake.resources"; echo "$2" > "$1/fake.hidden_id"
+    printf 'region             = "eu-central-1"\n' > "$1/terraform.tfvars"
+    if [ "$where" != outputs ]; then
+        printf '{"resources":[{"type":"aws_spot_instance_request","instances":[{"attributes":{"id":"sir-%s","spot_instance_id":"%s"}}]}]}' "$2" "$2" > "$1/terraform.tfstate"
+    else
+        echo '{"resources": [{"type": "aws_spot_instance_request"}]}' > "$1/terraform.tfstate"
+    fi
+    if [ "$where" != state ]; then echo "$2" > "$1/fake.instance_id"; echo "sir-$2" > "$1/fake.request_id"; fi
     : > "$FAKE_DIR/live_instances/$2"
 }
 reset_fake
@@ -687,6 +707,91 @@ spot_terminate_real "$TEST_DIR/real2"
 expect_equal "an instance that stays running after the terminate call: exit 1" "$RC" 1
 grep -qF "instance i-real-2 is 'running', not terminated" <<< "$RUN_OUT" && grep -qF "terminate-instances --region eu-central-1 --instance-ids i-real-2" <<< "$RUN_OUT"
 report "...it says so and names the command" $?
+
+# the ids come from the state, not only from the outputs (an interrupted apply has no outputs)
+reset_fake
+make_real_state "$TEST_DIR/real3" i-real-3 state
+spot_terminate_real "$TEST_DIR/real3"
+expect_equal "a state with the instance but no terraform outputs: exit 0" "$RC" 0
+holds [ ! -e "$FAKE_DIR/live_instances/i-real-3" ] && grep -q "terminate-instances.*i-real-3" "$FAKE_DIR/events" && grep -q "cancel-spot-instance-requests.*sir-i-real-3" "$FAKE_DIR/events"
+report "...the instance was ended by id and its request cancelled, from the state" $?
+reset_fake
+make_real_state "$TEST_DIR/real4" i-real-4 outputs
+spot_terminate_real "$TEST_DIR/real4"
+expect_equal "ids only in the outputs (the state names no instance): exit 0" "$RC" 0
+holds [ ! -e "$FAKE_DIR/live_instances/i-real-4" ]; report "...it falls back to the outputs and ends the instance" $?
+
+# the wait is bounded; a missing aws fails loudly and destroys nothing
+reset_fake
+make_real_state "$TEST_DIR/real5" i-real-5
+touch "$FAKE_DIR/aws_wait_hangs"
+SECONDS_BEFORE=$SECONDS
+spot_terminate_real "$TEST_DIR/real5"
+expect_equal "aws wait hangs, TERMINATE_WAIT_SECONDS=5: the terminate goes on and finishes (instance gone): exit 0" "$RC" 0
+holds [ $((SECONDS - SECONDS_BEFORE)) -lt 20 ]; report "...within the bound, not after the 30 s of the hanging wait" $?
+reset_fake
+make_real_state "$TEST_DIR/real6" i-real-6
+touch "$FAKE_DIR/aws_wait_hangs"
+echo shutting-down > "$FAKE_DIR/aws_state"
+spot_terminate_real "$TEST_DIR/real6"
+expect_equal "aws wait hangs and the instance is still shutting down: exit 1" "$RC" 1
+reset_fake
+make_real_state "$TEST_DIR/real7" i-real-7
+AWS_CLI=/nonexistent/aws spot_terminate_real "$TEST_DIR/real7"
+expect_equal "no aws CLI: exit 1" "$RC" 1
+grep -qF "the aws CLI (/nonexistent/aws) was not found" <<< "$RUN_OUT" && ! grep -q "terraform destroy" "$FAKE_DIR/events" 2> /dev/null
+report "...it says so, and destroyed nothing" $?
+
+# the region: from the state's terraform.tfvars when --region is absent, and NotFound is "gone" only where the region is known
+reset_fake
+make_real_state "$TEST_DIR/real8" i-real-8
+RUN_OUT="$(cd "$TEST_DIR/real8" && env -u AWS_REGION PATH="$FAKEBIN:$PATH" NVIDIA_SPOT_TERRAFORM_DIR="$TEST_DIR/real8" TERMINATE_WAIT_SECONDS=5 "$SCRIPTS/nvidia-spot.sh" --terminate 2>&1)"; RC=$?
+expect_equal "--terminate without --region, the state was launched in eu-central-1: exit 0" "$RC" 0
+grep '^aws ' "$FAKE_DIR/events" | grep -q -- "--region eu-central-1" && ! grep '^aws ' "$FAKE_DIR/events" | grep -q -- "us-east-1"
+report "...every aws call went to eu-central-1, none to the default us-east-1" $?
+reset_fake
+make_real_state "$TEST_DIR/real9" i-real-9
+RUN_OUT="$(cd "$TEST_DIR/real9" && env -u AWS_REGION PATH="$FAKEBIN:$PATH" NVIDIA_SPOT_TERRAFORM_DIR="$TEST_DIR/real9" TERMINATE_WAIT_SECONDS=5 "$SCRIPTS/nvidia-spot.sh" --terminate --region us-east-1 2>&1)"; RC=$?
+expect_equal "a --region that disagrees with the state: exit 0" "$RC" 0
+grep -qF "the state was launched in eu-central-1, not us-east-1" <<< "$RUN_OUT" && ! grep '^aws ' "$FAKE_DIR/events" | grep -q -- "us-east-1"
+report "...the state's region wins, and it says so" $?
+reset_fake
+make_real_state "$TEST_DIR/real10" i-real-10
+rm -f "$TEST_DIR/real10/terraform.tfvars"
+touch "$FAKE_DIR/aws_notfound"
+RUN_OUT="$(cd "$TEST_DIR/real10" && env -u AWS_REGION PATH="$FAKEBIN:$PATH" NVIDIA_SPOT_TERRAFORM_DIR="$TEST_DIR/real10" TERMINATE_WAIT_SECONDS=5 "$SCRIPTS/nvidia-spot.sh" --terminate 2>&1)"; RC=$?
+expect_equal "no region anywhere, and the default region does not know the instance: exit 1" "$RC" 1
+grep -qF "the region it was launched in is not known" <<< "$RUN_OUT"; report "...NotFound is not taken for terminated" $?
+RUN_OUT="$(cd "$TEST_DIR/real10" && env -u AWS_REGION PATH="$FAKEBIN:$PATH" NVIDIA_SPOT_TERRAFORM_DIR="$TEST_DIR/real10" TERMINATE_WAIT_SECONDS=5 "$SCRIPTS/nvidia-spot.sh" --terminate --region eu-central-1 2>&1)"; RC=$?
+expect_equal "...with --region given, NotFound is gone: exit 0" "$RC" 0
+
+# a launch killed after the request was fulfilled: no READY line, no outputs, the instance runs untagged and the destroy leaves it; the state has its id
+reset_fake
+echo yes > "$FAKE_DIR/leave_instance"; echo yes > "$FAKE_DIR/launch_fulfilled"; echo 30 > "$FAKE_DIR/launch_delay"
+HALF="$TEST_DIR/half"
+start_spot "$HALF"
+wait_until 30 launched_four
+sleep 1
+kill -TERM "$SCRIPT_PID"
+wait "$SCRIPT_PID"
+expect_equal "TERM after fulfilment, before READY: exit 1 (the backstop found untagged instances)" "$?" 1
+expect_equal "...instances.tsv has all four instances, from the state alone" "$(awk -F'\t' '$2 ~ /^i-/ && $3 ~ /^sir-/' "$HALF/spot/instances.tsv" | sort -u | wc -l)" 4
+expect_equal "...and the backstop ended the four untagged instances by their ids" "$(find "$FAKE_DIR/live_instances" -type f | wc -l)" 0
+grep -q "terminate-instances.*i-0-" "$FAKE_DIR/events"; report "...terminate-instances named them" $?
+
+# credentials: an expired session is refused before anything is launched
+reset_fake
+touch "$FAKE_DIR/fake_no_creds"
+run_spot "$TEST_DIR/nocreds"
+expect_equal "aws sts get-caller-identity fails: exit 1" "$RC" 1
+grep -qF "the AWS credentials do not work" <<< "$RUN_OUT" && grep -qF "ExpiredToken" <<< "$RUN_OUT" && holds [ "$(events launch)" -eq 0 ]
+report "...it says so and launched nothing" $?
+rm -f "$FAKE_DIR/fake_no_creds"
+AWS_CLI=/nonexistent/aws run_spot "$TEST_DIR/noaws"
+expect_equal "no aws CLI: exit 1" "$RC" 1
+grep -qF "the aws CLI (/nonexistent/aws) was not found" <<< "$RUN_OUT"; report "...it says so" $?
+run_spot "$TEST_DIR/creds-ok" --instances 1
+grep -qF "AWS identity: arn:aws:iam::123456789012:user/test" <<< "$RUN_OUT"; report "a run names the AWS identity it uses" $?
 
 # ---- ensure_frames_home and sync_frames on a fake instance directory ----
 

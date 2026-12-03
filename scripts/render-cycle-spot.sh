@@ -95,6 +95,8 @@ SCRIPT_NAME="$(basename "$SCRIPT_FILE")"
 source "$SCRIPT_DIR/lib/render-lock.sh"
 # shellcheck source-path=SCRIPTDIR source=lib/frame-ranges.sh
 source "$SCRIPT_DIR/lib/frame-ranges.sh"
+# shellcheck source-path=SCRIPTDIR source=lib/spot-ids.sh
+source "$SCRIPT_DIR/lib/spot-ids.sh"
 
 DEFAULT_INSTANCES=4
 DEFAULT_FPS=30
@@ -441,20 +443,45 @@ spot_launch() { # spot_launch <part> <launch log>
   [ "$INSTANCES" -le 1 ] || arguments+=(--no-subnet-creation)
   mkdir -p "$(tf_dir "$part")"
   : > "$(live_marker "$part")"   # from before the request: a launch that failed halfway may leave resources
+  local launched=true
   run_child timeout "$LAUNCH_TIMEOUT" env NVIDIA_SPOT_TERRAFORM_DIR="$(tf_dir "$part")" "$SPOT_LAUNCHER" \
-    "${arguments[@]}" > "$log" 2>&1 || return 1
+    "${arguments[@]}" > "$log" 2>&1 || launched=false
+  record_launch_ids "$part" "$log"   # whatever happened: a launch killed after fulfilment left an instance behind
+  $launched || return 1
   ready="$(grep '^INSTANCE_READY ' "$log" | tail -n 1)"
   [ -n "$ready" ] || return 1
-  SPOT_REQUEST_ID=none
-  read -r _ HOST INSTANCE_ID SPOT_REQUEST_ID <<< "$ready"
+  read -r _ HOST INSTANCE_ID _ <<< "$ready"
   echo "$HOST" > "$(host_file "$part")"
-  printf '%s\t%s\t%s\n' "$part" "$INSTANCE_ID" "${SPOT_REQUEST_ID:-none}" >> "$OUT_DIR/spot/instances.tsv"
+}
+
+# Writes the ids of this launch to spot/instances.tsv (part, instance id, request id; "none" for an
+# id that is not there), after every launch attempt, successful or not: from the terraform state
+# (which has them from the moment the request was fulfilled, also after an interrupted apply), from
+# the launcher's READY line and from its "Instance ID:" line. Each pair once.
+record_launch_ids() { # record_launch_ids <part> <launch log>
+  local part="$1" log="$2" instance request
+  {
+    state_spot_ids "$(tf_dir "$part")/terraform.tfstate"
+    grep '^INSTANCE_READY ' "$log" | tail -n 1 | awk '{ printf "%s\t%s\n", $3, ($4 == "" ? "-" : $4) }'
+    grep -m1 '^Instance ID: ' "$log" | awk '{ printf "%s\t-\n", $3 }'
+  } 2> /dev/null | while IFS=$'\t' read -r instance request; do
+    [ -n "$instance" ] || continue
+    [ "$instance" != - ] || [ "$request" != - ] || continue
+    [ "$instance" != - ] || instance=none
+    [ "$request" != - ] || request=none
+    # an instance already recorded, seen again without a request id, is not a new row
+    if [ "$instance" != none ] && [ "$request" = none ] && grep -qF "	$instance	" "$OUT_DIR/spot/instances.tsv" 2> /dev/null; then continue; fi
+    grep -qxF "$part	$instance	$request" "$OUT_DIR/spot/instances.tsv" 2> /dev/null \
+      || printf '%s\t%s\t%s\n' "$part" "$instance" "$request" >> "$OUT_DIR/spot/instances.tsv"
+  done
+  return 0
 }
 
 # Terminates the part's instance, tries a few times; removes the live marker when it is gone.
 spot_terminate() { # spot_terminate <part>
   local part="$1" try
   [ -e "$(live_marker "$part")" ] || return 0
+  record_launch_ids "$part" /dev/null   # a worker stopped inside its launch never got to record what the state holds
   spot_args "$part"
   for ((try = 1; try <= TERMINATE_TRIES; try++)); do
     if NVIDIA_SPOT_TERRAFORM_DIR="$(tf_dir "$part")" "$SPOT_LAUNCHER" --terminate "${SPOT_ARGS[@]}" \
@@ -1018,6 +1045,16 @@ reap() {
 
 # ---- before the run ----
 
+# Refuses to launch with credentials that do not work (an expired SSO session would otherwise show
+# only at the end, when every termination fails). Needs the aws CLI.
+check_credentials() {
+  local identity
+  command -v "$AWS_CLI" > /dev/null 2>&1 || fail "the aws CLI ($AWS_CLI) was not found: instances could not be checked or ended by id"
+  identity="$("$AWS_CLI" sts get-caller-identity --region "$REGION" --query Arn --output text 2>&1)" \
+    || fail "the AWS credentials do not work (aws sts get-caller-identity${AWS_PROFILE_NAME:+ with profile $AWS_PROFILE_NAME} failed: $identity): log in, then run again; nothing was launched"
+  emit "AWS identity: $identity"
+}
+
 preflight() {
   local missing_frames need available
   if $CHECK_DISK; then
@@ -1124,6 +1161,7 @@ begin_run() { # the steps every mode that launches takes before it launches
 deadman_test() {
   local state="" waited=0 limit=$((DEADMAN_MINUTES * 60 + 600)) result=1
   INSTANCES=1; ESTIMATE_SECONDS_PER_FRAME=0; PART_ESTIMATE=(0); MAX_MINUTES="$DEADMAN_MINUTES"
+  check_credentials
   begin_run
   install_exit_traps
   mkdir -p "$(attempt_dir 0 1)"
@@ -1160,6 +1198,7 @@ main() {
     emit "Dry run: nothing was launched."
     return 0
   fi
+  check_credentials
   begin_run
   check_run_params "$OUT_DIR/run.params" "$OUT_DIR" "scene=$SCENE" "seconds=$SECONDS_TOTAL" \
     "fps=$FPS" "width=$WIDTH" "height=$HEIGHT" "hdri=$HDRI"

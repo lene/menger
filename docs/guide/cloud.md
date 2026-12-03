@@ -179,6 +179,9 @@ first terminates the leftovers of the earlier one. After a `kill -9` or a power 
 end their instances when they next look (at most a sync period, or the launch in progress); `scripts/render-cycle-spot.sh --reap --out out/ladder` does it
 by hand and checks AWS-side. If the frames of an instance cannot be brought home it is kept (they
 are the only copy), named in red, and `--reap --discard-stranded` ends it once you fetched them.
+The script checks the AWS credentials (`aws sts get-caller-identity`, with the profile) before it
+launches anything, and `--terminate` of `nvidia-spot.sh` ends an instance by its id, taken from the
+state, in the region the state was launched in (from its `terraform.tfvars`).
 Once, before the first real render, check that the timer ends a one-time spot instance (about
 $0.05): `scripts/render-cycle-spot.sh --deadman-test 10 --out /tmp/deadman`.
 `--cost-profile` takes the table of `frame-budget.sh` so that the parts cost the same instead of
