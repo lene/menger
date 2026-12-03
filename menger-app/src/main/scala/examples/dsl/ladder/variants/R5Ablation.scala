@@ -25,6 +25,16 @@ object R5Ablation:
   val coldSteel: Look = before.copy(tint = Tint.none, summitGlass = None)
   val oldMetal: Look = before.copy(metal = Material.metal(Color(0.78f, 0.82f, 0.95f)),
     tint = Tint.none, summitGlass = None)
+  // OpaqueLate with the film's alpha held to a tenth of the fade (today's), a third, a half: how
+  // soon the object turns opaque in a solidify.
+  private def opaqueLateTail(tail: Float): Look.Crossfade = (metal, film, t) =>
+    val share = math.min(1f, math.max(0f, (1f - t - (1f - tail)) / tail))
+    val mixed = Look.mix(metal, film, t)
+    mixed.copy(color = mixed.color.copy(a = film.color.a + (metal.color.a - film.color.a) * share))
+
+  val tail30: Look = before.copy(crossfade = opaqueLateTail(0.3f))
+  val tail50: Look = before.copy(crossfade = opaqueLateTail(0.5f))
+
   // Every decision of session 2 undone: the look of R3 (menger#200).
   val beforeSession2: Look = before.copy(
     metal = Material.metal(Color(0.78f, 0.82f, 0.95f)), glass = Material.Glass,
@@ -46,6 +56,10 @@ object R5ColdSteel:
   def scene(t: Float): Scene = R5Ablation.scene(R5Ablation.coldSteel)(t)
 object R5OldMetal:
   def scene(t: Float): Scene = R5Ablation.scene(R5Ablation.oldMetal)(t)
+object R5Tail30:
+  def scene(t: Float): Scene = R5Ablation.scene(R5Ablation.tail30)(t)
+object R5Tail50:
+  def scene(t: Float): Scene = R5Ablation.scene(R5Ablation.tail50)(t)
 object R5BeforeSession2:
   def scene(t: Float): Scene = R5Ablation.scene(R5Ablation.beforeSession2)(t)
 
