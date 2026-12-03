@@ -17,27 +17,23 @@ import menger.engines.scene.LevelMixing
   * what is in the scene at those times. */
 object R5Ablation:
   private val before = Look.default
+  // R3's metal, before the steel (menger#169).
+  private val r3Metal = Material.metal(Color(0.78f, 0.82f, 0.95f))
 
   val sharpAlpha: Look = before.copy(crossfade = Look.mix)
   val plainGlass: Look = before.copy(glass = Material.Glass, summitGlass = None)
   val noBounce: Look = before.copy(fillLights = Nil)
   val defaultSky: Look = before.copy(ibl = IBL())
   val coldSteel: Look = before.copy(tint = Tint.none, summitGlass = None)
-  val oldMetal: Look = before.copy(metal = Material.metal(Color(0.78f, 0.82f, 0.95f)),
-    tint = Tint.none, summitGlass = None)
+  val oldMetal: Look = before.copy(metal = r3Metal, tint = Tint.none, summitGlass = None)
   // OpaqueLate with the film's alpha held to a tenth of the fade (today's), a third, a half: how
   // soon the object turns opaque in a solidify.
-  private def opaqueLateTail(tail: Float): Look.Crossfade = (metal, film, t) =>
-    val share = math.min(1f, math.max(0f, (1f - t - (1f - tail)) / tail))
-    val mixed = Look.mix(metal, film, t)
-    mixed.copy(color = mixed.color.copy(a = film.color.a + (metal.color.a - film.color.a) * share))
-
-  val tail30: Look = before.copy(crossfade = opaqueLateTail(0.3f))
-  val tail50: Look = before.copy(crossfade = opaqueLateTail(0.5f))
+  val tail30: Look = before.copy(crossfade = Look.opaqueLateWith(0.3f))
+  val tail50: Look = before.copy(crossfade = Look.opaqueLateWith(0.5f))
 
   // Every decision of session 2 undone: the look of R3 (menger#200).
   val beforeSession2: Look = before.copy(
-    metal = Material.metal(Color(0.78f, 0.82f, 0.95f)), glass = Material.Glass,
+    metal = r3Metal, glass = Material.Glass,
     crossfade = Look.mix, fillLights = Nil, ibl = IBL(), tint = Tint.none, summitGlass = None)
 
   def scene(look: Look)(t: Float): Scene = DimensionLadder.sceneAt(t, look = look)

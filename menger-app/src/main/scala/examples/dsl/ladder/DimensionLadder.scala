@@ -86,14 +86,16 @@ object Look:
       lerp(a.specular, b.specular), lerp(a.emission, b.emission),
       lerp(a.filmThickness, b.filmThickness), lerp(a.dispersion, b.dispersion))
 
-  /** The film's alpha until the last tenth of the fade from film to metal, then to the metal's;
-    * colour, metallic and the rest mix linearly (E5c, menger#169: "opaque late"). `t` is the
-    * film's share, 1 film and 0 metal. */
-  val opaqueLate: Crossfade = (metal, film, t) =>
-    val fade = 1f - t
-    val tail = math.min(1f, math.max(0f, (fade - (1f - fadeTail)) / fadeTail))
+  /** The film's alpha until the last `tail` of the fade from film to metal, then to the metal's;
+    * colour, metallic and the rest mix linearly. `t` is the film's share, 1 film and 0 metal. */
+  def opaqueLateWith(tail: Float): Crossfade = (metal, film, t) =>
+    val share = math.min(1f, math.max(0f, (1f - t - (1f - tail)) / tail))
     val mixed = mix(metal, film, t)
-    mixed.copy(color = mixed.color.copy(a = film.color.a + (metal.color.a - film.color.a) * tail))
+    mixed.copy(color = mixed.color.copy(a = film.color.a + (metal.color.a - film.color.a) * share))
+
+  /** `opaqueLateWith` the last tenth (E5c, menger#169: "opaque late"). The tail is a literal: a
+    * `val` declared below it would still be 0 here, in the object's initialisation order. */
+  val opaqueLate: Crossfade = opaqueLateWith(0.1f)
 
   /** The timeline's own plane angles: `Choreography.planeAngles`. */
   val choreographyTurns: Turns = timeline => timeline.planeAngles
@@ -101,9 +103,6 @@ object Look:
   private val skyStrength = 1.5f
   // How far from the steel to the gold the full tint mixes.
   private val tintStrength = 0.5f
-
-  // The tail of the fade from film to metal in which `opaqueLate` returns the metal's alpha.
-  private val fadeTail = 0.1f
 
   // Session 2's look (menger#169, #172): steel for the metal, gold for the tint's hue.
   val steel: Material = Material.metal(Color(0.62f, 0.64f, 0.67f)).copy(roughness = 0.25f)
