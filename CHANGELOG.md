@@ -208,6 +208,10 @@
 
 ### Changed
 
+- optix-jni 0.5.9: a dispersive material (`glass-dispersive`, the diamond and prism scenes) no longer settles to a
+  flat orange-brown; its wavelength colours average to white and apply once per path (lene/optix-jni#126). The four
+  dispersive integration references change with it, reviewed by the user. In front of a bright background the glass
+  is still darker than plain glass (8-bit clamp, lene/optix-jni#138).
 - The 4D and nD sponges (`tesseract-sponge`, `n-sponge`, `HypercubeSponge`) draw exactly the squares where the
   boundary of the solid bends (lene/menger#202): a square is drawn when the pattern of kept cells
   around it depends on every axis it does not span. Squares inside the solid or on a flat 3D piece
