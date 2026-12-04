@@ -101,6 +101,8 @@ object Look:
   val choreographyTurns: Turns = timeline => timeline.planeAngles
 
   private val skyStrength = 1.5f
+  // Decided by user 2026-12-04: "exposure: 1.3" (from 1.0; the sheet of 1.0, 1.3 and 1.6).
+  private val exposure = 1.3f
   // How far from the steel to the gold the full tint mixes.
   private val tintStrength = 0.5f
 
@@ -143,7 +145,7 @@ object Look:
         .bounceLight(sun.intensity)),
       envMap = envMapPath,
       ibl = IBL(strength = skyStrength),
-      toneMapping = ToneMapping.ACES(exposure = 1.0f),
+      toneMapping = ToneMapping.ACES(exposure = exposure),
       caustics = Caustics(photonsPerIteration = 200000, iterations = 10),
       // Decided 2026-11-12: accumulation 16, no adaptive AA (~140x on glass, optix-jni#115);
       // revisit when optix-jni#116 (jitter) lands, as accumulation does not smooth edges.
