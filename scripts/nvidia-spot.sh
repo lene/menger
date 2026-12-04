@@ -566,7 +566,9 @@ if [ "$TERRAFORM_DIR" != "$TERRAFORM_SOURCE_DIR" ]; then
   export TF_PLUGIN_CACHE_DIR="$PLUGIN_CACHE_DIR"
   # Every time: an init that was killed halfway leaves .terraform behind, and init is idempotent
   # and quick with the plugin cache.
-  if ! (cd "$TERRAFORM_DIR" && flock "$PLUGIN_CACHE_DIR/.init.lock" terraform init -input=false > /dev/null 2>&1); then
+  # Its output goes to the caller's log: a failed init said nothing about why (2026-12-04, three
+  # launches of the second smoke test).
+  if ! (cd "$TERRAFORM_DIR" && flock "$PLUGIN_CACHE_DIR/.init.lock" terraform init -input=false -no-color); then
     echo -e "${RED}Error: Terraform initialization failed in $TERRAFORM_DIR${NC}"
     exit 1
   fi
