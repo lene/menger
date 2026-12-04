@@ -85,13 +85,16 @@
 # Another region: an AMI is regional, scripts/ami-registry.tsv has one in eu-central-1 only. In a
 # region without an entry the run copies the registry's newest AMI there (aws ec2 copy-image, about
 # 27 GB, 10 to 30 minutes, about $0.55 once between EU regions), tags the copy and its snapshots
-# (Project, MengerRun, MengerTemporaryAmiCopy), waits for it (at most AMI_COPY_TIMEOUT_SECONDS) and
+# (Project, MengerRun, MengerTemporaryAmiCopy: at creation, by copy-image's --tag-specifications), waits for it (at most AMI_COPY_TIMEOUT_SECONDS) and
 # passes it to every launch. Its ids go to spot/ami-copy right after copy-image returns, before
-# the wait; a rerun into the same --out reuses a copy that still exists. When every frame is home
+# the wait; a rerun into the same --out reuses a copy that still exists (and makes none when no frame
+# is missing). AWS may not know a new copy for a while: NotFound right after copy-image is waited out. When every frame is home
 # and every instance verified gone, the copy is deregistered and its snapshots deleted, and the
 # deletion is verified. Frames missing: the copy is kept for the rerun and the output says what it
 # costs (about $1.35 a month) and how to delete it. Only the ids in spot/ami-copy are ever deleted,
-# and never an AMI or snapshot of the registry (a guard in code, not only by construction).
+# and only if the AMI carries this script's name, tag and run id and the snapshots belong to it, and
+# never an AMI or snapshot of the registry (guards in code, not only by construction); --reap deletes
+# only after the instances are verified gone, as the end of a run does.
 #
 # At the end all F frames are checked (render-cycle.sh --assemble) and the video is made. The
 # summary lists every instance's wall time and its estimated cost.
@@ -134,13 +137,18 @@ DEFAULT_MAX_PRICE=0.50
 # of the AMI copy may delete them, whatever spot/ami-copy says.
 PROTECTED_AMI=ami-01deaa78f9f013083
 PROTECTED_SNAPSHOT=snap-0744e2682a8089336
-AMI_REGISTRY="${AMI_REGISTRY:-$SCRIPT_DIR/ami-registry.tsv}"
+GUARD_REGISTRY="$SCRIPT_DIR/ami-registry.tsv"      # what the guard reads, whatever AMI_REGISTRY says
+AMI_REGISTRY="${AMI_REGISTRY:-$GUARD_REGISTRY}"
+AMI_COPY_NAME_PREFIX=menger-ami-copy-
+TEMPORARY_COPY_TAG=MengerTemporaryAmiCopy
 PROJECT_TAG=menger-nvidia-dev          # the Project tag of the instances (terraform's project_name)
 AMI_SNAPSHOT_GB=27
 AMI_STORAGE_USD_PER_GB_MONTH=0.05
 AMI_TRANSFER_USD_PER_GB=0.02           # between EU regions
-AMI_COPY_ONCE_USD=0.55                 # about 27 GB of that
-AMI_KEEP_USD_PER_MONTH=1.35            # about 27 GB of snapshot at the storage price
+ROUND_USD_STEP=0.05                    # the cost notes say "about" and round to this
+AMI_DELETE_TRIES=5                     # delete-snapshot and the check afterwards are tried this often,
+AMI_RETRY_SECONDS="${AMI_RETRY_SECONDS:-6}"   # this far apart
+AMI_VISIBLE_GRACE_SECONDS="${AMI_VISIBLE_GRACE_SECONDS:-180}"   # describe may not know a new copy for a while
 AMI_COPY_TIMEOUT_SECONDS="${AMI_COPY_TIMEOUT_SECONDS:-3600}"   # the offline test shortens these
 AMI_COPY_POLL_SECONDS="${AMI_COPY_POLL_SECONDS:-30}"
 # The mean of the T4 on the dimension ladder (frame-budget.md, 2026-11-28), for the estimate
@@ -1092,8 +1100,15 @@ reap() {
     retire_leftover "$part" || failed=1
     rm -f "$(stranded_marker "$part")"
   done
-  aws_backstop || { [ "$?" -ne 2 ] || failed=1; }   # leftovers found and ended are what --reap is for
-  delete_ami_copy || failed=1
+  local backstop=0
+  aws_backstop || backstop=$?   # leftovers found and ended (1) are what --reap is for
+  [ "$backstop" -ne 2 ] || failed=1
+  if [ "$failed" -eq 0 ] && [ "$backstop" -eq 0 ]; then
+    delete_ami_copy || failed=1
+  elif [ -s "$(ami_copy_file)" ]; then
+    warn "The AMI copy $(copy_field ami) is kept: the instances are not verified gone (see above). Run --reap again, then it is deleted."
+    failed=1
+  fi
   exit "$failed"
 }
 
@@ -1104,7 +1119,7 @@ reap() {
 ami_copy_file() { echo "$OUT_DIR/spot/ami-copy"; }
 
 # copy_field <name>: a value of spot/ami-copy (ami, region, snapshots (comma separated), source_ami,
-# source_region, run_id)
+# source_region, run_id, created (epoch seconds), seen (true once AWS showed the copy))
 copy_field() { grep -m1 "^$1=" "$(ami_copy_file)" 2> /dev/null | cut -d= -f2- || true; }
 
 set_copy_field() { # set_copy_field <name> <value>
@@ -1112,6 +1127,31 @@ set_copy_field() { # set_copy_field <name> <value>
   file="$(ami_copy_file)"; tmp="$file.tmp"
   { grep -v "^$1=" "$file" 2> /dev/null || true; printf '%s=%s\n' "$1" "$2"; } > "$tmp" && mv "$tmp" "$file"
 }
+
+# COPY_AMI, COPY_REGION, COPY_RUN and the array COPY_SNAPSHOTS: what spot/ami-copy records
+load_copy_record() {
+  COPY_AMI="$(copy_field ami)"; COPY_REGION="$(copy_field region)"; COPY_RUN="$(copy_field run_id)"
+  COPY_SNAPSHOTS=()
+  IFS=, read -r -a COPY_SNAPSHOTS <<< "$(copy_field snapshots)" || true
+}
+
+copy_age_seconds() { echo $(($(date +%s) - $(copy_field created | grep . || echo 0))); }
+
+# round_usd <amount>: to the nearest 5 cents, for the "about" of the cost notes
+round_usd() { awk -v amount="$1" -v step="$ROUND_USD_STEP" 'BEGIN { printf "%.2f", int(amount / step + 0.5) * step }'; }
+AMI_KEEP_USD_PER_MONTH="$(round_usd "$(awk -v gb="$AMI_SNAPSHOT_GB" -v price="$AMI_STORAGE_USD_PER_GB_MONTH" 'BEGIN { print gb * price }')")"
+AMI_COPY_ONCE_USD="$(round_usd "$(awk -v gb="$AMI_SNAPSHOT_GB" -v price="$AMI_TRANSFER_USD_PER_GB" 'BEGIN { print gb * price }')")"
+
+# aws_ami <aws arguments...>: the answer on stdout. stderr is kept apart (a warning next to a good
+# answer is not part of it) in spot/ami-aws.err, and appended to spot/ami-aws.log.
+aws_ami() {
+  local status=0 error_file="$OUT_DIR/spot/ami-aws.err"
+  "$AWS_CLI" "$@" 2> "$error_file" < /dev/null || status=$?
+  if [ -s "$error_file" ]; then { echo "\$ aws $*"; cat "$error_file"; } >> "$OUT_DIR/spot/ami-aws.log" 2> /dev/null || true; fi
+  return "$status"
+}
+ami_error() { cat "$OUT_DIR/spot/ami-aws.err" 2> /dev/null || true; }   # stderr of the last aws_ami
+not_found_error() { [[ "$(ami_error)" == *NotFound* ]]; }
 
 registry_ami_for_region() { awk -F'\t' -v region="$1" '/^#/ { next } $1 == region { id = $2 } END { print id }' "$AMI_REGISTRY" 2> /dev/null || true; }
 registry_newest() { awk -F'\t' '/^#/ || NF < 2 { next } { region = $1; id = $2 } END { if (id != "") print region "\t" id }' "$AMI_REGISTRY" 2> /dev/null || true; }
@@ -1129,98 +1169,163 @@ resolve_ami() {
 # image_state <region> <ami>: available, pending, failed..., gone, or "error: <message>"
 image_state() {
   local out
-  out="$("$AWS_CLI" ec2 describe-images --region "$1" --image-ids "$2" --query 'Images[0].State' --output text 2>&1)" \
-    || { case "$out" in *NotFound*) echo gone ;; *) echo "error: $out" ;; esac; return 0; }
+  out="$(aws_ami ec2 describe-images --region "$1" --image-ids "$2" --query 'Images[0].State' --output text)" \
+    || { if not_found_error; then echo gone; else echo "error: $(ami_error)"; fi; return 0; }
   case "$out" in None | "") echo gone ;; *) echo "$out" ;; esac
 }
 
-image_snapshots() { # image_snapshots <region> <ami>: its snapshot ids, one per line
-  "$AWS_CLI" ec2 describe-images --region "$1" --image-ids "$2" \
-    --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text 2> /dev/null | tr '\t' '\n' | grep '^snap-' || true
+# image_snapshots <region> <ami>: its snapshot ids, one per line (none for an image that is not
+# there); 1 if AWS could not be asked.
+image_snapshots() {
+  local out
+  out="$(aws_ami ec2 describe-images --region "$1" --image-ids "$2" \
+    --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text)" || { not_found_error; return; }
+  tr '\t' '\n' <<< "$out" | grep '^snap-' || true
+}
+
+# image_ownership <region> <ami>: "name<TAB>temporary-copy tag<TAB>MengerRun tag" of the image
+image_ownership() {
+  aws_ami ec2 describe-images --region "$1" --image-ids "$2" --output text --query \
+    "Images[0].[Name,Tags[?Key==\`$TEMPORARY_COPY_TAG\`].Value|[0],Tags[?Key==\`MengerRun\`].Value|[0]]"
 }
 
 snapshot_gone() { # snapshot_gone <region> <snapshot>
   local out
-  out="$("$AWS_CLI" ec2 describe-snapshots --region "$1" --snapshot-ids "$2" --query 'Snapshots[0].SnapshotId' --output text 2>&1)" \
-    || { [[ "$out" == *NotFound* ]]; return; }
+  out="$(aws_ami ec2 describe-snapshots --region "$1" --snapshot-ids "$2" --query 'Snapshots[0].SnapshotId' --output text)" \
+    || { not_found_error; return; }
   [ "$out" = None ] || [ -z "$out" ]
 }
 
-tag_ami_copy() { # tag_ami_copy: the copy and its snapshots, as the instances are
-  local resources
-  IFS=, read -r -a resources <<< "$(copy_field ami),$(copy_field snapshots)"
-  "$AWS_CLI" ec2 create-tags --region "$(copy_field region)" --resources "${resources[@]}" \
-    --tags "Key=Project,Value=$PROJECT_TAG" "Key=MengerRun,Value=$(copy_field run_id)" Key=MengerTemporaryAmiCopy,Value=true \
-    > /dev/null 2>&1 || warn "WARNING: could not tag the AMI copy $(copy_field ami) and its snapshots"
-}
-
-# Records the snapshots the copy has by now (they may show only after a while) and tags them.
-refresh_copy_snapshots() {
-  local found
-  found="$(image_snapshots "$(copy_field region)" "$(copy_field ami)" | paste -sd,)"
-  [ -n "$found" ] && [ "$found" != "$(copy_field snapshots)" ] || return 0
-  set_copy_field snapshots "$found"
-  tag_ami_copy
-}
-
 # The ids the AMI copy must never delete: the registry's AMIs and their snapshots, and the project's
-# own AMI and snapshot by name.
+# own AMI and snapshot by name. The registry is the script's own file (an AMI_REGISTRY override can
+# add protection, never remove it). Fails (1) if the snapshots of a registry AMI cannot be looked up:
+# the guard does not guess.
 protected_ids() {
-  local region ami
+  local registry region ami
   echo "$PROTECTED_AMI"; echo "$PROTECTED_SNAPSHOT"
-  while IFS=$'\t' read -r region ami _; do
-    [ -n "$ami" ] || continue
-    echo "$ami"
-    image_snapshots "$region" "$ami"
-  done < <(grep -v '^#' "$AMI_REGISTRY" 2> /dev/null || true)
+  for registry in "$GUARD_REGISTRY" "$AMI_REGISTRY"; do
+    [ -r "$registry" ] || continue
+    while IFS=$'\t' read -r region ami _; do
+      [ -n "$ami" ] || continue
+      echo "$ami"
+      image_snapshots "$region" "$ami" || return 1
+    done < <(grep -v '^#' "$registry" | grep . || true)
+  done
 }
 
-# refuse_protected_copy: 1, with a message, if the recorded copy is not an AMI of its own, or names
-# an id of the registry.
+refuse_copy() { # refuse_copy <reason>
+  warn "REFUSED: $1; nothing is deleted. $(ami_copy_file) is kept: fix it or remove it by hand."
+  return 1
+}
+
+# 1, with a message, if the record names an id of the registry or the project's AMI or snapshot.
 refuse_protected_copy() {
   local id protected
-  protected="$(protected_ids)"
-  for id in "$(copy_field ami)" $(copy_field snapshots | tr , ' '); do
-    if grep -qxF -- "$id" <<< "$protected"; then
-      warn "REFUSED: $(ami_copy_file) names $id, which belongs to $AMI_REGISTRY or is the project's AMI; nothing is deleted. Fix or remove that file by hand."
-      return 1
-    fi
+  protected="$(protected_ids)" || { refuse_copy "the snapshots of the registry's AMIs could not be looked up, so what is protected is not known"; return 1; }
+  for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do
+    if grep -qxF -- "$id" <<< "$protected"; then refuse_copy "$id belongs to the registry or is the project's AMI"; return 1; fi
   done
+}
+
+snapshot_belongs_to_copy() { # snapshot_belongs_to_copy <snapshot>: listed by the copy, or made for it by copy-image
+  local listed description
+  listed="$(image_snapshots "$COPY_REGION" "$COPY_AMI")" || listed=""
+  ! grep -qxF -- "$1" <<< "$listed" || return 0
+  description="$(aws_ami ec2 describe-snapshots --region "$COPY_REGION" --snapshot-ids "$1" --query 'Snapshots[0].Description' --output text)" || return 1
+  [[ "$description" == *"DestinationAmi $COPY_AMI"* ]]
+}
+
+# The allow-list: the record names an AMI that this script copied (its name, its temporary-copy tag
+# and the MengerRun of the record) and snapshots that belong to it. A snapshot that is already gone
+# is nothing to delete. 1, with a message, otherwise.
+refuse_foreign_copy() {
+  local snapshot name tag run
+  [[ "$COPY_AMI" =~ ^ami-[0-9a-f]+$ ]] && [ -n "$COPY_REGION" ] && [ -n "$COPY_RUN" ] \
+    || { refuse_copy "$(ami_copy_file) holds no usable AMI id, region and run id"; return 1; }
+  for snapshot in "${COPY_SNAPSHOTS[@]}"; do
+    [[ "$snapshot" =~ ^snap-[0-9a-f]+$ ]] || { refuse_copy "'$snapshot' is not a snapshot id"; return 1; }
+  done
+  if [ "$(image_state "$COPY_REGION" "$COPY_AMI")" != gone ]; then
+    IFS=$'\t' read -r name tag run <<< "$(image_ownership "$COPY_REGION" "$COPY_AMI")" \
+      || { refuse_copy "the name and tags of $COPY_AMI could not be read"; return 1; }
+    [[ "$name" == "$AMI_COPY_NAME_PREFIX"* ]] && [ "$tag" = true ] && [ "$run" = "$COPY_RUN" ] \
+      || { refuse_copy "$COPY_AMI is not a copy made by this script (name '$name', $TEMPORARY_COPY_TAG '$tag', MengerRun '$run', recorded run '$COPY_RUN')"; return 1; }
+  fi
+  for snapshot in "${COPY_SNAPSHOTS[@]}"; do
+    snapshot_gone "$COPY_REGION" "$snapshot" || snapshot_belongs_to_copy "$snapshot" \
+      || { refuse_copy "snapshot $snapshot does not belong to $COPY_AMI"; return 1; }
+  done
+}
+
+# Adds the snapshots the copy has by now (they may show only after a while) to the recorded ones,
+# which stay: the checks must see what the record named. 1 if AWS could not be asked.
+refresh_copy_snapshots() {
+  local found all
+  found="$(image_snapshots "$(copy_field region)" "$(copy_field ami)")" || return 1
+  all="$({ copy_field snapshots | tr , '\n'; echo "$found"; } | grep . | sort -u | paste -sd, || true)"
+  [ -z "$all" ] || [ "$all" = "$(copy_field snapshots)" ] || set_copy_field snapshots "$all"
+  return 0
+}
+
+copy_delete_commands() { # by hand, with the run's profile
+  local snapshot region profile commands
+  region="$(copy_field region)"; profile="${AWS_PROFILE_NAME:+ --profile $AWS_PROFILE_NAME}"
+  commands="aws ec2 deregister-image --region $region$profile --image-id $(copy_field ami)"
+  while read -r snapshot; do
+    [ -z "$snapshot" ] || commands+=" ; aws ec2 delete-snapshot --region $region$profile --snapshot-id $snapshot"
+  done < <(copy_field snapshots | tr , '\n')
+  echo "$commands"
+}
+
+deregister_copy() {
+  [ "$(image_state "$COPY_REGION" "$COPY_AMI")" != gone ] || return 0
+  aws_ami ec2 deregister-image --region "$COPY_REGION" --image-id "$COPY_AMI" > /dev/null \
+    || { warn "ERROR: deregistering $COPY_AMI failed ($(ami_error)); do it by hand: $(copy_delete_commands)"; return 1; }
+}
+
+# delete-snapshot answers InvalidSnapshot.InUse for a moment after the deregistration: tries a few times.
+delete_copy_snapshots() {
+  local snapshot try
+  for snapshot in "${COPY_SNAPSHOTS[@]}"; do
+    for ((try = 1; try <= AMI_DELETE_TRIES; try++)); do
+      snapshot_gone "$COPY_REGION" "$snapshot" && break
+      aws_ami ec2 delete-snapshot --region "$COPY_REGION" --snapshot-id "$snapshot" > /dev/null && break
+      warn "WARNING: deleting $snapshot failed ($(ami_error)); try $try of $AMI_DELETE_TRIES"
+      [ "$try" -eq "$AMI_DELETE_TRIES" ] || nap "$AMI_RETRY_SECONDS"
+    done
+  done
+}
+
+copy_gone_in_aws() { # 0 if the AMI and every snapshot of the record are gone
+  local snapshot
+  [ "$(image_state "$COPY_REGION" "$COPY_AMI")" = gone ] || return 1
+  for snapshot in "${COPY_SNAPSHOTS[@]}"; do snapshot_gone "$COPY_REGION" "$snapshot" || return 1; done
+}
+
+# Describe calls after a deletion can still show the object for a moment: asks again a few times.
+verify_copy_gone() {
+  local try
+  for ((try = 1; try <= AMI_DELETE_TRIES; try++)); do
+    copy_gone_in_aws && return 0
+    [ "$try" -eq "$AMI_DELETE_TRIES" ] || nap "$AMI_RETRY_SECONDS"
+  done
+  warn "ERROR: the AMI copy $COPY_AMI or its snapshots still exist in $COPY_REGION; do it by hand: $(copy_delete_commands)"
+  return 1
 }
 
 # Deregisters the recorded AMI copy, deletes its snapshots, checks that both are gone and removes the
-# record. 1 if any step failed or the guard refused; the record stays then.
+# record. 1 if the guard or the allow-list refused or any step failed; the record stays then.
 delete_ami_copy() {
-  local region ami snapshot state snapshots
   [ -s "$(ami_copy_file)" ] || return 0
-  region="$(copy_field region)"; ami="$(copy_field ami)"
-  [[ "$ami" =~ ^ami-[0-9a-f]+$ ]] && [ -n "$region" ] || { warn "REFUSED: $(ami_copy_file) holds no AMI id and region; nothing is deleted"; return 1; }
-  refuse_protected_copy || return 1
-  state="$(image_state "$region" "$ami")"
-  if [ "$state" != gone ]; then
-    refresh_copy_snapshots
-    refuse_protected_copy || return 1
-    "$AWS_CLI" ec2 deregister-image --region "$region" --image-id "$ami" > /dev/null 2>&1 \
-      || warn "WARNING: deregistering $ami failed"
+  load_copy_record
+  if [ "$(image_state "$COPY_REGION" "$COPY_AMI")" != gone ]; then
+    refresh_copy_snapshots || { warn "ERROR: could not read the snapshots of $COPY_AMI ($(ami_error)); the copy is kept"; return 1; }
+    load_copy_record
   fi
-  snapshots="$(copy_field snapshots | tr , ' ')"
-  for snapshot in $snapshots; do
-    snapshot_gone "$region" "$snapshot" || "$AWS_CLI" ec2 delete-snapshot --region "$region" --snapshot-id "$snapshot" > /dev/null 2>&1 \
-      || warn "WARNING: deleting $snapshot failed"
-  done
-  [ "$(image_state "$region" "$ami")" = gone ] || { warn "ERROR: the AMI copy $ami still exists in $region; do it by hand: $(copy_delete_commands)"; return 1; }
-  for snapshot in $snapshots; do
-    snapshot_gone "$region" "$snapshot" || { warn "ERROR: the snapshot $snapshot still exists in $region; do it by hand: $(copy_delete_commands)"; return 1; }
-  done
-  emit "AMI copy $ami and its snapshot(s) ${snapshots:-(none recorded)} deleted in $region, and verified gone"
+  refuse_protected_copy && refuse_foreign_copy || return 1
+  deregister_copy && delete_copy_snapshots && verify_copy_gone || return 1
+  emit "AMI copy $COPY_AMI and its snapshot(s) ${COPY_SNAPSHOTS[*]:-(none recorded)} deleted in $COPY_REGION, and verified gone"
   rm -f "$(ami_copy_file)"
-}
-
-copy_delete_commands() {
-  local snapshot commands
-  commands="aws ec2 deregister-image --region $(copy_field region) --image-id $(copy_field ami)"
-  for snapshot in $(copy_field snapshots | tr , ' '); do commands+=" ; aws ec2 delete-snapshot --region $(copy_field region) --snapshot-id $snapshot"; done
-  echo "$commands"
 }
 
 report_kept_copy() {
@@ -1229,12 +1334,13 @@ report_kept_copy() {
   warn "  delete it: $SCRIPT_FILE --reap --out $OUT_DIR   (or by hand: $(copy_delete_commands))"
 }
 
-# At the very end: every frame home and every instance verified gone (the AWS-side check found
-# nothing, no termination failed, nothing stranded): the copy is deleted. Otherwise it is kept.
+# At the very end of a run: every frame home and every instance verified gone (the AWS-side check
+# found nothing, no termination failed, nothing stranded): the copy is deleted. Otherwise it is kept.
+# Only a run that has frames to wait for settles (not --deadman-test).
 settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
-  [ -s "$(ami_copy_file)" ] || return 0
+  [ -s "$(ami_copy_file)" ] && [ -n "${TOTAL_FRAMES:-}" ] || return 0
   if [ "$1" -eq 0 ] && [ ! -e "$OUT_DIR/spot/terminate_failed" ] && [ -z "$(stranded_parts)" ] \
-    && [ -z "$(missing_frame_ranges "$(frames_dir)" 0 "${TOTAL_FRAMES:-0}")" ]; then
+    && [ -z "$(missing_frame_ranges "$(frames_dir)" 0 "$TOTAL_FRAMES")" ]; then
     delete_ami_copy || return 1
   else
     report_kept_copy
@@ -1242,27 +1348,40 @@ settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
 }
 
 start_ami_copy() {
-  local image
+  local image tags
   emit "copying AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION (10 to 30 minutes; deleted after the render)"
-  image="$("$AWS_CLI" ec2 copy-image --source-region "$AMI_SOURCE_REGION" --source-image-id "$AMI_SOURCE_ID" --region "$REGION" \
-    --name "menger-ami-copy-$RUN_ID" --description "temporary copy of $AMI_SOURCE_ID for the render run $RUN_ID, deleted after the render" \
-    --query ImageId --output text 2>&1)" || fail "copying the AMI failed: $image"
-  [[ "$image" =~ ^ami-[0-9a-f]+$ ]] || fail "copy-image answered '$image', not an AMI id"
-  printf 'ami=%s\nregion=%s\nsnapshots=\nsource_ami=%s\nsource_region=%s\nrun_id=%s\n' \
-    "$image" "$REGION" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$RUN_ID" > "$(ami_copy_file)"
+  # tagged at creation, the AMI and its snapshots alike: no second call that can fail or not happen
+  tags="Tags=[{Key=Project,Value=$PROJECT_TAG},{Key=MengerRun,Value=$RUN_ID},{Key=$TEMPORARY_COPY_TAG,Value=true}]"
+  image="$(aws_ami ec2 copy-image --source-region "$AMI_SOURCE_REGION" --source-image-id "$AMI_SOURCE_ID" --region "$REGION" \
+    --name "$AMI_COPY_NAME_PREFIX$RUN_ID" --description "temporary copy of $AMI_SOURCE_ID for the render run $RUN_ID, deleted after the render" \
+    --tag-specifications "ResourceType=image,$tags" "ResourceType=snapshot,$tags" --query ImageId --output text)" \
+    || fail "copying the AMI failed: $(ami_error)"
+  image="$(grep -o 'ami-[0-9a-f]\+' <<< "$image" | head -n 1)" || true
+  [ -n "$image" ] || fail "copy-image answered without an AMI id; it may have made a copy: look for the name $AMI_COPY_NAME_PREFIX$RUN_ID in $REGION (aws ec2 describe-images --owners self --region $REGION --filters Name=name,Values=$AMI_COPY_NAME_PREFIX$RUN_ID)"
+  printf 'ami=%s\nregion=%s\nsnapshots=\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\n' \
+    "$image" "$REGION" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$RUN_ID" "$(date +%s)" > "$(ami_copy_file)"
   AMI_COPY_ID="$image"
-  tag_ami_copy
 }
 
-# Waits until the copy is available; fails on a failed copy and after AMI_COPY_TIMEOUT_SECONDS.
+# The copy is not known to AWS yet (not seen, and younger than the grace): the describe calls
+# right after copy-image can answer NotFound for a while.
+copy_not_visible_yet() {
+  [ "$(copy_field seen)" != true ] && [ "$(copy_age_seconds)" -lt "$AMI_VISIBLE_GRACE_SECONDS" ]
+}
+
+# Waits until the copy is available; fails on a failed copy, a copy that is gone after it was seen
+# or does not show within the grace, and after AMI_COPY_TIMEOUT_SECONDS.
 wait_for_ami_copy() {
   local waited=0 state
   while true; do
-    refresh_copy_snapshots
     state="$(image_state "$REGION" "$AMI_COPY_ID")"
     case "$state" in
-      available) emit "AMI copy $AMI_COPY_ID is available"; return 0 ;;
-      pending | error*) ;;
+      available | pending)
+        [ "$(copy_field seen)" = true ] || set_copy_field seen true
+        refresh_copy_snapshots || true
+        [ "$state" != available ] || { emit "AMI copy $AMI_COPY_ID is available"; return 0; } ;;
+      gone) copy_not_visible_yet || fail "the AMI copy $AMI_COPY_ID is gone (or never showed); see $(ami_copy_file) and look for the name $AMI_COPY_NAME_PREFIX$(copy_field run_id) in $REGION" ;;
+      error*) ;;
       *) fail "the AMI copy $AMI_COPY_ID is '$state'; it is recorded in $(ami_copy_file); delete it with: $SCRIPT_FILE --reap --out $OUT_DIR" ;;
     esac
     [ "$waited" -lt "$AMI_COPY_TIMEOUT_SECONDS" ] \
@@ -1272,26 +1391,34 @@ wait_for_ami_copy() {
   done
 }
 
+# The recorded copy of an earlier run: used if AWS has it, cleared (with any snapshots it left) if it
+# failed or is gone for sure, kept untouched if it may only not be visible yet.
+reuse_recorded_copy() {
+  load_copy_record
+  [ "$COPY_REGION" = "$REGION" ] || fail "$(ami_copy_file) is a copy in $COPY_REGION, this run is in $REGION"
+  case "$(image_state "$REGION" "$COPY_AMI")" in
+    available | pending)
+      AMI_COPY_ID="$COPY_AMI"
+      emit "reusing the AMI copy $AMI_COPY_ID recorded in $(ami_copy_file)"
+      wait_for_ami_copy
+      return 0 ;;
+    gone)
+      ! copy_not_visible_yet || fail "the recorded AMI copy $COPY_AMI was made $(copy_age_seconds) s ago and AWS does not show it yet; it is kept: rerun the same command in a few minutes"
+      emit "the recorded AMI copy $COPY_AMI no longer exists; clearing its record (and any snapshots it left)" ;;
+    failed | invalid)
+      emit "the recorded AMI copy $COPY_AMI failed; deleting it and copying again" ;;
+    *) fail "could not read the state of the recorded AMI copy $COPY_AMI; look at $(ami_copy_file)" ;;
+  esac
+  delete_ami_copy || fail "could not clear $(ami_copy_file)"
+  return 1
+}
+
 # Sets AMI_COPY_ID (empty when the registry has the region's AMI): reuses the recorded copy if it
 # still exists, else makes one.
 prepare_ami() {
   AMI_COPY_ID=""
   $AMI_COPY_NEEDED || return 0
-  if [ -s "$(ami_copy_file)" ]; then
-    [ "$(copy_field region)" = "$REGION" ] || fail "$(ami_copy_file) is a copy in $(copy_field region), this run is in $REGION"
-    refuse_protected_copy || fail "not using $(ami_copy_file)"
-    case "$(image_state "$REGION" "$(copy_field ami)")" in
-      available | pending)
-        AMI_COPY_ID="$(copy_field ami)"
-        emit "reusing the AMI copy $AMI_COPY_ID recorded in $(ami_copy_file)"
-        wait_for_ami_copy
-        return 0 ;;
-      gone)
-        emit "the recorded AMI copy $(copy_field ami) no longer exists; clearing its record (and any snapshots it left)"
-        delete_ami_copy || fail "could not clear $(ami_copy_file)" ;;
-      *) fail "could not read the state of the recorded AMI copy $(copy_field ami); look at $(ami_copy_file)" ;;
-    esac
-  fi
+  if [ -s "$(ami_copy_file)" ] && reuse_recorded_copy; then return 0; fi
   start_ami_copy
   wait_for_ami_copy
 }
@@ -1471,7 +1598,11 @@ main() {
   preflight
   install_exit_traps
   print_plan | emit_lines
-  prepare_ami
+  if [ -n "$(missing_frame_ranges "$(frames_dir)" 0 "$TOTAL_FRAMES")" ]; then
+    prepare_ami
+  else
+    emit "all $TOTAL_FRAMES frames are home: nothing to launch, no AMI copy needed"
+  fi
   local started status=0
   started="$(date +%s)"
   run_workers || status=1
