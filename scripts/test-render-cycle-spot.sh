@@ -108,6 +108,10 @@ out="$(SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" "$FAKE_APP" Scene.scala --out "$TEST
 export FAKE_DIR="$TEST_DIR/fake" KILL_GRACE_SECONDS=1 SPOT_TRANSPORT=local TERMINATE_RETRY_SECONDS=1
 export SYNC_RETRY_SECONDS=1 STRAND_GRACE_SECONDS=1 DEADMAN_POLL_SECONDS=1 WORKER_STOP_SECONDS=30
 export AWS_CLI="$TEST_DIR/bin/aws"
+# The registry of the runs: eu-west-1 has an AMI of its own (the older tests run there and copy
+# nothing), eu-central-1 the project's, which is the newest, so the one a copy is made of.
+printf '# Format: region<TAB>ami-id<TAB>name<TAB>timestamp-UTC\neu-west-1\tami-0e1e5101\tolder\t2026-11-01T00:00:00Z\neu-central-1\tami-01deaa78f9f013083\tmenger-nvidia-dev-20261128-195656\t2026-11-28T19:18:04Z\n' > "$TEST_DIR/registry.tsv"
+export AMI_REGISTRY="$TEST_DIR/registry.tsv" AMI_COPY_POLL_SECONDS=1
 export PATH="$TEST_DIR/bin:$PATH"
 mkdir -p "$FAKE_DIR"
 
@@ -212,12 +216,48 @@ EOF
 cat > "$TEST_DIR/bin/aws" <<'EOF'
 #!/bin/sh
 echo "aws $*" >> "$FAKE_DIR/events"
-id=""; prev=""
-for arg in "$@"; do [ "$prev" = --instance-ids ] && id="$arg"; prev="$arg"; done
+id=""; image=""; snap=""; prev=""
+for arg in "$@"; do
+  case "$prev" in
+    --instance-ids) id="$arg" ;;
+    --image-ids | --image-id) image="$arg" ;;
+    --snapshot-ids | --snapshot-id) snap="$arg" ;;
+  esac
+  prev="$arg"
+done
+not_found() { echo "An error occurred (InvalidAMIID.NotFound/InvalidSnapshot.NotFound) when calling the operation: $1 does not exist" >&2; exit 254; }
 case "$*" in
   *sts*get-caller-identity*)
     if [ -e "$FAKE_DIR/fake_no_creds" ]; then echo "ExpiredToken: the security token is expired" >&2; exit 255; fi
     echo arn:aws:iam::123456789012:user/test ;;
+  # AMIs: FAKE_DIR/amis/<id>/{snapshot,pending_left}, snapshots: FAKE_DIR/snapshots/<id>; the registry's two are always there
+  *copy-image*)
+    [ ! -e "$FAKE_DIR/ami_copy_fails" ] || { echo "An error occurred (InvalidParameter) when calling the CopyImage operation: refused" >&2; exit 254; }
+    n=$(($(cat "$FAKE_DIR/ami_counter" 2> /dev/null || echo 0) + 1)); echo "$n" > "$FAKE_DIR/ami_counter"
+    mkdir -p "$FAKE_DIR/amis/ami-c0ffee$n" "$FAKE_DIR/snapshots"
+    echo "snap-c0ffee$n" > "$FAKE_DIR/amis/ami-c0ffee$n/snapshot"; : > "$FAKE_DIR/snapshots/snap-c0ffee$n"
+    cat "$FAKE_DIR/ami_pending_polls" 2> /dev/null > "$FAKE_DIR/amis/ami-c0ffee$n/pending_left" || echo 0 > "$FAKE_DIR/amis/ami-c0ffee$n/pending_left"
+    echo "ami-c0ffee$n" ;;
+  *describe-images*BlockDeviceMappings*)
+    case "$image" in
+      ami-01deaa78f9f013083) echo snap-0744e2682a8089336 ;;
+      ami-0e1e5101) echo snap-eu1 ;;
+      *) [ -d "$FAKE_DIR/amis/$image" ] || not_found "$image"; cat "$FAKE_DIR/amis/$image/snapshot" ;;
+    esac ;;
+  *describe-images*)
+    case "$image" in
+      ami-01deaa78f9f013083 | ami-0e1e5101) echo available ;;
+      *)
+        [ -d "$FAKE_DIR/amis/$image" ] || not_found "$image"
+        left="$(cat "$FAKE_DIR/amis/$image/pending_left")"
+        if [ -e "$FAKE_DIR/ami_failed" ]; then echo failed
+        elif [ "$left" -gt 0 ]; then echo $((left - 1)) > "$FAKE_DIR/amis/$image/pending_left"; echo pending
+        else echo available; fi ;;
+    esac ;;
+  *deregister-image*) rm -rf "$FAKE_DIR/amis/$image" ;;
+  *delete-snapshot*) rm -f "$FAKE_DIR/snapshots/$snap" ;;
+  *describe-snapshots*) [ -e "$FAKE_DIR/snapshots/$snap" ] && echo "$snap" || not_found "$snap" ;;
+  *create-tags*) ;;
   *" wait "*)
     [ ! -e "$FAKE_DIR/aws_wait_hangs" ] || exec sleep 30
     [ ! -e "$FAKE_DIR/live_instances/$id" ] || exit 255 ;;
@@ -268,7 +308,7 @@ frame_names() { (cd "$1/frames" && ls) | paste -sd' '; }
 frame_comment() { identify -format '%c' "$1"; }
 ALL_FRAMES="$(printf 'f_%05d.png ' $(seq 0 39))"
 reset_fake() {
-    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,launch_fulfilled,fake_no_creds,aws_wait_hangs,aws_notfound,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances}
+    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,launch_fulfilled,fake_no_creds,aws_wait_hangs,aws_notfound,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances,amis,snapshots,ami_counter,ami_pending_polls,ami_copy_fails,ami_failed}
     rm -f "$FAKE_DIR"/fail_launch_* "$FAKE_DIR"/rsync_fail_*
 }
 wait_until() { # wait_until <seconds> <command...>
@@ -513,6 +553,189 @@ reset_fake
 run_spot "$TEST_DIR/disk" --width 400000 --height 400000
 expect_equal "frames that cannot fit: exit 1" "$RC" 1
 grep -qF "free" <<< "$RUN_OUT" && holds [ "$(events launch)" -eq 0 ]; report "...it says so and launches nothing" $?
+
+# ---- another region: a temporary copy of the registry's AMI, deleted after the render ----
+
+copy_events() { local n; n="$(grep -c "^aws ec2 $1 " "$FAKE_DIR/events" 2> /dev/null)"; echo "${n:-0}"; }   # copy_events copy-image
+launches_with() { grep '^launch ' "$FAKE_DIR/events" | grep -cF -- "$1"; }
+polls_before_first_launch() { awk '/^launch /{ exit } /describe-images.*State/{ n++ } END { print n + 0 }' "$FAKE_DIR/events"; }
+# the AMI and its snapshot of the copy exist in the fake AWS
+copy_exists() { [ -d "$FAKE_DIR/amis/ami-c0ffee1" ] || [ -e "$FAKE_DIR/snapshots/snap-c0ffee1" ]; }
+copy_gone() { ! copy_exists; }
+
+# the dry run: the region, the type, the cap, and the copy it would make (and none made)
+reset_fake
+run_spot "$TEST_DIR/dry-paris" --dry-run --region eu-west-3 --instance-type g5.xlarge --max-price 0.4
+expect_equal "--dry-run in eu-west-3 (no registry entry): exit 0" "$RC" 0
+grep -qF "g5.xlarge in eu-west-3, spot price cap \$0.4/h" <<< "$RUN_OUT" \
+    && grep -qF "copies AMI ami-01deaa78f9f013083 from eu-central-1 to eu-west-3, deleted after the render" <<< "$RUN_OUT" \
+    && grep -qF "about \$0.55 once" <<< "$RUN_OUT"
+report "...it shows the region, the type, the price cap, the copy to be made and its cost" $?
+holds [ ! -e "$FAKE_DIR/events" ] && holds [ ! -e "$TEST_DIR/dry-paris" ]; report "...it called no aws (no copy-image) and made no directory" $?
+run_spot "$TEST_DIR/dry-frankfurt" --dry-run
+grep -qF "AMI: uses ami-01deaa78f9f013083" <<< "$RUN_OUT" && ! grep -qF "copies AMI" <<< "$RUN_OUT"
+report "--dry-run in eu-central-1: the registry's AMI is used, no copy" $?
+AMI_REGISTRY=/nonexistent/registry.tsv run_spot "$TEST_DIR/dry-noregistry" --dry-run --region ap-south-1
+expect_equal "a region without an entry and no registry to copy from: exit 1" "$RC" 1
+
+# a whole run in eu-west-3: one copy, its id on every launch, deleted after the frames are home
+reset_fake
+PARIS="$TEST_DIR/paris"
+run_spot "$PARIS" --instances 2 --region eu-west-3 --instance-type g5.xlarge --max-price 0.75
+expect_equal "a run in eu-west-3: exit 0" "$RC" 0
+expect_equal "...one copy-image" "$(copy_events copy-image)" 1
+grep -q "^aws ec2 copy-image --source-region eu-central-1 --source-image-id ami-01deaa78f9f013083 --region eu-west-3 --name menger-ami-copy-$(tail -n 1 "$PARIS/spot/run-ids")" "$FAKE_DIR/events"
+report "...from the registry's AMI and region, named with the run id" $?
+grep '^aws ec2 create-tags' "$FAKE_DIR/events" | tail -n 1 | grep -q -- "--resources ami-c0ffee1 snap-c0ffee1 .*Key=Project,Value=menger-nvidia-dev.*Key=MengerRun,Value=$(tail -n 1 "$PARIS/spot/run-ids").*MengerTemporaryAmiCopy"
+report "...the copy and its snapshot are tagged (Project, MengerRun, temporary)" $?
+expect_equal "...every launch has --ami-id of the copy" "$(launches_with "--ami-id ami-c0ffee1") $(events launch)" "2 2"
+expect_equal "...and the instance type and the price cap" "$(launches_with "--instance-type g5.xlarge --max-price 0.75")" 2
+expect_equal "...the copy was deregistered and its snapshot deleted" "$(copy_events deregister-image) $(copy_events delete-snapshot)" "1 1"
+grep -qF "deregister-image --region eu-west-3 --image-id ami-c0ffee1" "$FAKE_DIR/events" && grep -qF "delete-snapshot --region eu-west-3 --snapshot-id snap-c0ffee1" "$FAKE_DIR/events"
+report "...in the copy's region, by the copy's ids" $?
+holds [ "$(event_line 'aws ec2 deregister-image')" -gt "$(grep -n '^terminate ' "$FAKE_DIR/events" | tail -n 1 | cut -d: -f1)" ] \
+    && holds [ "$(event_line 'aws ec2 deregister-image')" -gt "$(event_line 'describe-instances.*Name=tag:MengerRun')" ]
+report "...after the last termination and the AWS-side check" $?
+holds [ ! -d "$FAKE_DIR/amis/ami-c0ffee1" ] && holds [ ! -e "$FAKE_DIR/snapshots/snap-c0ffee1" ] && holds [ ! -e "$PARIS/spot/ami-copy" ]
+report "...AMI and snapshot are gone and the record is removed" $?
+grep -qF "AMI copy ami-c0ffee1 and its snapshot(s) snap-c0ffee1 deleted in eu-west-3, and verified gone" <<< "$RUN_OUT"; report "...it says so" $?
+! grep -q 'deregister-image.*ami-01deaa78f9f013083\|snap-0744e2682a8089336' "$FAKE_DIR/events"; report "...nothing of the registry's was touched" $?
+run_spot "$PARIS" --instances 2 --region eu-west-3 --instance-type g4dn.xlarge --max-price 0.75
+expect_equal "a rerun with another --instance-type: exit 2" "$RC" 2
+grep -qF "instance_type was 'g5.xlarge', now 'g4dn.xlarge'" <<< "$RUN_OUT"; report "...the message names the type" $?
+run_spot "$PARIS" --instances 2 --region eu-west-3 --instance-type g5.xlarge --max-price 0.6
+expect_equal "a rerun with another --max-price: exit 2" "$RC" 2
+run_spot "$PARIS" --instances 2 --region eu-west-3 --instance-type g5.xlarge --max-price 0.750
+expect_equal "...the same price written differently (0.750): exit 0" "$RC" 0
+
+# the defaults when nothing is given, and a stamp from before the type and the cap were options
+reset_fake
+run_spot "$TEST_DIR/defaults" --instances 2
+expect_equal "a run in eu-central-1: exit 0" "$RC" 0
+expect_equal "...no copy-image, no deregister-image, no --ami-id on any launch" \
+    "$(copy_events copy-image) $(copy_events deregister-image) $(launches_with --ami-id)" "0 0 0"
+expect_equal "...the defaults reach every launch (g4dn.xlarge, 0.50)" "$(launches_with "--instance-type g4dn.xlarge --max-price 0.50")" 2
+grep -qF "AMI: uses ami-01deaa78f9f013083" <<< "$RUN_OUT"; report "...the plan says the registry's AMI is used" $?
+mkdir -p "$TEST_DIR/legacy/spot"
+printf 'region=eu-central-1\nzones=\nprofile=\n' > "$TEST_DIR/legacy/spot/target"
+run_spot "$TEST_DIR/legacy" --instances 2
+expect_equal "a spot/target without type and cap (an older run) counts as the defaults: exit 0" "$RC" 0
+
+# frames missing: the copy is kept and described, the rerun reuses it
+reset_fake
+echo "1.400000" > "$FAKE_DIR/error_at"
+KEPT="$TEST_DIR/kept"
+run_spot "$KEPT" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "a run in eu-west-3 whose chunk 7 fails: exit 1" "$RC" 1
+expect_equal "...the copy was not deregistered, its snapshot not deleted" "$(copy_events deregister-image) $(copy_events delete-snapshot)" "0 0"
+holds copy_exists && grep -qF "ami=ami-c0ffee1" "$KEPT/spot/ami-copy" && grep -qF "snapshots=snap-c0ffee1" "$KEPT/spot/ami-copy"
+report "...it exists and spot/ami-copy has its ids" $?
+grep -qF "ami-c0ffee1 in eu-west-3 is kept" <<< "$RUN_OUT" && grep -qF "snap-c0ffee1" <<< "$RUN_OUT" && grep -qF '$1.35 a month' <<< "$RUN_OUT" \
+    && grep -qF -- "--reap --out $KEPT" <<< "$RUN_OUT" && grep -qF "aws ec2 deregister-image --region eu-west-3 --image-id ami-c0ffee1" <<< "$RUN_OUT"
+report "...the output names it, its region and snapshot, the cost of keeping it, and how to delete it" $?
+rm -f "$FAKE_DIR/error_at"
+: > "$FAKE_DIR/events"
+run_spot "$KEPT" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "the rerun after the fix: exit 0" "$RC" 0
+expect_equal "...no second copy-image" "$(copy_events copy-image)" 0
+expect_equal "...its launches carry the first copy's id" "$(launches_with "--ami-id ami-c0ffee1") $(events launch)" "1 1"
+grep -qF "reusing the AMI copy ami-c0ffee1" <<< "$RUN_OUT"; report "...it says it reuses it" $?
+holds [ "$(copy_events deregister-image)" -eq 1 ] && holds [ ! -e "$KEPT/spot/ami-copy" ] && holds copy_gone
+report "...and now that the frames are home the copy is deleted" $?
+
+# a recorded copy that AWS no longer knows is cleared and copied again
+reset_fake
+mkdir -p "$TEST_DIR/stale/spot"
+printf 'ami=ami-dead1\nregion=eu-west-3\nsnapshots=\nsource_ami=ami-01deaa78f9f013083\nsource_region=eu-central-1\nrun_id=old\n' > "$TEST_DIR/stale/spot/ami-copy"
+printf 'region=eu-west-3\nzones=\nprofile=\n' > "$TEST_DIR/stale/spot/target"
+run_spot "$TEST_DIR/stale" --instances 2 --region eu-west-3
+expect_equal "a recorded copy that is gone from AWS: exit 0" "$RC" 0
+expect_equal "...a new copy is made, the first is not used" "$(copy_events copy-image) $(launches_with "--ami-id ami-dead1")" "1 0"
+
+# the copy is not ready in time: the run fails, the copy is recorded from the start and kept; waiting is bounded
+reset_fake
+echo 1000 > "$FAKE_DIR/ami_pending_polls"
+SLOWCOPY="$TEST_DIR/slowcopy"
+AMI_COPY_TIMEOUT_SECONDS=2 run_spot "$SLOWCOPY" --instances 2 --region eu-west-3
+expect_equal "an AMI copy that stays pending past the bound: exit 1" "$RC" 1
+grep -qF "still 'pending'" <<< "$RUN_OUT" && grep -qF "it is kept" <<< "$RUN_OUT"; report "...it says so and that the copy is kept" $?
+holds [ "$(events launch)" -eq 0 ]; report "...nothing was launched" $?
+grep -qF "ami=ami-c0ffee1" "$SLOWCOPY/spot/ami-copy" && grep -qF "snapshots=snap-c0ffee1" "$SLOWCOPY/spot/ami-copy"; report "...spot/ami-copy has the copy's ids" $?
+echo 0 > "$FAKE_DIR/amis/ami-c0ffee1/pending_left"
+: > "$FAKE_DIR/events"
+run_spot "$SLOWCOPY" --instances 2 --region eu-west-3
+expect_equal "the same command once the copy is available: exit 0" "$RC" 0
+expect_equal "...it reused the copy (no second copy-image) and deleted it afterwards" "$(copy_events copy-image) $(copy_events deregister-image)" "0 1"
+reset_fake
+echo 2 > "$FAKE_DIR/ami_pending_polls"
+run_spot "$TEST_DIR/pending" --instances 2 --region eu-west-3
+expect_equal "an AMI copy that is pending for two polls: exit 0" "$RC" 0
+holds [ "$(polls_before_first_launch)" -eq 3 ]; report "...nothing was launched before it was available (3 polls)" $?
+reset_fake
+touch "$FAKE_DIR/ami_failed"
+run_spot "$TEST_DIR/failedcopy" --instances 2 --region eu-west-3
+expect_equal "an AMI copy that fails: exit 1, nothing launched" "$RC $(events launch)" "1 0"
+grep -qF "is 'failed'" <<< "$RUN_OUT"; report "...it says so" $?
+reset_fake
+touch "$FAKE_DIR/ami_copy_fails"
+run_spot "$TEST_DIR/nocopy" --instances 2 --region eu-west-3
+expect_equal "copy-image refused: exit 1, nothing launched, no record" "$RC $(events launch) $([ -e "$TEST_DIR/nocopy/spot/ami-copy" ] && echo record)" "1 0 "
+grep -qF "copying the AMI failed" <<< "$RUN_OUT"; report "...it says so" $?
+
+# an instance that cannot be verified gone keeps the copy even with every frame home
+reset_fake
+touch "$FAKE_DIR/fail_terminate"
+UNVERIFIED="$TEST_DIR/unverified"
+run_spot "$UNVERIFIED" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "terminations fail: exit 1" "$RC" 1
+holds [ "$(copy_events deregister-image)" -eq 0 ] && holds copy_exists && holds [ -s "$UNVERIFIED/spot/ami-copy" ]
+report "...the copy is kept, not deregistered" $?
+rm -f "$FAKE_DIR/fail_terminate"
+SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --reap --out "$UNVERIFIED" > /dev/null 2>&1
+expect_equal "--reap after it: exit 0" "$?" 0
+holds copy_gone; report "...it ended the instances and deleted the copy" $?
+
+# --reap deletes a recorded copy
+reset_fake
+echo "1.400000" > "$FAKE_DIR/error_at"
+REAPED="$TEST_DIR/reaped"
+run_spot "$REAPED" --instances 2 --region eu-west-3 --max-attempts 1
+holds copy_exists; report "a run that left a copy behind (setup)" $?
+: > "$FAKE_DIR/events"
+RUN_OUT="$(SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --reap --out "$REAPED" 2>&1)"
+expect_equal "--reap: exit 0" "$?" 0
+expect_equal "...it deregistered the copy and deleted its snapshot" "$(copy_events deregister-image) $(copy_events delete-snapshot)" "1 1"
+holds copy_gone && holds [ ! -e "$REAPED/spot/ami-copy" ]; report "...both are gone, verified, and the record is removed" $?
+grep -qF "verified gone" <<< "$RUN_OUT"; report "...it says so" $?
+SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --reap --out "$REAPED" > /dev/null 2>&1
+expect_equal "...a second --reap has nothing left to delete: exit 0" "$?" 0
+
+# the guard: an id of the registry in spot/ami-copy is refused, nothing is deleted
+guarded_reap() { # guarded_reap <dir> <ami> <snapshots>: a record naming these ids, then --reap
+    reset_fake
+    mkdir -p "$1/spot" "$FAKE_DIR/snapshots" "$FAKE_DIR/amis/ami-c0ffee7"
+    printf 'ami=%s\nregion=eu-central-1\nsnapshots=%s\nsource_ami=x\nsource_region=x\nrun_id=x\n' "$2" "$3" > "$1/spot/ami-copy"
+    echo snap-c0ffee7 > "$FAKE_DIR/amis/ami-c0ffee7/snapshot"; echo 0 > "$FAKE_DIR/amis/ami-c0ffee7/pending_left"
+    : > "$FAKE_DIR/snapshots/snap-c0ffee7"
+    RUN_OUT="$(SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" --reap --out "$1" 2>&1)"
+    RC=$?
+}
+guard_held() { # the run refused, deleted nothing and kept the record
+    [ "$RC" -eq 1 ] && grep -qF "REFUSED" <<< "$RUN_OUT" && [ "$(copy_events deregister-image) $(copy_events delete-snapshot)" = "0 0" ] && [ -s "$1/spot/ami-copy" ]
+}
+guarded_reap "$TEST_DIR/guard1" ami-01deaa78f9f013083 snap-c0ffee7
+holds guard_held "$TEST_DIR/guard1"; report "the guard: a recorded AMI that is the project's is refused, nothing is deleted" $?
+guarded_reap "$TEST_DIR/guard2" ami-c0ffee7 snap-0744e2682a8089336
+holds guard_held "$TEST_DIR/guard2"; report "the guard: the project's snapshot among the recorded ones is refused" $?
+guarded_reap "$TEST_DIR/guard3" ami-c0ffee7 snap-eu1
+holds guard_held "$TEST_DIR/guard3"; report "the guard: a snapshot of another registry AMI (found by asking AWS) is refused" $?
+guarded_reap "$TEST_DIR/guard4" ami-0e1e5101 snap-c0ffee7
+holds guard_held "$TEST_DIR/guard4"; report "the guard: any AMI of the registry is refused" $?
+AMI_REGISTRY=/nonexistent/registry.tsv guarded_reap "$TEST_DIR/guard5" ami-01deaa78f9f013083 snap-c0ffee7
+holds guard_held "$TEST_DIR/guard5"; report "the guard holds without a registry file: the project's AMI is named in the code" $?
+guarded_reap "$TEST_DIR/ok" ami-c0ffee7 snap-c0ffee7
+expect_equal "the guard does not stand in the way of an AMI of its own: exit" "$RC" 0
+holds [ "$(copy_events deregister-image) $(copy_events delete-snapshot)" = "1 1" ]; report "...which is deleted" $?
 
 # ---- the exits: INT, HUP, TERM, a signal during a launch, kill -9, a dead worker ----
 
@@ -893,6 +1116,8 @@ expect_equal "remote_state: an unreachable instance is status 255" "$?" 255
 # ---- what the real launcher gets: syntax, flags, and the user-data it renders ----
 
 bash -n "$SCRIPTS/nvidia-spot.sh"; report "nvidia-spot.sh parses" $?
+bash -n "$SCRIPT"; report "render-cycle-spot.sh parses" $?
+bash -n "$0"; report "this test parses" $?
 for flag in --launch-only --no-build --run-id --max-minutes --spot-valid-minutes --no-subnet-creation NVIDIA_SPOT_TERRAFORM_DIR "destroy -auto-approve -lock-timeout"; do
     grep -qF -- "$flag" "$SCRIPTS/nvidia-spot.sh"; report "...it has $flag" $?
 done

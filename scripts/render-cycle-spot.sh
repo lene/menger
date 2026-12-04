@@ -9,6 +9,7 @@
 #       [--timeout-per-frame SECONDS] [--texture-dir DIR] [--video FILE]
 #       [--cost-profile FILE] [--price-per-hour 0.31] [--region eu-central-1]
 #       [--availability-zones a,b,c] [--aws-profile NAME] [--sync-seconds 60]
+#       [--instance-type g4dn.xlarge] [--max-price 0.50]
 #       [--max-attempts 3] [--retry-delay 60] [--launch-timeout 1800] [--max-minutes N]
 #       [--no-disk-check] [--dry-run]
 #   scripts/render-cycle-spot.sh --reap --out DIR [--discard-stranded]
@@ -24,8 +25,9 @@
 #                  render-cycle.sh, and spot/ for this launcher: spot/tf/<part>/ the terraform
 #                  state of each instance, spot/run.log, spot/part_<part>.log and
 #                  spot/part_<part>/attempt<a>/ (launch.log, run.sh, the instance's logs),
-#                  spot/attempts.tsv, spot/run-ids, spot/target (region, zones, profile of the
-#                  first run: a rerun with others is refused), spot/lock
+#                  spot/attempts.tsv, spot/run-ids, spot/target (region, zones, profile, instance
+#                  type and price cap of the first run: a rerun with others is refused), spot/lock,
+#                  spot/ami-copy (the temporary AMI copy of another region, see below)
 #   --instances N  parts and instances (positive integer, default 4); the parts are contiguous,
 #                  their borders on chunk borders (a part is at least one chunk)
 #   --cost-profile FILE  per-frame render times by t (lines "t ms" or the table rows of
@@ -36,7 +38,11 @@
 #   --region R     (default eu-central-1, where the AMI in scripts/ami-registry.tsv is);
 #                  --availability-zones deals the zones out to the parts round robin, a
 #                  retry moving to the next zone (and sets the region); --aws-profile reaches every terraform and aws call, the
-#                  terminations included
+#                  terminations included. A region without an entry in the registry gets a
+#                  temporary copy of the registry's newest AMI (see "Another region" below)
+#   --instance-type T, --max-price P  the instance type (default g4dn.xlarge) and the spot price
+#                  cap in $/h (default 0.50) of every launch; stamped in spot/target, so a rerun
+#                  with another type or cap is refused. --price-per-hour is only the estimate
 #   --sync-seconds S  bring the finished frames home every S seconds (default 60): an
 #                  interruption loses at most the chunk being rendered and S seconds of finished ones
 #   --max-attempts N  launches per part (default 3, --retry-delay S apart): a part whose instance
@@ -52,7 +58,8 @@
 #   --dry-run      print the parts, the estimates and the commands, launch nothing
 #   --reap         terminate every instance with a state or a marker under DIR/spot, then look
 #                  AWS-side for spot requests and instances tagged with a run of this DIR and
-#                  cancel and terminate those; refuses while a run holds spot/lock, and while a
+#                  cancel and terminate those, then delete the recorded AMI copy (see below);
+#                  refuses while a run holds spot/lock, and while a
 #                  part has frames stranded on its instance (fetch them, or --discard-stranded)
 #   --deadman-test MINUTES  launch one instance with the timer set to MINUTES, ship nothing, wait
 #                  for it to end itself and say whether AWS shows it terminated or stopped: run
@@ -75,13 +82,24 @@
 # if some will not come home the instance is kept (the only copy of hours of rendering), named
 # loudly, the run ends with exit 1, and the dead-man timer ends the instance in the end.
 #
+# Another region: an AMI is regional, scripts/ami-registry.tsv has one in eu-central-1 only. In a
+# region without an entry the run copies the registry's newest AMI there (aws ec2 copy-image, about
+# 27 GB, 10 to 30 minutes, about $0.55 once between EU regions), tags the copy and its snapshots
+# (Project, MengerRun, MengerTemporaryAmiCopy), waits for it (at most AMI_COPY_TIMEOUT_SECONDS) and
+# passes it to every launch. Its ids go to spot/ami-copy right after copy-image returns, before
+# the wait; a rerun into the same --out reuses a copy that still exists. When every frame is home
+# and every instance verified gone, the copy is deregistered and its snapshots deleted, and the
+# deletion is verified. Frames missing: the copy is kept for the rerun and the output says what it
+# costs (about $1.35 a month) and how to delete it. Only the ids in spot/ami-copy are ever deleted,
+# and never an AMI or snapshot of the registry (a guard in code, not only by construction).
+#
 # At the end all F frames are checked (render-cycle.sh --assemble) and the video is made. The
 # summary lists every instance's wall time and its estimated cost.
 #
 # Needs: ssh and rsync; terraform and AWS credentials (via nvidia-spot.sh); a spot vCPU quota
 # for N x 4 vCPUs of G instances (a warning if it can be read and is less); the AMI of
-# scripts/ami-registry.tsv in --region; free disk space for the frames.
-# Environment (for the offline test): SPOT_LAUNCHER (default scripts/nvidia-spot.sh), AWS_CLI
+# scripts/ami-registry.tsv in --region (or the permission to copy it there); free disk space for the frames.
+# Environment (for the offline test): AMI_REGISTRY (default scripts/ami-registry.tsv), SPOT_LAUNCHER (default scripts/nvidia-spot.sh), AWS_CLI
 # (default aws), SPOT_TRANSPORT=ssh|local (local: an instance is a directory that serves as its
 # home), and the timings named at the top of the script.
 # Exit 1: a part gave up, frames stranded, a termination failed, or the assembly failed.
@@ -110,6 +128,21 @@ DEFAULT_SYNC_SECONDS=60
 DEFAULT_MAX_ATTEMPTS=3
 DEFAULT_RETRY_DELAY=60
 DEFAULT_LAUNCH_TIMEOUT=1800
+DEFAULT_INSTANCE_TYPE=g4dn.xlarge
+DEFAULT_MAX_PRICE=0.50
+# The AMI of the project (scripts/ami-registry.tsv) and its snapshot are permanent: no code path
+# of the AMI copy may delete them, whatever spot/ami-copy says.
+PROTECTED_AMI=ami-01deaa78f9f013083
+PROTECTED_SNAPSHOT=snap-0744e2682a8089336
+AMI_REGISTRY="${AMI_REGISTRY:-$SCRIPT_DIR/ami-registry.tsv}"
+PROJECT_TAG=menger-nvidia-dev          # the Project tag of the instances (terraform's project_name)
+AMI_SNAPSHOT_GB=27
+AMI_STORAGE_USD_PER_GB_MONTH=0.05
+AMI_TRANSFER_USD_PER_GB=0.02           # between EU regions
+AMI_COPY_ONCE_USD=0.55                 # about 27 GB of that
+AMI_KEEP_USD_PER_MONTH=1.35            # about 27 GB of snapshot at the storage price
+AMI_COPY_TIMEOUT_SECONDS="${AMI_COPY_TIMEOUT_SECONDS:-3600}"   # the offline test shortens these
+AMI_COPY_POLL_SECONDS="${AMI_COPY_POLL_SECONDS:-30}"
 # The mean of the T4 on the dimension ladder (frame-budget.md, 2026-11-28), for the estimate
 # when there is no --cost-profile.
 ESTIMATE_SECONDS_PER_FRAME=14.0
@@ -158,6 +191,7 @@ parse_args() {
   INSTANCES=$DEFAULT_INSTANCES; FPS=$DEFAULT_FPS; CHUNK=$DEFAULT_CHUNK; WIDTH=$DEFAULT_WIDTH
   HEIGHT=$DEFAULT_HEIGHT; TIMEOUT_PER_FRAME=$DEFAULT_TIMEOUT_PER_FRAME
   PRICE_PER_HOUR=$DEFAULT_PRICE_PER_HOUR; REGION=$DEFAULT_REGION; ZONES=""; MAX_MINUTES=""
+  INSTANCE_TYPE=$DEFAULT_INSTANCE_TYPE; MAX_PRICE=$DEFAULT_MAX_PRICE
   AWS_PROFILE_NAME="${AWS_PROFILE:-}"; SYNC_SECONDS=$DEFAULT_SYNC_SECONDS; MAX_ATTEMPTS=$DEFAULT_MAX_ATTEMPTS
   RETRY_DELAY=$DEFAULT_RETRY_DELAY; LAUNCH_TIMEOUT=$DEFAULT_LAUNCH_TIMEOUT
   CHECK_DISK=true; DISCARD_STRANDED=false
@@ -196,6 +230,11 @@ parse_option() {
     --seconds) positive_number "$@"; SECONDS_TOTAL="$2" ;;
     --fps) positive_number "$@"; FPS="$2" ;;
     --price-per-hour) positive_number "$@"; PRICE_PER_HOUR="$2" ;;
+    --max-price) positive_number "$@"; MAX_PRICE="$2" ;;
+    --instance-type)
+      need_values 1 "$@"
+      [[ "$2" =~ ^[a-z0-9]+\.[a-z0-9]+$ ]] || die_usage "--instance-type must look like g4dn.xlarge, got '$2'"
+      INSTANCE_TYPE="$2" ;;
     --instances) positive_integer "$@"; INSTANCES="$2" ;;
     --chunk) positive_integer "$@"; CHUNK="$2" ;;
     --width) positive_integer "$@"; WIDTH="$2" ;;
@@ -441,8 +480,10 @@ spot_launch() { # spot_launch <part> <launch log>
   local part="$1" log="$2" arguments ready
   spot_args "$part"
   arguments=(--launch-only --no-build --no-auto-restore "${SPOT_ARGS[@]}" --run-id "$RUN_ID"
-    --max-minutes "$(part_max_minutes "$part")" --spot-valid-minutes "$((LAUNCH_TIMEOUT / 60 + SPOT_VALID_SLACK_MINUTES))")
+    --max-minutes "$(part_max_minutes "$part")" --spot-valid-minutes "$((LAUNCH_TIMEOUT / 60 + SPOT_VALID_SLACK_MINUTES))"
+    --instance-type "$INSTANCE_TYPE" --max-price "$MAX_PRICE")
   [ "$INSTANCES" -le 1 ] || arguments+=(--no-subnet-creation)
+  [ -z "${AMI_COPY_ID:-}" ] || arguments+=(--ami-id "$AMI_COPY_ID")
   mkdir -p "$(tf_dir "$part")"
   : > "$(live_marker "$part")"   # from before the request: a launch that failed halfway may leave resources
   local launched=true
@@ -982,7 +1023,9 @@ cleanup() {
   wait
   [ ! -e "$OUT_DIR/spot/terminate_failed" ] || status=1
   if [ -n "$(stranded_parts)" ]; then status=1; fi
-  aws_backstop || status=1
+  local backstop=0
+  aws_backstop || { backstop=$?; status=1; }
+  settle_ami_copy "$backstop" || status=1
   exit "$status"
 }
 
@@ -1006,11 +1049,19 @@ take_lock() {
   echo "$$" > "$OUT_DIR/spot/run.pid"
 }
 
-# The region, zones and profile of the first run: a rerun with others would put new instances
-# next to a state whose instance is somewhere else.
+# The region, zones, profile, instance type and price cap of the first run: a rerun with others
+# would put new instances next to a state whose instance is somewhere else.
 stamp_target() {
-  check_run_params "$OUT_DIR/spot/target" "$OUT_DIR/spot" "region=$REGION" "zones=$ZONES" "profile=$AWS_PROFILE_NAME"
+  local stamp="$OUT_DIR/spot/target"
+  # a stamp from before the type and the cap were options: every such run used the defaults
+  if [ -f "$stamp" ] && ! grep -q '^instance_type=' "$stamp"; then
+    printf 'instance_type=%s\nmax_price=%s\n' "$DEFAULT_INSTANCE_TYPE" "$(price_text "$DEFAULT_MAX_PRICE")" >> "$stamp"
+  fi
+  check_run_params "$stamp" "$OUT_DIR/spot" "region=$REGION" "zones=$ZONES" "profile=$AWS_PROFILE_NAME" \
+    "instance_type=$INSTANCE_TYPE" "max_price=$(price_text "$MAX_PRICE")"
 }
+
+price_text() { awk -v price="$1" 'BEGIN { printf "%g", price }'; }   # 0.50 and 0.5 are one price
 
 new_run_id() {
   RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
@@ -1042,10 +1093,210 @@ reap() {
     rm -f "$(stranded_marker "$part")"
   done
   aws_backstop || { [ "$?" -ne 2 ] || failed=1; }   # leftovers found and ended are what --reap is for
+  delete_ami_copy || failed=1
   exit "$failed"
 }
 
 # ---- before the run ----
+
+# ---- the AMI: the registry's in its own region, in another a temporary copy ----
+
+ami_copy_file() { echo "$OUT_DIR/spot/ami-copy"; }
+
+# copy_field <name>: a value of spot/ami-copy (ami, region, snapshots (comma separated), source_ami,
+# source_region, run_id)
+copy_field() { grep -m1 "^$1=" "$(ami_copy_file)" 2> /dev/null | cut -d= -f2- || true; }
+
+set_copy_field() { # set_copy_field <name> <value>
+  local file tmp
+  file="$(ami_copy_file)"; tmp="$file.tmp"
+  { grep -v "^$1=" "$file" 2> /dev/null || true; printf '%s=%s\n' "$1" "$2"; } > "$tmp" && mv "$tmp" "$file"
+}
+
+registry_ami_for_region() { awk -F'\t' -v region="$1" '/^#/ { next } $1 == region { id = $2 } END { print id }' "$AMI_REGISTRY" 2> /dev/null || true; }
+registry_newest() { awk -F'\t' '/^#/ || NF < 2 { next } { region = $1; id = $2 } END { if (id != "") print region "\t" id }' "$AMI_REGISTRY" 2> /dev/null || true; }
+
+# Sets AMI_COPY_NEEDED, REGISTRY_AMI (the region's own) or AMI_SOURCE_REGION and AMI_SOURCE_ID (what is copied).
+resolve_ami() {
+  REGISTRY_AMI="$(registry_ami_for_region "$REGION")"
+  AMI_COPY_NEEDED=false
+  [ -n "$REGISTRY_AMI" ] && return 0
+  IFS=$'\t' read -r AMI_SOURCE_REGION AMI_SOURCE_ID <<< "$(registry_newest)" || true
+  [ -n "${AMI_SOURCE_ID:-}" ] || fail "$AMI_REGISTRY has no AMI for $REGION and none to copy there (scripts/build-ami.sh builds one)"
+  AMI_COPY_NEEDED=true
+}
+
+# image_state <region> <ami>: available, pending, failed..., gone, or "error: <message>"
+image_state() {
+  local out
+  out="$("$AWS_CLI" ec2 describe-images --region "$1" --image-ids "$2" --query 'Images[0].State' --output text 2>&1)" \
+    || { case "$out" in *NotFound*) echo gone ;; *) echo "error: $out" ;; esac; return 0; }
+  case "$out" in None | "") echo gone ;; *) echo "$out" ;; esac
+}
+
+image_snapshots() { # image_snapshots <region> <ami>: its snapshot ids, one per line
+  "$AWS_CLI" ec2 describe-images --region "$1" --image-ids "$2" \
+    --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text 2> /dev/null | tr '\t' '\n' | grep '^snap-' || true
+}
+
+snapshot_gone() { # snapshot_gone <region> <snapshot>
+  local out
+  out="$("$AWS_CLI" ec2 describe-snapshots --region "$1" --snapshot-ids "$2" --query 'Snapshots[0].SnapshotId' --output text 2>&1)" \
+    || { [[ "$out" == *NotFound* ]]; return; }
+  [ "$out" = None ] || [ -z "$out" ]
+}
+
+tag_ami_copy() { # tag_ami_copy: the copy and its snapshots, as the instances are
+  local resources
+  IFS=, read -r -a resources <<< "$(copy_field ami),$(copy_field snapshots)"
+  "$AWS_CLI" ec2 create-tags --region "$(copy_field region)" --resources "${resources[@]}" \
+    --tags "Key=Project,Value=$PROJECT_TAG" "Key=MengerRun,Value=$(copy_field run_id)" Key=MengerTemporaryAmiCopy,Value=true \
+    > /dev/null 2>&1 || warn "WARNING: could not tag the AMI copy $(copy_field ami) and its snapshots"
+}
+
+# Records the snapshots the copy has by now (they may show only after a while) and tags them.
+refresh_copy_snapshots() {
+  local found
+  found="$(image_snapshots "$(copy_field region)" "$(copy_field ami)" | paste -sd,)"
+  [ -n "$found" ] && [ "$found" != "$(copy_field snapshots)" ] || return 0
+  set_copy_field snapshots "$found"
+  tag_ami_copy
+}
+
+# The ids the AMI copy must never delete: the registry's AMIs and their snapshots, and the project's
+# own AMI and snapshot by name.
+protected_ids() {
+  local region ami
+  echo "$PROTECTED_AMI"; echo "$PROTECTED_SNAPSHOT"
+  while IFS=$'\t' read -r region ami _; do
+    [ -n "$ami" ] || continue
+    echo "$ami"
+    image_snapshots "$region" "$ami"
+  done < <(grep -v '^#' "$AMI_REGISTRY" 2> /dev/null || true)
+}
+
+# refuse_protected_copy: 1, with a message, if the recorded copy is not an AMI of its own, or names
+# an id of the registry.
+refuse_protected_copy() {
+  local id protected
+  protected="$(protected_ids)"
+  for id in "$(copy_field ami)" $(copy_field snapshots | tr , ' '); do
+    if grep -qxF -- "$id" <<< "$protected"; then
+      warn "REFUSED: $(ami_copy_file) names $id, which belongs to $AMI_REGISTRY or is the project's AMI; nothing is deleted. Fix or remove that file by hand."
+      return 1
+    fi
+  done
+}
+
+# Deregisters the recorded AMI copy, deletes its snapshots, checks that both are gone and removes the
+# record. 1 if any step failed or the guard refused; the record stays then.
+delete_ami_copy() {
+  local region ami snapshot state snapshots
+  [ -s "$(ami_copy_file)" ] || return 0
+  region="$(copy_field region)"; ami="$(copy_field ami)"
+  [[ "$ami" =~ ^ami-[0-9a-f]+$ ]] && [ -n "$region" ] || { warn "REFUSED: $(ami_copy_file) holds no AMI id and region; nothing is deleted"; return 1; }
+  refuse_protected_copy || return 1
+  state="$(image_state "$region" "$ami")"
+  if [ "$state" != gone ]; then
+    refresh_copy_snapshots
+    refuse_protected_copy || return 1
+    "$AWS_CLI" ec2 deregister-image --region "$region" --image-id "$ami" > /dev/null 2>&1 \
+      || warn "WARNING: deregistering $ami failed"
+  fi
+  snapshots="$(copy_field snapshots | tr , ' ')"
+  for snapshot in $snapshots; do
+    snapshot_gone "$region" "$snapshot" || "$AWS_CLI" ec2 delete-snapshot --region "$region" --snapshot-id "$snapshot" > /dev/null 2>&1 \
+      || warn "WARNING: deleting $snapshot failed"
+  done
+  [ "$(image_state "$region" "$ami")" = gone ] || { warn "ERROR: the AMI copy $ami still exists in $region; do it by hand: $(copy_delete_commands)"; return 1; }
+  for snapshot in $snapshots; do
+    snapshot_gone "$region" "$snapshot" || { warn "ERROR: the snapshot $snapshot still exists in $region; do it by hand: $(copy_delete_commands)"; return 1; }
+  done
+  emit "AMI copy $ami and its snapshot(s) ${snapshots:-(none recorded)} deleted in $region, and verified gone"
+  rm -f "$(ami_copy_file)"
+}
+
+copy_delete_commands() {
+  local snapshot commands
+  commands="aws ec2 deregister-image --region $(copy_field region) --image-id $(copy_field ami)"
+  for snapshot in $(copy_field snapshots | tr , ' '); do commands+=" ; aws ec2 delete-snapshot --region $(copy_field region) --snapshot-id $snapshot"; done
+  echo "$commands"
+}
+
+report_kept_copy() {
+  warn "The temporary AMI copy $(copy_field ami) in $(copy_field region) is kept (snapshots: $(copy_field snapshots)); a rerun of the same command reuses it."
+  warn "  keeping it costs about \$$AMI_KEEP_USD_PER_MONTH a month ($AMI_SNAPSHOT_GB GB of snapshot at \$$AMI_STORAGE_USD_PER_GB_MONTH per GB-month)."
+  warn "  delete it: $SCRIPT_FILE --reap --out $OUT_DIR   (or by hand: $(copy_delete_commands))"
+}
+
+# At the very end: every frame home and every instance verified gone (the AWS-side check found
+# nothing, no termination failed, nothing stranded): the copy is deleted. Otherwise it is kept.
+settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
+  [ -s "$(ami_copy_file)" ] || return 0
+  if [ "$1" -eq 0 ] && [ ! -e "$OUT_DIR/spot/terminate_failed" ] && [ -z "$(stranded_parts)" ] \
+    && [ -z "$(missing_frame_ranges "$(frames_dir)" 0 "${TOTAL_FRAMES:-0}")" ]; then
+    delete_ami_copy || return 1
+  else
+    report_kept_copy
+  fi
+}
+
+start_ami_copy() {
+  local image
+  emit "copying AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION (10 to 30 minutes; deleted after the render)"
+  image="$("$AWS_CLI" ec2 copy-image --source-region "$AMI_SOURCE_REGION" --source-image-id "$AMI_SOURCE_ID" --region "$REGION" \
+    --name "menger-ami-copy-$RUN_ID" --description "temporary copy of $AMI_SOURCE_ID for the render run $RUN_ID, deleted after the render" \
+    --query ImageId --output text 2>&1)" || fail "copying the AMI failed: $image"
+  [[ "$image" =~ ^ami-[0-9a-f]+$ ]] || fail "copy-image answered '$image', not an AMI id"
+  printf 'ami=%s\nregion=%s\nsnapshots=\nsource_ami=%s\nsource_region=%s\nrun_id=%s\n' \
+    "$image" "$REGION" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$RUN_ID" > "$(ami_copy_file)"
+  AMI_COPY_ID="$image"
+  tag_ami_copy
+}
+
+# Waits until the copy is available; fails on a failed copy and after AMI_COPY_TIMEOUT_SECONDS.
+wait_for_ami_copy() {
+  local waited=0 state
+  while true; do
+    refresh_copy_snapshots
+    state="$(image_state "$REGION" "$AMI_COPY_ID")"
+    case "$state" in
+      available) emit "AMI copy $AMI_COPY_ID is available"; return 0 ;;
+      pending | error*) ;;
+      *) fail "the AMI copy $AMI_COPY_ID is '$state'; it is recorded in $(ami_copy_file); delete it with: $SCRIPT_FILE --reap --out $OUT_DIR" ;;
+    esac
+    [ "$waited" -lt "$AMI_COPY_TIMEOUT_SECONDS" ] \
+      || fail "the AMI copy $AMI_COPY_ID is still '$state' after $((waited / 60)) minutes; it is kept: rerun the same command to wait again, or $SCRIPT_FILE --reap --out $OUT_DIR to delete it"
+    nap "$AMI_COPY_POLL_SECONDS"
+    waited=$((waited + AMI_COPY_POLL_SECONDS))
+  done
+}
+
+# Sets AMI_COPY_ID (empty when the registry has the region's AMI): reuses the recorded copy if it
+# still exists, else makes one.
+prepare_ami() {
+  AMI_COPY_ID=""
+  $AMI_COPY_NEEDED || return 0
+  if [ -s "$(ami_copy_file)" ]; then
+    [ "$(copy_field region)" = "$REGION" ] || fail "$(ami_copy_file) is a copy in $(copy_field region), this run is in $REGION"
+    refuse_protected_copy || fail "not using $(ami_copy_file)"
+    case "$(image_state "$REGION" "$(copy_field ami)")" in
+      available | pending)
+        AMI_COPY_ID="$(copy_field ami)"
+        emit "reusing the AMI copy $AMI_COPY_ID recorded in $(ami_copy_file)"
+        wait_for_ami_copy
+        return 0 ;;
+      gone)
+        emit "the recorded AMI copy $(copy_field ami) no longer exists; clearing its record (and any snapshots it left)"
+        delete_ami_copy || fail "could not clear $(ami_copy_file)" ;;
+      *) fail "could not read the state of the recorded AMI copy $(copy_field ami); look at $(ami_copy_file)" ;;
+    esac
+  fi
+  start_ami_copy
+  wait_for_ami_copy
+}
+
+# ---- checks before the run ----
 
 # Refuses to launch with credentials that do not work (an expired SSO session would otherwise show
 # only at the end, when every termination fails). Needs the aws CLI.
@@ -1081,10 +1332,22 @@ preflight() {
 
 # ---- reports ----
 
+ami_plan_line() {
+  if ! $AMI_COPY_NEEDED; then
+    echo "AMI: uses $REGISTRY_AMI (scripts/ami-registry.tsv, $REGION); no copy, nothing deleted"
+  elif [ -s "$(ami_copy_file)" ]; then
+    echo "AMI: reuses the copy $(copy_field ami) in $REGION recorded in $(ami_copy_file), deleted after the render"
+  else
+    echo "AMI: copies AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION, deleted after the render (the copy: about \$$AMI_TRANSFER_USD_PER_GB/GB between EU regions, about \$$AMI_COPY_ONCE_USD once; if frames are missing it is kept for the rerun, about \$$AMI_KEEP_USD_PER_MONTH a month)"
+  fi
+}
+
 print_plan() {
   local part
   echo "Cycle: $TOTAL_FRAMES frames ($SECONDS_TOTAL s at $FPS fps, ${WIDTH}x$HEIGHT), chunks of $CHUNK, $INSTANCES instances in $REGION${ZONES:+ ($ZONES)}"
   echo "Build shipped: $STAGE_DIR; map: $TEXTURE_DIR/$HDRI"
+  echo "Instances: $INSTANCE_TYPE in $REGION, spot price cap \$$MAX_PRICE/h"
+  ami_plan_line
   for ((part = 0; part < INSTANCES; part++)); do
     awk -v part="$part" -v from="${PART_FROM[$part]}" -v to="${PART_TO[$part]}" -v seconds="${PART_ESTIMATE[$part]}" \
       -v boot="$BOOT_OVERHEAD_HOURS" -v price="$PRICE_PER_HOUR" -v hour="$SECONDS_PER_HOUR" -v max="$(part_max_minutes "$part")" 'BEGIN {
@@ -1194,6 +1457,7 @@ main() {
   esac
   check_environment
   compute_parts
+  resolve_ami
   export COST_PROFILE_NAME="${COST_PROFILE:+the profile $COST_PROFILE}"
   if $DRY_RUN; then
     print_plan | emit_lines
@@ -1207,6 +1471,7 @@ main() {
   preflight
   install_exit_traps
   print_plan | emit_lines
+  prepare_ami
   local started status=0
   started="$(date +%s)"
   run_workers || status=1
