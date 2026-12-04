@@ -9,7 +9,7 @@
 #       [--timeout-per-frame SECONDS] [--texture-dir DIR] [--video FILE]
 #       [--cost-profile FILE] [--price-per-hour 0.31] [--region eu-central-1]
 #       [--availability-zones a,b,c] [--aws-profile NAME] [--sync-seconds 60]
-#       [--instance-type g4dn.xlarge] [--max-price 0.50]
+#       [--instance-type g4dn.xlarge] [--max-price 0.50] [--keep-ami-copy-days 14]
 #       [--max-attempts 3] [--retry-delay 60] [--launch-timeout 1800] [--max-minutes N]
 #       [--no-disk-check] [--dry-run]
 #   scripts/render-cycle-spot.sh --reap --out DIR [--discard-stranded]
@@ -43,6 +43,9 @@
 #   --instance-type T, --max-price P  the instance type (default g4dn.xlarge) and the spot price
 #                  cap in $/h (default 0.50) of every launch; stamped in spot/target, so a rerun
 #                  with another type or cap is refused. --price-per-hour is only the estimate
+#   --keep-ami-copy-days N  how long the temporary AMI copy of another region is kept after the last
+#                  render (default 14; see "Another region"). 0: deleted right after a complete
+#                  render. Not stamped: it may change between runs
 #   --sync-seconds S  bring the finished frames home every S seconds (default 60): an
 #                  interruption loses at most the chunk being rendered and S seconds of finished ones
 #   --max-attempts N  launches per part (default 3, --retry-delay S apart): a part whose instance
@@ -83,18 +86,34 @@
 # loudly, the run ends with exit 1, and the dead-man timer ends the instance in the end.
 #
 # Another region: an AMI is regional, scripts/ami-registry.tsv has one in eu-central-1 only. In a
-# region without an entry the run copies the registry's newest AMI there (aws ec2 copy-image, about
-# 27 GB, 10 to 30 minutes, about $0.55 once between EU regions), tags the copy and its snapshots
-# (Project, MengerRun, MengerTemporaryAmiCopy: at creation, by copy-image's --tag-specifications), waits for it (at most AMI_COPY_TIMEOUT_SECONDS) and
-# passes it to every launch. Its ids go to spot/ami-copy right after copy-image returns, before
-# the wait; a rerun into the same --out reuses a copy that still exists (and makes none when no frame
-# is missing). AWS may not know a new copy for a while: NotFound right after copy-image is waited out. When every frame is home
-# and every instance verified gone, the copy is deregistered and its snapshots deleted, and the
-# deletion is verified. Frames missing: the copy is kept for the rerun and the output says what it
-# costs (about $1.35 a month) and how to delete it. Only the ids in spot/ami-copy are ever deleted,
-# and only if the AMI carries this script's name, tag and run id and the snapshots belong to it, and
-# never an AMI or snapshot of the registry (guards in code, not only by construction); --reap deletes
-# only after the instances are verified gone, as the end of a run does.
+# region without an entry the run first looks for a copy of the registry's newest AMI that an earlier
+# run (any --out) made there (tags MengerTemporaryAmiCopy=true and SourceAmi=<that AMI>, state
+# available) and reuses it; else it copies the AMI there (aws ec2 copy-image, about 25 GB, 10 to 30
+# minutes, about $0.50 once between EU regions), tagged at creation, the AMI and its snapshots alike
+# (Project, MengerRun, MengerTemporaryAmiCopy, SourceAmi, DeleteAfter), waits for it (at most
+# AMI_COPY_TIMEOUT_SECONDS) and passes it to every launch. Its ids go to spot/ami-copy right after
+# copy-image returns, before the wait; a rerun into the same --out reuses a copy that still exists (and
+# makes none when no frame is missing). AWS may not know a new copy for a while: NotFound right after
+# copy-image is waited out.
+#
+# The copy is kept --keep-ami-copy-days (14) after the last render and deleted by AWS, not by later runs
+# of this script: right after copy-image two one-time EventBridge Scheduler schedules are made in the
+# copy's region (deregister the AMI at T, delete each snapshot at T + 1 hour, under the role
+# menger-ami-copy-expiry that may only touch resources tagged MengerTemporaryAmiCopy=true), checked with
+# get-schedule and recorded in spot/ami-copy; the snapshots' schedules as soon as the snapshots are
+# known. When a run that uses the copy starts, and when it ends (complete or not), the schedules and the
+# DeleteAfter tag move to now + 14 days: the clock starts at the last render's end. If a schedule cannot
+# be made or checked (the role is missing...) the copy is deleted by the script right after the render
+# and the output says so: a copy is never kept without a schedule. Costs: about $0.044 a day to keep
+# it (about $1.33 a month).
+#
+# The script deletes the copy itself (deregister, delete the snapshots, delete the schedules, all
+# verified) with --keep-ami-copy-days 0 when every frame is home and every instance verified gone, in the
+# fallback above, and with --reap --keep-ami-copy-days 0 (--reap alone leaves a scheduled copy to its
+# schedule and says when it goes). Only the ids in spot/ami-copy are ever deleted, and only if the AMI
+# carries this script's name, tag and run id and the snapshots belong to it, and never an AMI or
+# snapshot of the registry (guards in code, not only by construction); --reap deletes only after the
+# instances are verified gone, as the end of a run does.
 #
 # At the end all F frames are checked (render-cycle.sh --assemble) and the video is made. The
 # summary lists every instance's wall time and its estimated cost.
@@ -142,10 +161,19 @@ AMI_REGISTRY="${AMI_REGISTRY:-$GUARD_REGISTRY}"
 AMI_COPY_NAME_PREFIX=menger-ami-copy-
 TEMPORARY_COPY_TAG=MengerTemporaryAmiCopy
 PROJECT_TAG=menger-nvidia-dev          # the Project tag of the instances (terraform's project_name)
-AMI_SNAPSHOT_GB=27
-AMI_STORAGE_USD_PER_GB_MONTH=0.05
+AMI_SNAPSHOT_GB=25.1                   # the snapshot of the registry's AMI
+AMI_STORAGE_USD_PER_GB_MONTH=0.053     # eu-west-3
 AMI_TRANSFER_USD_PER_GB=0.02           # between EU regions
-ROUND_USD_STEP=0.05                    # the cost notes say "about" and round to this
+DAYS_PER_MONTH=30
+SECONDS_PER_DAY=86400
+DEFAULT_KEEP_AMI_COPY_DAYS=14
+KEEP_AMI_COPY_DAYS=$DEFAULT_KEEP_AMI_COPY_DAYS
+# EventBridge Scheduler deletes a copy this long after the last render, under this role (it may only
+# deregister images and delete snapshots tagged MengerTemporaryAmiCopy=true); the account id is asked at run time.
+AMI_EXPIRY_ROLE=menger-ami-copy-expiry
+AMI_SCHEDULE_PREFIX=menger-ami-copy-    # + the AMI or snapshot id: one schedule per id, found again by its name
+SNAPSHOT_SCHEDULE_DELAY_SECONDS=3600    # a snapshot can only be deleted after its AMI is deregistered
+AMI_SCHEDULE_FAILED=false               # no deletion schedule could be made: the copy goes right after the render
 AMI_DELETE_TRIES=5                     # delete-snapshot and the check afterwards are tried this often,
 AMI_RETRY_SECONDS="${AMI_RETRY_SECONDS:-6}"   # this far apart
 AMI_VISIBLE_GRACE_SECONDS="${AMI_VISIBLE_GRACE_SECONDS:-180}"   # describe may not know a new copy for a while
@@ -199,7 +227,7 @@ parse_args() {
   INSTANCES=$DEFAULT_INSTANCES; FPS=$DEFAULT_FPS; CHUNK=$DEFAULT_CHUNK; WIDTH=$DEFAULT_WIDTH
   HEIGHT=$DEFAULT_HEIGHT; TIMEOUT_PER_FRAME=$DEFAULT_TIMEOUT_PER_FRAME
   PRICE_PER_HOUR=$DEFAULT_PRICE_PER_HOUR; REGION=$DEFAULT_REGION; ZONES=""; MAX_MINUTES=""
-  INSTANCE_TYPE=$DEFAULT_INSTANCE_TYPE; MAX_PRICE=$DEFAULT_MAX_PRICE
+  INSTANCE_TYPE=$DEFAULT_INSTANCE_TYPE; MAX_PRICE=$DEFAULT_MAX_PRICE; KEEP_AMI_COPY_DAYS=$DEFAULT_KEEP_AMI_COPY_DAYS
   AWS_PROFILE_NAME="${AWS_PROFILE:-}"; SYNC_SECONDS=$DEFAULT_SYNC_SECONDS; MAX_ATTEMPTS=$DEFAULT_MAX_ATTEMPTS
   RETRY_DELAY=$DEFAULT_RETRY_DELAY; LAUNCH_TIMEOUT=$DEFAULT_LAUNCH_TIMEOUT
   CHECK_DISK=true; DISCARD_STRANDED=false
@@ -239,6 +267,10 @@ parse_option() {
     --fps) positive_number "$@"; FPS="$2" ;;
     --price-per-hour) positive_number "$@"; PRICE_PER_HOUR="$2" ;;
     --max-price) positive_number "$@"; MAX_PRICE="$2" ;;
+    --keep-ami-copy-days)
+      need_values 1 "$@"
+      [[ "$2" =~ ^[0-9]+$ ]] || die_usage "--keep-ami-copy-days must be a number of days (0: delete right after the render), got '$2'"
+      KEEP_AMI_COPY_DAYS="$2" ;;
     --instance-type)
       need_values 1 "$@"
       [[ "$2" =~ ^[a-z0-9]+\.[a-z0-9]+$ ]] || die_usage "--instance-type must look like g4dn.xlarge, got '$2'"
@@ -1104,7 +1136,11 @@ reap() {
   aws_backstop || backstop=$?   # leftovers found and ended (1) are what --reap is for
   [ "$backstop" -ne 2 ] || failed=1
   if [ "$failed" -eq 0 ] && [ "$backstop" -eq 0 ]; then
-    delete_ami_copy || failed=1
+    if [ -n "$(copy_field schedules)" ] && [ "$KEEP_AMI_COPY_DAYS" -gt 0 ]; then
+      emit "The AMI copy $(copy_field ami) is left to its schedule: EventBridge Scheduler deletes it on $(utc_text "$(copy_field delete_after)" +%Y-%m-%d). To delete it now: $SCRIPT_FILE --reap --keep-ami-copy-days 0 --out $OUT_DIR"
+    else
+      delete_ami_copy || failed=1
+    fi
   elif [ -s "$(ami_copy_file)" ]; then
     warn "The AMI copy $(copy_field ami) is kept: the instances are not verified gone (see above). Run --reap again, then it is deleted."
     failed=1
@@ -1137,10 +1173,11 @@ load_copy_record() {
 
 copy_age_seconds() { echo $(($(date +%s) - $(copy_field created | grep . || echo 0))); }
 
-# round_usd <amount>: to the nearest 5 cents, for the "about" of the cost notes
-round_usd() { awk -v amount="$1" -v step="$ROUND_USD_STEP" 'BEGIN { printf "%.2f", int(amount / step + 0.5) * step }'; }
-AMI_KEEP_USD_PER_MONTH="$(round_usd "$(awk -v gb="$AMI_SNAPSHOT_GB" -v price="$AMI_STORAGE_USD_PER_GB_MONTH" 'BEGIN { print gb * price }')")"
-AMI_COPY_ONCE_USD="$(round_usd "$(awk -v gb="$AMI_SNAPSHOT_GB" -v price="$AMI_TRANSFER_USD_PER_GB" 'BEGIN { print gb * price }')")"
+# usd <expression> <decimals>: an amount for the "about" of the cost notes
+usd() { awk -v decimals="$2" "BEGIN { printf \"%.\" decimals \"f\", $1 }"; }
+AMI_KEEP_USD_PER_MONTH="$(usd "$AMI_SNAPSHOT_GB * $AMI_STORAGE_USD_PER_GB_MONTH" 2)"
+AMI_KEEP_USD_PER_DAY="$(usd "$AMI_SNAPSHOT_GB * $AMI_STORAGE_USD_PER_GB_MONTH / $DAYS_PER_MONTH" 3)"
+AMI_COPY_ONCE_USD="$(usd "$AMI_SNAPSHOT_GB * $AMI_TRANSFER_USD_PER_GB" 2)"
 
 # aws_ami <aws arguments...>: the answer on stdout. stderr is kept apart (a warning next to a good
 # answer is not part of it) in spot/ami-aws.err, and appended to spot/ami-aws.log.
@@ -1179,7 +1216,7 @@ image_state() {
 image_snapshots() {
   local out
   out="$(aws_ami ec2 describe-images --region "$1" --image-ids "$2" \
-    --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text)" || { not_found_error; return; }
+    --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text)" || { not_found_error; return "$?"; }   # not a bare return: in a trap handler (cleanup) that gives the status from before the trap
   tr '\t' '\n' <<< "$out" | grep '^snap-' || true
 }
 
@@ -1192,7 +1229,7 @@ image_ownership() {
 snapshot_gone() { # snapshot_gone <region> <snapshot>
   local out
   out="$(aws_ami ec2 describe-snapshots --region "$1" --snapshot-ids "$2" --query 'Snapshots[0].SnapshotId' --output text)" \
-    || { not_found_error; return; }
+    || { not_found_error; return "$?"; }   # not a bare return: in a trap handler (cleanup) that gives the status from before the trap
   [ "$out" = None ] || [ -z "$out" ]
 }
 
@@ -1268,13 +1305,126 @@ refresh_copy_snapshots() {
 }
 
 copy_delete_commands() { # by hand, with the run's profile
-  local snapshot region profile commands
+  local snapshot schedule region profile commands
   region="$(copy_field region)"; profile="${AWS_PROFILE_NAME:+ --profile $AWS_PROFILE_NAME}"
   commands="aws ec2 deregister-image --region $region$profile --image-id $(copy_field ami)"
   while read -r snapshot; do
     [ -z "$snapshot" ] || commands+=" ; aws ec2 delete-snapshot --region $region$profile --snapshot-id $snapshot"
   done < <(copy_field snapshots | tr , '\n')
+  while read -r schedule; do
+    [ -z "$schedule" ] || commands+=" ; aws scheduler delete-schedule --region $region$profile --name $schedule"
+  done < <(copy_field schedules | tr , '\n')
   echo "$commands"
+}
+
+# ---- the copy's expiry: EventBridge Scheduler deletes it KEEP_AMI_COPY_DAYS after the last render ----
+
+now_epoch() { if [ -n "${SPOT_NOW_FILE:-}" ]; then cat "$SPOT_NOW_FILE"; else date +%s; fi; }   # the file: the offline test's clock
+utc_text() { date -u -d "@$1" "$2"; }   # utc_text <epoch> <+format>
+
+expiry_role_arn() {
+  local account
+  account="$(aws_ami sts get-caller-identity --query Account --output text)" && [ -n "$account" ] || return 1
+  echo "arn:aws:iam::$account:role/$AMI_EXPIRY_ROLE"
+}
+
+schedule_name() { echo "$AMI_SCHEDULE_PREFIX$1"; }
+schedule_action() { case "$1" in ami-*) echo "deregisterImage ImageId" ;; *) echo "deleteSnapshot SnapshotId" ;; esac; }   # the aws-sdk call and its input key
+schedule_arn() { echo "arn:aws:scheduler:::aws-sdk:ec2:$(schedule_action "$1" | cut -d' ' -f1)"; }
+schedule_input() { echo "{\"$(schedule_action "$1" | cut -d' ' -f2)\":\"$1\"}"; }
+schedule_time() { # schedule_time <id> <expiry epoch>: the AMI at the expiry, its snapshots after it
+  case "$1" in ami-*) echo "$2" ;; *) echo $(($2 + SNAPSHOT_SCHEDULE_DELAY_SECONDS)) ;; esac
+}
+schedule_expression() { echo "at($(utc_text "$(schedule_time "$1" "$2")" +%Y-%m-%dT%H:%M:%S))"; }   # <id> <expiry epoch>
+
+# schedule_target <id> <role arn>: the Target of the schedule, as JSON
+schedule_target() {
+  printf '{"Arn":"%s","RoleArn":"%s","Input":"%s"}' "$(schedule_arn "$1")" "$2" "$(schedule_input "$1" | sed 's/"/\\"/g')"
+}
+
+put_schedule() { # put_schedule <create|update> <id> <expiry epoch> <role arn>: update needs the whole definition
+  aws_ami scheduler "$1-schedule" --region "$COPY_REGION" --name "$(schedule_name "$2")" \
+    --schedule-expression "$(schedule_expression "$2" "$3")" --schedule-expression-timezone UTC \
+    --flexible-time-window Mode=OFF --action-after-completion DELETE --target "$(schedule_target "$2" "$4")" > /dev/null
+}
+
+verify_schedule() { # verify_schedule <id> <expiry epoch> <role arn>: AWS has it with this time and this call
+  local got want
+  got="$(aws_ami scheduler get-schedule --region "$COPY_REGION" --name "$(schedule_name "$1")" \
+    --query '[ScheduleExpression,Target.Arn,Target.RoleArn,Target.Input]' --output text)" || return 1
+  want="$(printf '%s\t%s\t%s\t%s' "$(schedule_expression "$1" "$2")" "$(schedule_arn "$1")" "$3" "$(schedule_input "$1")")"
+  [ "$got" = "$want" ]
+}
+
+ensure_schedule() { # ensure_schedule <id> <expiry epoch> <role arn>: made or moved, and checked
+  local verb=create
+  if aws_ami scheduler get-schedule --region "$COPY_REGION" --name "$(schedule_name "$1")" --query Name --output text > /dev/null; then
+    verb=update
+  elif ! not_found_error; then
+    return 1
+  fi
+  put_schedule "$verb" "$1" "$2" "$3" && verify_schedule "$1" "$2" "$3"
+}
+
+tag_delete_after() { # tag_delete_after <expiry epoch>: for whoever looks in the console
+  local resources=("$COPY_AMI" "${COPY_SNAPSHOTS[@]}")
+  aws_ami ec2 create-tags --region "$COPY_REGION" --resources "${resources[@]}" \
+    --tags "Key=DeleteAfter,Value=$(utc_text "$1" +%Y-%m-%d)" > /dev/null \
+    || warn "WARNING: could not set the DeleteAfter tag on the AMI copy ($(ami_error))"
+}
+
+# The schedule names the record holds, comma separated, and whether it holds one for an id.
+has_schedule() { [[ ",$(copy_field schedules)," == *",$(schedule_name "$1"),"* ]]; }
+
+schedules_cover_copy() { # every id of the recorded copy has its schedule (trivially so when nothing is to be scheduled)
+  local id
+  [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] || return 0
+  load_copy_record
+  for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do has_schedule "$id" || return 1; done
+}
+
+# Makes or moves the schedules of the recorded copy to now + KEEP_AMI_COPY_DAYS and records them. Run at
+# the copy's start, whenever snapshots show up, when a run starts and when it ends: the clock starts at
+# the last render's end. 1 if one could not be made or checked; if the AMI has no schedule then,
+# AMI_SCHEDULE_FAILED says the copy must go right after the render: it is never kept without one.
+push_schedules() {
+  local expiry role id names=()
+  [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] || return 0
+  load_copy_record
+  expiry=$(($(now_epoch) + KEEP_AMI_COPY_DAYS * SECONDS_PER_DAY))
+  if role="$(expiry_role_arn)"; then
+    for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do
+      if ensure_schedule "$id" "$expiry" "$role"; then
+        names+=("$(schedule_name "$id")")
+      else
+        warn "ERROR: the schedule $(schedule_name "$id") could not be made or checked: $(ami_error)"
+      fi
+    done
+  else
+    warn "ERROR: the account id for the role $AMI_EXPIRY_ROLE could not be read: $(ami_error)"
+  fi
+  set_copy_field schedules "$({ copy_field schedules | tr , '\n'; printf '%s\n' "${names[@]:-}"; } | grep . | sort -u | paste -sd, || true)"
+  if [ "${#names[@]}" -ne "$((1 + ${#COPY_SNAPSHOTS[@]}))" ]; then
+    if has_schedule "$COPY_AMI"; then
+      warn "ERROR: not every schedule of the AMI copy $COPY_AMI could be moved to $(utc_text "$expiry" +%Y-%m-%d); the older ones stay"
+    else
+      AMI_SCHEDULE_FAILED=true
+      warn "ERROR: the AMI copy $COPY_AMI has NO deletion schedule (role $AMI_EXPIRY_ROLE missing, or EventBridge Scheduler refused); it is deleted right after the render"
+    fi
+    return 1
+  fi
+  set_copy_field delete_after "$expiry"
+  tag_delete_after "$expiry"
+}
+
+# The schedules of a copy that is deleted by the script: gone with it (not found is fine).
+delete_copy_schedules() {
+  local id
+  [ -n "$(copy_field schedules)" ] || [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] || return 0   # one may exist that was made but not checked
+  for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do
+    aws_ami scheduler delete-schedule --region "$COPY_REGION" --name "$(schedule_name "$id")" > /dev/null \
+      || not_found_error || warn "WARNING: could not delete the schedule $(schedule_name "$id") ($(ami_error))"
+  done
 }
 
 deregister_copy() {
@@ -1324,23 +1474,39 @@ delete_ami_copy() {
   fi
   refuse_protected_copy && refuse_foreign_copy || return 1
   deregister_copy && delete_copy_snapshots && verify_copy_gone || return 1
+  delete_copy_schedules
   emit "AMI copy $COPY_AMI and its snapshot(s) ${COPY_SNAPSHOTS[*]:-(none recorded)} deleted in $COPY_REGION, and verified gone"
   rm -f "$(ami_copy_file)"
 }
 
 report_kept_copy() {
-  warn "The temporary AMI copy $(copy_field ami) in $(copy_field region) is kept (snapshots: $(copy_field snapshots)); a rerun of the same command reuses it."
-  warn "  keeping it costs about \$$AMI_KEEP_USD_PER_MONTH a month ($AMI_SNAPSHOT_GB GB of snapshot at \$$AMI_STORAGE_USD_PER_GB_MONTH per GB-month)."
-  warn "  delete it: $SCRIPT_FILE --reap --out $OUT_DIR   (or by hand: $(copy_delete_commands))"
+  local ami region
+  ami="$(copy_field ami)"; region="$(copy_field region)"
+  if $AMI_SCHEDULE_FAILED; then
+    warn "ERROR: the AMI copy $ami in $region is kept but has NO deletion schedule: delete it by hand (about \$$AMI_KEEP_USD_PER_DAY a day): $(copy_delete_commands)"
+  elif [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] && [ -n "$(copy_field delete_after)" ]; then
+    warn "The temporary AMI copy $ami in $region is kept until $(utc_text "$(copy_field delete_after)" +%Y-%m-%d) (snapshots: $(copy_field snapshots)); EventBridge Scheduler deletes it then, under the role $AMI_EXPIRY_ROLE. A run in $region reuses it, from any --out."
+    warn "  keeping it costs about \$$AMI_KEEP_USD_PER_DAY a day (about \$$AMI_KEEP_USD_PER_MONTH a month: $AMI_SNAPSHOT_GB GB at \$$AMI_STORAGE_USD_PER_GB_MONTH per GB-month)."
+    warn "  delete it earlier: $SCRIPT_FILE --reap --keep-ami-copy-days 0 --out $OUT_DIR   (or by hand: $(copy_delete_commands))"
+  else
+    warn "The temporary AMI copy $ami in $region is kept (snapshots: $(copy_field snapshots)); a rerun of the same command reuses it."
+    warn "  keeping it costs about \$$AMI_KEEP_USD_PER_MONTH a month ($AMI_SNAPSHOT_GB GB of snapshot at \$$AMI_STORAGE_USD_PER_GB_MONTH per GB-month)."
+    warn "  delete it: $SCRIPT_FILE --reap --out $OUT_DIR   (or by hand: $(copy_delete_commands))"
+  fi
 }
 
-# At the very end of a run: every frame home and every instance verified gone (the AWS-side check
-# found nothing, no termination failed, nothing stranded): the copy is deleted. Otherwise it is kept.
+# At the very end of a run the copy's schedules move to now + KEEP_AMI_COPY_DAYS (the clock starts at the
+# last render's end). The script deletes the copy itself only if every instance is verified gone (the
+# AWS-side check found nothing, no termination failed, nothing stranded) and either every frame is home
+# and --keep-ami-copy-days is 0, or the copy has no deletion schedule (it is never kept without one).
 # Only a run that has frames to wait for settles (not --deadman-test).
 settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
+  local clean=false complete=false
   [ -s "$(ami_copy_file)" ] && [ -n "${TOTAL_FRAMES:-}" ] || return 0
-  if [ "$1" -eq 0 ] && [ ! -e "$OUT_DIR/spot/terminate_failed" ] && [ -z "$(stranded_parts)" ] \
-    && [ -z "$(missing_frame_ranges "$(frames_dir)" 0 "$TOTAL_FRAMES")" ]; then
+  [ "$KEEP_AMI_COPY_DAYS" -le 0 ] || $AMI_SCHEDULE_FAILED || push_schedules || true
+  if [ "$1" -eq 0 ] && [ ! -e "$OUT_DIR/spot/terminate_failed" ] && [ -z "$(stranded_parts)" ]; then clean=true; fi
+  if [ -z "$(missing_frame_ranges "$(frames_dir)" 0 "$TOTAL_FRAMES")" ]; then complete=true; fi
+  if $clean && { $AMI_SCHEDULE_FAILED || { $complete && [ "$KEEP_AMI_COPY_DAYS" -eq 0 ]; }; }; then
     delete_ami_copy || return 1
   else
     report_kept_copy
@@ -1349,11 +1515,14 @@ settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
 
 start_ami_copy() {
   local image tags
-  emit "copying AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION (10 to 30 minutes; deleted after the render)"
+  emit "copying AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION (10 to 30 minutes; $(copy_lifetime_text))"
   # tagged at creation, the AMI and its snapshots alike: no second call that can fail or not happen
-  tags="Tags=[{Key=Project,Value=$PROJECT_TAG},{Key=MengerRun,Value=$RUN_ID},{Key=$TEMPORARY_COPY_TAG,Value=true}]"
+  tags="Tags=[{Key=Project,Value=$PROJECT_TAG},{Key=MengerRun,Value=$RUN_ID},{Key=$TEMPORARY_COPY_TAG,Value=true},{Key=SourceAmi,Value=$AMI_SOURCE_ID}"
+  [ "$KEEP_AMI_COPY_DAYS" -le 0 ] \
+    || tags+=",{Key=DeleteAfter,Value=$(utc_text $(($(now_epoch) + KEEP_AMI_COPY_DAYS * SECONDS_PER_DAY)) +%Y-%m-%d)}"
+  tags+="]"
   image="$(aws_ami ec2 copy-image --source-region "$AMI_SOURCE_REGION" --source-image-id "$AMI_SOURCE_ID" --region "$REGION" \
-    --name "$AMI_COPY_NAME_PREFIX$RUN_ID" --description "temporary copy of $AMI_SOURCE_ID for the render run $RUN_ID, deleted after the render" \
+    --name "$AMI_COPY_NAME_PREFIX$RUN_ID" --description "temporary copy of $AMI_SOURCE_ID for the render run $RUN_ID" \
     --tag-specifications "ResourceType=image,$tags" "ResourceType=snapshot,$tags" --query ImageId --output text)" \
     || fail "copying the AMI failed: $(ami_error)"
   image="$(grep -o 'ami-[0-9a-f]\+' <<< "$image" | head -n 1)" || true
@@ -1361,6 +1530,32 @@ start_ami_copy() {
   printf 'ami=%s\nregion=%s\nsnapshots=\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\n' \
     "$image" "$REGION" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$RUN_ID" "$(date +%s)" > "$(ami_copy_file)"
   AMI_COPY_ID="$image"
+  push_schedules || true   # at once, so that not even an abandoned run can leave an orphan
+}
+
+copy_lifetime_text() {
+  if [ "$KEEP_AMI_COPY_DAYS" -gt 0 ]; then
+    echo "kept $KEEP_AMI_COPY_DAYS days after the last render, deleted by EventBridge Scheduler (role $AMI_EXPIRY_ROLE)"
+  else
+    echo "deleted after the render"
+  fi
+}
+
+# An available copy of the newest registry AMI in this region, made by an earlier run (any --out), found
+# by its tags: recorded for this run. 1 if there is none.
+find_existing_copy() {
+  local found ami name tag run snapshots
+  found="$(aws_ami ec2 describe-images --owners self --region "$REGION" --filters "Name=tag:$TEMPORARY_COPY_TAG,Values=true" \
+    "Name=tag:SourceAmi,Values=$AMI_SOURCE_ID" Name=state,Values=available --query 'Images[].ImageId' --output text)" || return 1
+  ami="$(grep -o 'ami-[0-9a-f]\+' <<< "$found" | head -n 1)" || true
+  [ -n "$ami" ] || return 1
+  IFS=$'\t' read -r name tag run <<< "$(image_ownership "$REGION" "$ami")" || return 1
+  [[ "$name" == "$AMI_COPY_NAME_PREFIX"* ]] && [ "$tag" = true ] && [ -n "$run" ] && [ "$run" != None ] || return 1
+  snapshots="$(image_snapshots "$REGION" "$ami" | paste -sd,)" || return 1
+  printf 'ami=%s\nregion=%s\nsnapshots=%s\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\nseen=true\n' \
+    "$ami" "$REGION" "$snapshots" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$run" "$(date +%s)" > "$(ami_copy_file)"
+  AMI_COPY_ID="$ami"
+  emit "reusing the AMI copy $ami of an earlier run in $REGION (found by its tags)"
 }
 
 # The copy is not known to AWS yet (not seen, and younger than the grace): the describe calls
@@ -1379,6 +1574,7 @@ wait_for_ami_copy() {
       available | pending)
         [ "$(copy_field seen)" = true ] || set_copy_field seen true
         refresh_copy_snapshots || true
+        $AMI_SCHEDULE_FAILED || schedules_cover_copy || push_schedules || true   # the snapshots are known now
         [ "$state" != available ] || { emit "AMI copy $AMI_COPY_ID is available"; return 0; } ;;
       gone) copy_not_visible_yet || fail "the AMI copy $AMI_COPY_ID is gone (or never showed); see $(ami_copy_file) and look for the name $AMI_COPY_NAME_PREFIX$(copy_field run_id) in $REGION" ;;
       error*) ;;
@@ -1414,13 +1610,17 @@ reuse_recorded_copy() {
 }
 
 # Sets AMI_COPY_ID (empty when the registry has the region's AMI): reuses the recorded copy if it
-# still exists, else makes one.
+# still exists, else a copy of an earlier run found by its tags, else makes one.
 prepare_ami() {
-  AMI_COPY_ID=""
+  AMI_COPY_ID=""; AMI_SCHEDULE_FAILED=false
   $AMI_COPY_NEEDED || return 0
-  if [ -s "$(ami_copy_file)" ] && reuse_recorded_copy; then return 0; fi
-  start_ami_copy
-  wait_for_ami_copy
+  if [ -s "$(ami_copy_file)" ] && reuse_recorded_copy; then :
+  elif find_existing_copy; then :
+  else
+    start_ami_copy
+    wait_for_ami_copy
+  fi
+  push_schedules || true   # a run that uses the copy starts: its clock moves to now
 }
 
 # ---- checks before the run ----
@@ -1460,12 +1660,14 @@ preflight() {
 # ---- reports ----
 
 ami_plan_line() {
+  local until=""
   if ! $AMI_COPY_NEEDED; then
     echo "AMI: uses $REGISTRY_AMI (scripts/ami-registry.tsv, $REGION); no copy, nothing deleted"
   elif [ -s "$(ami_copy_file)" ]; then
-    echo "AMI: reuses the copy $(copy_field ami) in $REGION recorded in $(ami_copy_file), deleted after the render"
+    [ -z "$(copy_field delete_after)" ] || until=" (deleted on $(utc_text "$(copy_field delete_after)" +%Y-%m-%d))"
+    echo "AMI: reuses copy $(copy_field ami) in $REGION recorded in $(ami_copy_file)$until"
   else
-    echo "AMI: copies AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION, deleted after the render (the copy: about \$$AMI_TRANSFER_USD_PER_GB/GB between EU regions, about \$$AMI_COPY_ONCE_USD once; if frames are missing it is kept for the rerun, about \$$AMI_KEEP_USD_PER_MONTH a month)"
+    echo "AMI: copies AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION, $(copy_lifetime_text); a copy of it that is already there is reused (the copy: about \$$AMI_COPY_ONCE_USD once at \$$AMI_TRANSFER_USD_PER_GB/GB between EU regions; keeping it about \$$AMI_KEEP_USD_PER_DAY a day, \$$AMI_KEEP_USD_PER_MONTH a month)"
   fi
 }
 
