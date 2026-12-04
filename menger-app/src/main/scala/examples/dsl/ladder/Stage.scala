@@ -78,8 +78,10 @@ object Stage:
   // physical lighting (albedo * E / pi). Decided by user 2026-11-14: "3. 0.28/1.0".
   private val plinthColor = Color(0.28f, 0.27012f, 0.25035f)
   // The bounce light stands this far from the plinth's axis toward the camera, this high above the
-  // plinth's top; its light at the object's centre is this share of the sun's.
-  private val bounceRadius = 1.2f
+  // plinth's top; its light at the object's centre is this share of the sun's. Outside the plinth's
+  // edge: above the plinth it left a dark patch in a bright ring on the top (moved out, decided by
+  // user 2026-12-04: "move the bounce light out").
+  private val bounceRadius = plinthRadius + 0.2f
   private val bounceHeight = 0.15f
   private val bounceShare = 0.08f
   // 0.01 above the plinth's top cap: a bottom face on the cap itself speckles the refraction.

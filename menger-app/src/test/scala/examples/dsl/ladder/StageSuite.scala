@@ -19,3 +19,9 @@ class StageSuite extends AnyFlatSpec with Matchers:
       withClue(s"t $t: "):
         aside shouldBe 20.0 +- 0.1
         math.toDegrees(math.asin(-view.y.toDouble)) shouldBe 8.0 +- 0.1
+
+  "The bounce light" should "stand outside the plinth's edge, toward the camera" in:
+    val stage = Stage(Look.default.keyLight.direction, Stage.restDepth(DimensionLadder.topDimension))
+    val light = stage.bounceLight(1f)
+    val radius = stage.plinth.radius.getOrElse(fail("the plinth has no radius"))
+    math.hypot(light.position.x.toDouble, light.position.z.toDouble) should be > radius.toDouble
