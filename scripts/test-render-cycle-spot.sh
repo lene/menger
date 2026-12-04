@@ -1144,8 +1144,8 @@ holds copy_gone && holds no_schedules && holds [ ! -e "$KEEP/spot/ami-copy" ]; r
 reset_fake
 run_spot "$TEST_DIR/keep0" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
 expect_equal "a new copy with --keep-ami-copy-days 0: exit 0" "$RC" 0
-expect_equal "...no scheduler call, no DeleteAfter tag, the copy deleted after the render" \
-    "$(grep -c '^aws scheduler' "$FAKE_DIR/events") $(grep -c 'DeleteAfter' "$FAKE_DIR/events") $(deletions)" "0 0 1 1"
+expect_equal "...no schedule made, read or moved, no DeleteAfter tag, the copy deleted after the render (and its schedule names tried, none exists)" \
+    "$(grep '^aws scheduler' "$FAKE_DIR/events" | grep -vc 'delete-schedule') $(grep -c 'DeleteAfter' "$FAKE_DIR/events") $(deletions) $(sched_calls delete-schedule)" "0 0 1 1 2"
 
 # the snapshot's schedule is made as soon as its id is known (the first look at the copy), the AMI's right after copy-image
 reset_fake
@@ -1328,6 +1328,37 @@ touch "$FAKE_DIR/scheduler_role_missing"; echo "1.400000" > "$FAKE_DIR/error_at"
 AMI_REGISTRY="$TEST_DIR/registry-dead.tsv" run_spot "$TEST_DIR/dead-row" --instances 2 --region eu-west-3 --max-attempts 1
 expect_equal "a registry row whose AMI is unknown to AWS, an incomplete render, no schedule: exit 1" "$RC" 1
 holds [ "$(deletions)" = "1 1" ] && holds copy_gone; report "...the copy is deleted (the lookup of that row is not taken for a failure in the exit trap)" $?
+
+# fourth review: a guard lookup that fails is not a verdict about the record
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"; touch "$FAKE_DIR/aws_registry_lookup_fails"
+run_spot "$TEST_DIR/lookup-fails" --instances 2 --region eu-west-3
+grep -qF "verified deletion schedule" <<< "$RUN_OUT" && grep -qF "could not ask AWS" <<< "$RUN_OUT" && holds [ "$(sched_calls create-schedule)" -eq 0 ]
+report "the checks before scheduling cannot ask AWS: the run's own copy counts as unscheduled, loudly, and gets no schedule" $?
+grep -qF "aws ec2 deregister-image --region eu-west-3 --image-id ami-c0ffee1" <<< "$RUN_OUT" && ! grep -qF "(none:" <<< "$RUN_OUT"; report "...and the by-hand delete commands are printed for it" $?
+holds copy_exists && holds [ "$(deletions)" = "0 0" ]; report "...the copy is kept (the deletion guard fails closed as well), nothing deleted" $?
+
+# a copy found by tag whose push fails while the instances cannot be verified gone: --reap must not call it scheduled
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"
+run_spot "$TEST_DIR/found-first" --instances 2 --region eu-west-3
+touch "$FAKE_DIR/scheduler_role_missing" "$FAKE_DIR/fail_terminate"
+run_spot "$TEST_DIR/found-second" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "a found copy, no schedule can be made, the terminations fail: exit 1" "$RC" 1
+grep -qx "ami=ami-c0ffee1" "$TEST_DIR/found-second/spot/ami-copy" && ! grep -q '^schedules=' "$TEST_DIR/found-second/spot/ami-copy"; report "...its record claims no schedule" $?
+rm -f "$FAKE_DIR/scheduler_role_missing" "$FAKE_DIR/fail_terminate"
+run_reap "$TEST_DIR/found-second"
+expect_equal "--reap: exit 0" "$RC" 0
+! grep -qF "left to its schedule" <<< "$RUN_OUT" && ! grep -qF "invalid date" <<< "$RUN_OUT" && holds copy_gone && holds no_schedules
+report "...it deletes the unscheduled copy (and the schedules of the earlier run), it does not say it is left to a schedule" $?
+# a record with schedule names but no verified date is unscheduled too
+reset_fake
+fake_copy ami-c0ffee5 snap-c0ffee5 eu-west-3 r5
+write_record "$TEST_DIR/no-date" ami-c0ffee5 eu-west-3 snap-c0ffee5 r5
+echo "schedules=menger-ami-copy-ami-c0ffee5" >> "$TEST_DIR/no-date/spot/ami-copy"
+run_reap "$TEST_DIR/no-date"
+grep -qF "has no verified deletion schedule: deleting it now" <<< "$RUN_OUT" && ! grep -qF "left to its schedule" <<< "$RUN_OUT" && holds [ "$(deletions)" = "1 1" ]
+report "--reap of a record that names schedules but has no date: no empty date is printed, the copy is deleted" $?
 
 # ---- the exits: INT, HUP, TERM, a signal during a launch, kill -9, a dead worker ----
 

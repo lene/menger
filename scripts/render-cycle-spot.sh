@@ -1144,9 +1144,10 @@ reap() {
   aws_backstop || backstop=$?   # leftovers found and ended (1) are what --reap is for
   [ "$backstop" -ne 2 ] || failed=1
   if [ "$failed" -eq 0 ] && [ "$backstop" -eq 0 ]; then
-    if [ -n "$(copy_field schedules)" ] && [ "$KEEP_AMI_COPY_DAYS" -gt 0 ]; then
+    if [ -n "$(copy_field schedules)" ] && [ -n "$(copy_field delete_after)" ] && [ "$KEEP_AMI_COPY_DAYS" -gt 0 ]; then
       emit "The AMI copy $(copy_field ami) is left to its schedule: EventBridge Scheduler deletes it on $(utc_text "$(copy_field delete_after)" +%Y-%m-%d). To delete it now: $SCRIPT_FILE --reap --keep-ami-copy-days 0 --out $OUT_DIR"
     else
+      [ -z "$(copy_field ami)" ] || [ "$KEEP_AMI_COPY_DAYS" -le 0 ] || emit "The AMI copy $(copy_field ami) has no verified deletion schedule: deleting it now"
       delete_ami_copy || failed=1
     fi
   elif [ -s "$(ami_copy_file)" ]; then
@@ -1174,7 +1175,7 @@ set_copy_field() { # set_copy_field <name> <value>
 
 # COPY_AMI, COPY_REGION, COPY_RUN and the array COPY_SNAPSHOTS: what spot/ami-copy records
 load_copy_record() {
-  COPY_REFUSED=false
+  COPY_REFUSED=false; GUARD_LOOKUP_FAILED=false
   COPY_AMI="$(copy_field ami)"; COPY_REGION="$(copy_field region)"; COPY_RUN="$(copy_field run_id)"
   COPY_SNAPSHOTS=()
   IFS=, read -r -a COPY_SNAPSHOTS <<< "$(copy_field snapshots)" || true
@@ -1260,8 +1261,9 @@ protected_ids() {
 }
 
 COPY_REFUSED=false   # the record named ids that are not a copy of this script: no delete commands are printed for it
-refuse_copy() { # refuse_copy <reason>
-  COPY_REFUSED=true
+GUARD_LOOKUP_FAILED=false   # the checks could not ask AWS (expired token, a missing permission): not a verdict about the record
+refuse_copy() { # refuse_copy <reason> [lookup]: with "lookup" the reason is that AWS could not be asked
+  if [ "${2:-}" = lookup ]; then GUARD_LOOKUP_FAILED=true; else COPY_REFUSED=true; fi
   warn "REFUSED: $1; nothing is deleted and the copy is not used. $(ami_copy_file) (if there is one) is kept: fix it or remove it by hand."
   return 1
 }
@@ -1269,7 +1271,7 @@ refuse_copy() { # refuse_copy <reason>
 # 1, with a message, if the record names an id of the registry or the project's AMI or snapshot.
 refuse_protected_copy() {
   local id protected
-  protected="$(protected_ids)" || { refuse_copy "the snapshots of the registry's AMIs could not be looked up, so what is protected is not known"; return 1; }
+  protected="$(protected_ids)" || { refuse_copy "the snapshots of the registry's AMIs could not be looked up, so what is protected is not known" lookup; return 1; }
   for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do
     if grep -qxF -- "$id" <<< "$protected"; then refuse_copy "$id belongs to the registry or is the project's AMI"; return 1; fi
   done
@@ -1295,7 +1297,7 @@ refuse_foreign_copy() {
   done
   if [ "$(image_state "$COPY_REGION" "$COPY_AMI")" != gone ]; then
     IFS=$'\t' read -r name tag run <<< "$(image_ownership "$COPY_REGION" "$COPY_AMI")" \
-      || { refuse_copy "the name and tags of $COPY_AMI could not be read"; return 1; }
+      || { refuse_copy "the name and tags of $COPY_AMI could not be read" lookup; return 1; }
     [[ "$name" == "$AMI_COPY_NAME_PREFIX"* ]] && [ "$tag" = true ] && [ "$run" = "$COPY_RUN" ] \
       || { refuse_copy "$COPY_AMI is not a copy made by this script (name '$name', $TEMPORARY_COPY_TAG '$tag', MengerRun '$run', recorded run '$COPY_RUN')"; return 1; }
   fi
@@ -1405,7 +1407,11 @@ push_schedules() {
   local expiry role id
   [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] || return 0
   load_copy_record
-  refuse_protected_copy && refuse_foreign_copy || return 1   # only a copy of this script gets schedules; a refused record is kept as it is
+  if ! { refuse_protected_copy && refuse_foreign_copy; }; then   # only a copy of this script gets schedules; a refused record is kept as it is
+    # but a lookup that failed says nothing about the record: this run's copy has no schedule then
+    ! $GUARD_LOOKUP_FAILED || schedule_failed "the checks before scheduling could not ask AWS, so $COPY_AMI got no schedule"
+    return 1
+  fi
   expiry=$(($(now_epoch) + KEEP_AMI_COPY_DAYS * SECONDS_PER_DAY))
   role="$(expiry_role_arn)" || { schedule_failed "the account id for the role $AMI_EXPIRY_ROLE could not be read: $(ami_error)"; return 1; }
   for id in "${COPY_SNAPSHOTS[@]}" "$COPY_AMI"; do   # the snapshots first: the AMI is never scheduled later than one of them
@@ -1431,7 +1437,6 @@ schedule_failed() {
 # The schedules of a copy that is deleted by the script: gone with it (not found is fine).
 delete_copy_schedules() {
   local id
-  [ -n "$(copy_field schedules)" ] || [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] || return 0   # one may exist that was made but not checked
   for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do
     aws_ami scheduler delete-schedule --region "$COPY_REGION" --name "$(schedule_name "$id")" > /dev/null \
       || not_found_error || warn "WARNING: could not delete the schedule $(schedule_name "$id") ($(ami_error))"
@@ -1519,7 +1524,7 @@ settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
   if [ "$1" -eq 0 ] && [ ! -e "$OUT_DIR/spot/terminate_failed" ] && [ -z "$(stranded_parts)" ]; then clean=true; fi
   if [ -z "$(missing_frame_ranges "$(frames_dir)" 0 "$TOTAL_FRAMES")" ]; then complete=true; fi
   if $clean && { $AMI_SCHEDULE_FAILED || { $complete && [ "$KEEP_AMI_COPY_DAYS" -eq 0 ]; }; }; then
-    delete_ami_copy || return 1
+    delete_ami_copy || { report_kept_copy; return 1; }
   else
     report_kept_copy
   fi
@@ -1561,7 +1566,7 @@ copy_lifetime_text() {
 # An available copy of the newest registry AMI in this region, made by an earlier run (any --out), found
 # by its tags: recorded for this run. 1 if there is none.
 find_existing_copy() {
-  local found ami name tag run snapshots names id
+  local found ami name tag run snapshots
   found="$(aws_ami ec2 describe-images --owners self --region "$REGION" --filters "Name=tag:$TEMPORARY_COPY_TAG,Values=true" \
     "Name=tag:SourceAmi,Values=$AMI_SOURCE_ID" Name=state,Values=available --query 'Images[].ImageId' --output text)" || return 1
   ami="$(grep -o 'ami-[0-9a-f]\+' <<< "$found" | head -n 1)" || true
@@ -1571,10 +1576,8 @@ find_existing_copy() {
   snapshots="$(image_snapshots "$REGION" "$ami" | paste -sd,)" || return 1
   COPY_AMI="$ami"; COPY_REGION="$REGION"; COPY_RUN="$run"; IFS=, read -r -a COPY_SNAPSHOTS <<< "$snapshots" || true
   refuse_protected_copy && refuse_foreign_copy || { COPY_REFUSED=false; return 1; }   # as for a recorded copy, before it is used; the candidate is not this run's
-  # the names its schedules have if an earlier run made them (they are deleted with the copy; verified by the push)
-  names="$(for id in "$ami" "${COPY_SNAPSHOTS[@]}"; do schedule_name "$id"; done | paste -sd,)"
-  printf 'ami=%s\nregion=%s\nsnapshots=%s\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\nseen=true\nschedules=%s\n' \
-    "$ami" "$REGION" "$snapshots" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$run" "$(date +%s)" "$names" > "$(ami_copy_file)"
+  printf 'ami=%s\nregion=%s\nsnapshots=%s\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\nseen=true\n' \
+    "$ami" "$REGION" "$snapshots" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$run" "$(date +%s)" > "$(ami_copy_file)"
   AMI_COPY_ID="$ami"
   emit "reusing the AMI copy $ami of an earlier run in $REGION (found by its tags)"
 }
