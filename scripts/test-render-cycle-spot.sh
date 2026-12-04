@@ -255,6 +255,15 @@ case "$*" in
       echo "An error occurred (ValidationException) when calling the CreateSchedule operation: The execution role you provide must allow AWS EventBridge Scheduler to assume the role." >&2; exit 254
     fi
     dir="$FAKE_DIR/schedules/$region/$name"
+    case "$name" in menger-ami-copy-snap-*)   # snapshot schedules only: a create that fails; updates that work N times and then fail
+      case "$*" in *create-schedule*) [ ! -e "$FAKE_DIR/scheduler_snap_create_fails" ] || { echo "An error occurred (ThrottlingException) when calling the CreateSchedule operation: Rate exceeded" >&2; exit 254; } ;; esac
+      if [ -e "$FAKE_DIR/scheduler_snap_updates_ok" ]; then
+        case "$*" in *update-schedule*)
+          left="$(cat "$FAKE_DIR/scheduler_snap_updates_ok")"
+          [ "$left" -gt 0 ] || { echo "An error occurred (ThrottlingException) when calling the UpdateSchedule operation: Rate exceeded" >&2; exit 254; }
+          echo $((left - 1)) > "$FAKE_DIR/scheduler_snap_updates_ok" ;; esac
+      fi ;;
+    esac
     case "$*" in
       *create-schedule*)
         [ ! -e "$FAKE_DIR/scheduler_create_fails" ] || { echo "An error occurred (InternalFailure) when calling the CreateSchedule operation" >&2; exit 254; }
@@ -268,8 +277,9 @@ case "$*" in
     case "$*" in
       *Target.Arn*)
         shown="$(cat "$dir/expr")"; [ ! -e "$FAKE_DIR/scheduler_get_wrong" ] || shown="at(1999-01-01T00:00:00)"
-        printf '%s\t%s\t%s\t%s\n' "$shown" "$(sed -n 's/.*"Arn":"\([^"]*\)".*/\1/p' "$dir/target")" "$(sed -n 's/.*"RoleArn":"\([^"]*\)".*/\1/p' "$dir/target")" \
-          "$(sed -n 's/.*"Input":"\(.*\)"}$/\1/p' "$dir/target" | sed 's/\\"/"/g')" ;;
+        shown_role="$(sed -n 's/.*"RoleArn":"\([^"]*\)".*/\1/p' "$dir/target")"; [ ! -e "$FAKE_DIR/scheduler_get_wrong_role" ] || shown_role="arn:aws:iam::1:role/other"
+        shown_input="$(sed -n 's/.*"Input":"\(.*\)"}$/\1/p' "$dir/target" | sed 's/\\"/"/g')"; [ ! -e "$FAKE_DIR/scheduler_get_wrong_input" ] || shown_input='{"ImageId":"ami-other"}'
+        printf '%s\t%s\t%s\t%s\n' "$shown" "$(sed -n 's/.*"Arn":"\([^"]*\)".*/\1/p' "$dir/target")" "$shown_role" "$shown_input" ;;
       *) echo "$name" ;;
     esac ;;
   *scheduler*delete-schedule*)
@@ -300,8 +310,10 @@ case "$*" in
     wanted="$(echo "$*" | sed -n 's/.*Name=tag:SourceAmi,Values=\([^ ]*\).*/\1/p')"
     for dir in "$FAKE_DIR"/amis/*/; do
       [ -d "$dir" ] || continue
-      if [ -e "$dir/temporary" ] && [ "$(cat "$dir/region")" = "$region" ] && [ "$(cat "$dir/source" 2> /dev/null)" = "$wanted" ] \
-        && [ "$(cat "$dir/pending_left")" = 0 ] && [ ! -e "$FAKE_DIR/ami_failed" ]; then printf '%s\t' "$(basename "$dir")"; fi
+      if [ -e "$dir/temporary" ] && [ "$(cat "$dir/region")" = "$region" ] && [ "$(cat "$dir/source" 2> /dev/null)" = "$wanted" ]; then
+        case "$*" in *Name=state,Values=available*) [ "$(cat "$dir/pending_left")" = 0 ] && [ ! -e "$FAKE_DIR/ami_failed" ] || continue ;; esac   # only if asked for
+        printf '%s\t' "$(basename "$dir")"
+      fi
     done
     echo ;;
   *describe-images*)
@@ -404,7 +416,7 @@ frame_names() { (cd "$1/frames" && ls) | paste -sd' '; }
 frame_comment() { identify -format '%c' "$1"; }
 ALL_FRAMES="$(printf 'f_%05d.png ' $(seq 0 39))"
 reset_fake() {
-    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,launch_fulfilled,fake_no_creds,aws_wait_hangs,aws_notfound,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances,amis,snapshots,ami_counter,ami_pending_polls,ami_copy_fails,ami_failed,ami_notfound_polls,delete_snapshot_fails,aws_stderr_noise,ami_copy_tag_fails,aws_registry_lookup_fails,schedules,scheduler_role_missing,scheduler_create_fails,scheduler_get_wrong,clock_advance}
+    rm -rf "$FAKE_DIR/events" "$FAKE_DIR/calls" "$FAKE_DIR"/{error_at,die_at,hang_at,hang_for,slow_at,died,hanging,live_instances,stripped_tags,leave_instance,aws_terminate_ignored,aws_request_state,launch_fulfilled,fake_no_creds,aws_wait_hangs,aws_notfound,fail_terminate,launch_delay,aws_state,aws_requests,aws_instances,amis,snapshots,ami_counter,ami_pending_polls,ami_copy_fails,ami_failed,ami_notfound_polls,delete_snapshot_fails,aws_stderr_noise,ami_copy_tag_fails,aws_registry_lookup_fails,schedules,scheduler_role_missing,scheduler_create_fails,scheduler_get_wrong,scheduler_get_wrong_role,scheduler_get_wrong_input,scheduler_snap_create_fails,scheduler_snap_updates_ok,clock_advance}
     rm -f "$FAKE_DIR"/fail_launch_* "$FAKE_DIR"/rsync_fail_*
 }
 wait_until() { # wait_until <seconds> <command...>
@@ -1135,26 +1147,27 @@ expect_equal "a new copy with --keep-ami-copy-days 0: exit 0" "$RC" 0
 expect_equal "...no scheduler call, no DeleteAfter tag, the copy deleted after the render" \
     "$(grep -c '^aws scheduler' "$FAKE_DIR/events") $(grep -c 'DeleteAfter' "$FAKE_DIR/events") $(deletions)" "0 0 1 1"
 
-# the snapshot's schedule is made as soon as its id is known, while the copy is still pending
+# the snapshot's schedule is made as soon as its id is known (the first look at the copy), the AMI's right after copy-image
 reset_fake
-echo "$T0" > "$SPOT_NOW_FILE"; echo 2 > "$FAKE_DIR/ami_pending_polls"
+echo "$T0" > "$SPOT_NOW_FILE"; echo 8 > "$FAKE_DIR/ami_pending_polls"
 run_spot "$TEST_DIR/keep-pending" --instances 2 --region eu-west-3
+first_refresh="$(grep -n 'describe-images --region eu-west-3 --image-ids ami-c0ffee1 .*BlockDeviceMappings' "$FAKE_DIR/events" | head -n 1 | cut -d: -f1)"   # the first look at the copy while waiting
 snapshot_create="$(grep -n '^aws scheduler create-schedule.*menger-ami-copy-snap-c0ffee1' "$FAKE_DIR/events" | head -n 1 | cut -d: -f1)"
-third_poll="$(grep -n 'describe-images.*Images\[0\].State' "$FAKE_DIR/events" | sed -n 3p | cut -d: -f1)"
-holds [ -n "$snapshot_create" ] && holds [ "$snapshot_create" -lt "$third_poll" ]
-report "a copy that is pending for two polls: the snapshot's schedule is made before the wait ends" $?
 ami_create="$(grep -n '^aws scheduler create-schedule.*menger-ami-copy-ami-c0ffee1' "$FAKE_DIR/events" | head -n 1 | cut -d: -f1)"
-first_poll="$(grep -n 'describe-images.*Images\[0\].State' "$FAKE_DIR/events" | head -n 1 | cut -d: -f1)"
-holds [ -n "$ami_create" ] && holds [ "$ami_create" -lt "$first_poll" ]
-report "...and the AMI's right after copy-image, before the first look at the copy's state (an abandoned run leaves no orphan)" $?
+polls_after="$(awk -v from="$snapshot_create" '/^launch /{ exit } NR > from && /describe-images --region eu-west-3 --image-ids ami-c0ffee1 .*State/{ n++ } END { print n + 0 }' "$FAKE_DIR/events")"
+holds [ -n "$snapshot_create" ] && holds [ "$polls_after" -ge 3 ]
+report "a copy that stays pending for a while: the snapshot's schedule is made at the first look at it, not when the wait ends (the copy was looked at $polls_after times after)" $?
+holds [ -n "$ami_create" ] && holds [ "$ami_create" -lt "$first_refresh" ]
+report "...and the AMI's right after copy-image, before the first look at the copy (an abandoned run leaves no orphan)" $?
 
 # no schedule: never keep a copy without one: it is deleted after the render, complete or not
-for failure in scheduler_role_missing scheduler_create_fails scheduler_get_wrong; do
+for failure in scheduler_role_missing scheduler_create_fails scheduler_get_wrong scheduler_get_wrong_role scheduler_get_wrong_input; do
     reset_fake
     touch "$FAKE_DIR/$failure"
     run_spot "$TEST_DIR/noschedule-$failure" --instances 2 --region eu-west-3
     expect_equal "$failure: the run still ends well: exit 0" "$RC" 0
-    grep -qF "has NO deletion schedule" <<< "$RUN_OUT" && grep -qF "it is deleted right after the render" <<< "$RUN_OUT"; report "...it says so loudly" $?
+    grep -qF "verified deletion schedule" <<< "$RUN_OUT" && grep -qF "the copy is deleted right after the render" <<< "$RUN_OUT"; report "...it says so loudly" $?
+    case "$failure" in scheduler_get_wrong*) grep -qF "AWS shows the schedule as" <<< "$RUN_OUT" && grep -qF "was set" <<< "$RUN_OUT"; report "...and what differed" $? ;; esac
     holds [ "$(deletions)" = "1 1" ] && holds copy_gone && holds no_schedules; report "...and the copy is deleted after the render (no schedule is left either)" $?
 done
 reset_fake
@@ -1210,6 +1223,111 @@ report "--dry-run: the plan says how long the copy is kept and who deletes it" $
 holds [ ! -e "$FAKE_DIR/events" ]; report "...it called no aws (no scheduler, no copy-image)" $?
 run_spot "$TEST_DIR/dry-keep0" --dry-run --region eu-west-3 --keep-ami-copy-days 0
 grep -qF "to eu-west-3, deleted after the render" <<< "$RUN_OUT"; report "--dry-run with --keep-ami-copy-days 0: deleted after the render" $?
+
+# third review: any id without a verified schedule is the fallback, not only the AMI
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"; touch "$FAKE_DIR/scheduler_snap_create_fails"
+run_spot "$TEST_DIR/snap-create-fails" --instances 2 --region eu-west-3
+expect_equal "the snapshot's schedule cannot be made (the AMI's can): exit 0" "$RC" 0
+grep -qF "verified deletion schedule" <<< "$RUN_OUT" && ! grep -qF "kept until" <<< "$RUN_OUT"; report "...it says so, and nowhere that the copy is kept until a date" $?
+holds [ "$(deletions)" = "1 1" ] && holds copy_gone && holds no_schedules; report "...the copy is deleted after the render, with its AMI schedule" $?
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"; echo 1 > "$FAKE_DIR/scheduler_snap_updates_ok"
+run_spot "$TEST_DIR/snap-update-fails" --instances 2 --region eu-west-3
+expect_equal "the snapshot's schedule cannot be moved at the end of the run (the AMI's can): exit 0" "$RC" 0
+grep -qF "verified deletion schedule" <<< "$RUN_OUT" && ! grep -qF "kept until" <<< "$RUN_OUT"; report "...it says so, and nowhere that the copy is kept until a date" $?
+holds [ "$(deletions)" = "1 1" ] && holds copy_gone && holds no_schedules; report "...the copy is deleted after the render" $?
+holds [ "$(sched_calls update-schedule)" -ge 3 ]; report "...(the first move, at the start, worked; the one at the end did not)" $?
+
+# the AMI is moved after the snapshots, so that a failure never leaves it scheduled later than one of them
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"; echo "$DAY" > "$FAKE_DIR/clock_advance"; echo 1 > "$FAKE_DIR/scheduler_snap_updates_ok"; touch "$FAKE_DIR/fail_terminate"
+run_spot "$TEST_DIR/snap-first" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "the snapshot's schedule cannot be moved and the terminations fail (the copy stays): exit 1" "$RC $(deletions)" "1 0 0"
+expect_equal "...the AMI's schedule stayed an hour before the snapshot's, it was not moved past it" \
+    "$(sched_expr ami-c0ffee1)" "$(at_text $(($(date -u -d "$(sched_expr snap-c0ffee1 | sed 's/^at(//;s/)$//')Z" +%s) - 3600)))"
+
+# the fallback deletes only once every instance is verified gone
+fail_schedule() { AMI_SCHEDULE_FAILED=true; }
+fail_and_terminate_failed() { AMI_SCHEDULE_FAILED=true; : > "$SETTLE_DIR/spot/terminate_failed"; }
+fail_and_stranded() { AMI_SCHEDULE_FAILED=true; echo i-1 > "$SETTLE_DIR/spot/part_0.stranded"; }
+settle_case fallback-clean 0 fail_schedule
+holds [ "$SETTLE_RC" -eq 0 ] && holds [ "$(deletions)" = "1 1" ]; report "settle with a missing schedule, instances verified gone, a frame missing: the copy is deleted" $?
+settle_case fallback-leftovers 1 fail_schedule
+holds settle_kept && grep -qF "NO deletion schedule" "$SETTLE_DIR/out"; report "settle with a missing schedule, the AWS-side check found leftovers: the copy is kept, loudly" $?
+settle_case fallback-termination 0 fail_and_terminate_failed
+holds settle_kept; report "settle with a missing schedule, a termination failed: the copy is kept" $?
+settle_case fallback-stranded 0 fail_and_stranded
+holds settle_kept; report "settle with a missing schedule, frames stranded: the copy is kept" $?
+KEEP_AMI_COPY_DAYS=14
+
+# a run's schedules move to its end whether or not the render was complete and the instances verified gone
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"; echo "$DAY" > "$FAKE_DIR/clock_advance"; echo "1.400000" > "$FAKE_DIR/error_at"
+run_spot "$TEST_DIR/end-incomplete" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "an incomplete render: exit 1" "$RC" 1
+expect_equal "...its schedules are moved to the end of the render + 14 days" "$(sched_expr ami-c0ffee1)" "$(at_text $(($(cat "$SPOT_NOW_FILE") + 14 * DAY)))"
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"; echo "$DAY" > "$FAKE_DIR/clock_advance"; touch "$FAKE_DIR/fail_terminate"
+run_spot "$TEST_DIR/end-unclean" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "terminations that fail: exit 1" "$RC" 1
+expect_equal "...its schedules are moved to the end of the render + 14 days all the same" "$(sched_expr ami-c0ffee1)" "$(at_text $(($(cat "$SPOT_NOW_FILE") + 14 * DAY)))"
+holds [ "$(deletions)" = "0 0" ]; report "...and the copy is not deleted" $?
+
+# a tagged copy that is not available is not found; one that is, with --keep-ami-copy-days 0, goes with its schedules
+reset_fake
+fake_copy ami-c0ffeef snap-c0ffeef eu-west-3 r9 menger-ami-copy-r9 true ami-01deaa78f9f013083
+echo 1 > "$FAKE_DIR/amis/ami-c0ffeef/pending_left"
+run_spot "$TEST_DIR/found-pending" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
+expect_equal "a tagged copy that is still pending is there: exit 0" "$RC" 0
+expect_equal "...it is not used: a copy is made and used" "$(copy_events copy-image) $(launches_with "--ami-id ami-c0ffee1")" "1 2"
+reset_fake
+run_spot "$TEST_DIR/by-tag-first" --instances 2 --region eu-west-3
+mkdir -p "$TEST_DIR/by-tag-second"
+run_spot "$TEST_DIR/by-tag-second" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
+expect_equal "a run with --keep-ami-copy-days 0 that finds a copy by its tags: exit 0" "$RC" 0
+holds copy_gone && holds no_schedules; report "...it deletes the copy and the schedules another run made" $?
+
+# the guards of push_schedules: a record edited to the registry's AMI gets no schedule
+reset_fake
+echo "$T0" > "$SPOT_NOW_FILE"
+EDITED="$TEST_DIR/edited"
+run_spot "$EDITED" --instances 2 --region eu-west-3
+write_record "$EDITED" ami-01deaa78f9f013083 eu-west-3 snap-0744e2682a8089336 x
+: > "$FAKE_DIR/events"
+run_spot "$EDITED" --instances 2 --region eu-west-3
+grep -qF "REFUSED" <<< "$RUN_OUT" && holds [ "$(grep -c '^aws scheduler.*\(ami-01deaa78f9f013083\|snap-0744e2682a8089336\)' "$FAKE_DIR/events")" -eq 0 ] \
+    && holds [ "$(grep -c '^aws ec2 create-tags.*\(ami-01deaa78f9f013083\|snap-0744e2682a8089336\)' "$FAKE_DIR/events")" -eq 0 ]
+report "a record edited to the registry's AMI and snapshot, every frame home: refused, no schedule, no tag" $?
+! grep -q "deregister-image --region eu-west-3 .*ami-01deaa78f9f013083" <<< "$RUN_OUT"; report "...and the output offers no command that would delete them" $?
+
+# a recorded copy of another source AMI than the registry's newest is not used
+reset_fake
+fake_copy ami-c0ffee3 snap-c0ffee3 eu-west-3 r3
+write_record "$TEST_DIR/old-source" ami-c0ffee3 eu-west-3 snap-c0ffee3 r3 "$(date +%s)"
+sed -i 's/^source_ami=.*/source_ami=ami-older/' "$TEST_DIR/old-source/spot/ami-copy"
+echo seen=true >> "$TEST_DIR/old-source/spot/ami-copy"
+printf 'region=eu-west-3\nzones=\nprofile=\ninstance_type=g4dn.xlarge\nmax_price=0.5\n' > "$TEST_DIR/old-source/spot/target"
+run_spot "$TEST_DIR/old-source" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
+expect_equal "a recorded copy of an older AMI: exit 1, nothing launched" "$RC $(events launch)" "1 0"
+grep -qF "the registry's newest AMI is ami-01deaa78f9f013083" <<< "$RUN_OUT"; report "...it says why" $?
+
+# the days: decimal, and not 1
+run_spot "$TEST_DIR/days-014" --dry-run --region eu-west-3 --keep-ami-copy-days 014
+grep -qF "kept 14 days after" <<< "$RUN_OUT"; report "--keep-ami-copy-days 014 is fourteen days" $?
+run_spot "$TEST_DIR/days-08" --dry-run --region eu-west-3 --keep-ami-copy-days 08
+grep -qF "kept 8 days after" <<< "$RUN_OUT"; report "--keep-ami-copy-days 08 is eight days (not an octal error)" $?
+expect_usage_error "--keep-ami-copy-days 1" "--keep-ami-copy-days 1 is too short" --out "$TEST_DIR/o" --seconds 4 --keep-ami-copy-days 1
+run_spot "$TEST_DIR/days-2" --dry-run --region eu-west-3 --keep-ami-copy-days 2
+expect_equal "--keep-ami-copy-days 2 is accepted" "$RC" 0
+
+# the cleanup trap's status must not leak into the lookups: a registry row of an AMI AWS does not know, in a run that ends with exit 1
+printf '%s\neu-west-2\tami-0dead000\tgone\t2026-10-01T00:00:00Z\n' "$(cat "$TEST_DIR/registry.tsv")" > "$TEST_DIR/registry-dead.tsv"
+reset_fake
+touch "$FAKE_DIR/scheduler_role_missing"; echo "1.400000" > "$FAKE_DIR/error_at"
+AMI_REGISTRY="$TEST_DIR/registry-dead.tsv" run_spot "$TEST_DIR/dead-row" --instances 2 --region eu-west-3 --max-attempts 1
+expect_equal "a registry row whose AMI is unknown to AWS, an incomplete render, no schedule: exit 1" "$RC" 1
+holds [ "$(deletions)" = "1 1" ] && holds copy_gone; report "...the copy is deleted (the lookup of that row is not taken for a failure in the exit trap)" $?
 
 # ---- the exits: INT, HUP, TERM, a signal during a launch, kill -9, a dead worker ----
 

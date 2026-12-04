@@ -45,7 +45,8 @@
 #                  with another type or cap is refused. --price-per-hour is only the estimate
 #   --keep-ami-copy-days N  how long the temporary AMI copy of another region is kept after the last
 #                  render (default 14; see "Another region"). 0: deleted right after a complete
-#                  render. Not stamped: it may change between runs
+#                  render; 1 is refused (a render takes hours: 0 or at least 2). Not stamped: it may
+#                  change between runs
 #   --sync-seconds S  bring the finished frames home every S seconds (default 60): an
 #                  interruption loses at most the chunk being rendered and S seconds of finished ones
 #   --max-attempts N  launches per part (default 3, --retry-delay S apart): a part whose instance
@@ -104,7 +105,8 @@
 # known. When a run that uses the copy starts, and when it ends (complete or not), the schedules and the
 # DeleteAfter tag move to now + 14 days: the clock starts at the last render's end. If a schedule cannot
 # be made or checked (the role is missing...) the copy is deleted by the script right after the render
-# and the output says so: a copy is never kept without a schedule. Costs: about $0.044 a day to keep
+# and the output says so: a copy is never kept with a missing schedule (any id's; if the instances are
+# not verified gone it is kept and the output says to delete it by hand). Costs: about $0.044 a day to keep
 # it (about $1.33 a month).
 #
 # The script deletes the copy itself (deregister, delete the snapshots, delete the schedules, all
@@ -121,6 +123,10 @@
 # Needs: ssh and rsync; terraform and AWS credentials (via nvidia-spot.sh); a spot vCPU quota
 # for N x 4 vCPUs of G instances (a warning if it can be read and is less); the AMI of
 # scripts/ami-registry.tsv in --region (or the permission to copy it there); free disk space for the frames.
+# For another region the AWS user needs ec2:CopyImage, DescribeImages, DescribeSnapshots, CreateTags,
+# DeregisterImage, DeleteSnapshot, sts:GetCallerIdentity, scheduler:CreateSchedule, GetSchedule,
+# UpdateSchedule, DeleteSchedule and iam:PassRole on the role menger-ami-copy-expiry (a refusal shows as
+# the loud fallback: the copy is deleted after the render).
 # Environment (for the offline test): AMI_REGISTRY (default scripts/ami-registry.tsv), SPOT_LAUNCHER (default scripts/nvidia-spot.sh), AWS_CLI
 # (default aws), SPOT_TRANSPORT=ssh|local (local: an instance is a directory that serves as its
 # home), and the timings named at the top of the script.
@@ -270,7 +276,9 @@ parse_option() {
     --keep-ami-copy-days)
       need_values 1 "$@"
       [[ "$2" =~ ^[0-9]+$ ]] || die_usage "--keep-ami-copy-days must be a number of days (0: delete right after the render), got '$2'"
-      KEEP_AMI_COPY_DAYS="$2" ;;
+      KEEP_AMI_COPY_DAYS=$((10#$2))   # decimal: 014 is fourteen
+      [ "$KEEP_AMI_COPY_DAYS" -ne 1 ] \
+        || die_usage "--keep-ami-copy-days 1 is too short: 0 (delete after the render) or at least 2 (a render on 4 instances takes about 6 hours of wall time; the clock moves at its start and end only)" ;;
     --instance-type)
       need_values 1 "$@"
       [[ "$2" =~ ^[a-z0-9]+\.[a-z0-9]+$ ]] || die_usage "--instance-type must look like g4dn.xlarge, got '$2'"
@@ -1166,6 +1174,7 @@ set_copy_field() { # set_copy_field <name> <value>
 
 # COPY_AMI, COPY_REGION, COPY_RUN and the array COPY_SNAPSHOTS: what spot/ami-copy records
 load_copy_record() {
+  COPY_REFUSED=false
   COPY_AMI="$(copy_field ami)"; COPY_REGION="$(copy_field region)"; COPY_RUN="$(copy_field run_id)"
   COPY_SNAPSHOTS=()
   IFS=, read -r -a COPY_SNAPSHOTS <<< "$(copy_field snapshots)" || true
@@ -1250,7 +1259,9 @@ protected_ids() {
   done
 }
 
+COPY_REFUSED=false   # the record named ids that are not a copy of this script: no delete commands are printed for it
 refuse_copy() { # refuse_copy <reason>
+  COPY_REFUSED=true
   warn "REFUSED: $1; nothing is deleted and the copy is not used. $(ami_copy_file) (if there is one) is kept: fix it or remove it by hand."
   return 1
 }
@@ -1306,6 +1317,7 @@ refresh_copy_snapshots() {
 
 copy_delete_commands() { # by hand, with the run's profile
   local snapshot schedule region profile commands
+  if $COPY_REFUSED; then echo "(none: $(ami_copy_file) names ids that are not a copy of this script)"; return 0; fi
   region="$(copy_field region)"; profile="${AWS_PROFILE_NAME:+ --profile $AWS_PROFILE_NAME}"
   commands="aws ec2 deregister-image --region $region$profile --image-id $(copy_field ami)"
   while read -r snapshot; do
@@ -1353,7 +1365,9 @@ verify_schedule() { # verify_schedule <id> <expiry epoch> <role arn>: AWS has it
   got="$(aws_ami scheduler get-schedule --region "$COPY_REGION" --name "$(schedule_name "$1")" \
     --query '[ScheduleExpression,Target.Arn,Target.RoleArn,Target.Input]' --output text)" || return 1
   want="$(printf '%s\t%s\t%s\t%s' "$(schedule_expression "$1" "$2")" "$(schedule_arn "$1")" "$3" "$(schedule_input "$1")")"
-  [ "$got" = "$want" ]
+  [ "$got" != "$want" ] || return 0
+  printf 'AWS shows the schedule as "%s" where "%s" was set\n' "${got//$'\t'/ | }" "${want//$'\t'/ | }" > "$OUT_DIR/spot/ami-aws.err"
+  return 1
 }
 
 ensure_schedule() { # ensure_schedule <id> <expiry epoch> <role arn>: made or moved, and checked
@@ -1386,35 +1400,32 @@ schedules_cover_copy() { # every id of the recorded copy has its schedule (trivi
 # Makes or moves the schedules of the recorded copy to now + KEEP_AMI_COPY_DAYS and records them. Run at
 # the copy's start, whenever snapshots show up, when a run starts and when it ends: the clock starts at
 # the last render's end. 1 if one could not be made or checked; if the AMI has no schedule then,
-# AMI_SCHEDULE_FAILED says the copy must go right after the render: it is never kept without one.
+# AMI_SCHEDULE_FAILED says the copy must go right after the render: it is never kept with a missing one.
 push_schedules() {
-  local expiry role id names=()
+  local expiry role id
   [ "$KEEP_AMI_COPY_DAYS" -gt 0 ] || return 0
   load_copy_record
+  refuse_protected_copy && refuse_foreign_copy || return 1   # only a copy of this script gets schedules; a refused record is kept as it is
   expiry=$(($(now_epoch) + KEEP_AMI_COPY_DAYS * SECONDS_PER_DAY))
-  if role="$(expiry_role_arn)"; then
-    for id in "$COPY_AMI" "${COPY_SNAPSHOTS[@]}"; do
-      if ensure_schedule "$id" "$expiry" "$role"; then
-        names+=("$(schedule_name "$id")")
-      else
-        warn "ERROR: the schedule $(schedule_name "$id") could not be made or checked: $(ami_error)"
-      fi
-    done
-  else
-    warn "ERROR: the account id for the role $AMI_EXPIRY_ROLE could not be read: $(ami_error)"
-  fi
-  set_copy_field schedules "$({ copy_field schedules | tr , '\n'; printf '%s\n' "${names[@]:-}"; } | grep . | sort -u | paste -sd, || true)"
-  if [ "${#names[@]}" -ne "$((1 + ${#COPY_SNAPSHOTS[@]}))" ]; then
-    if has_schedule "$COPY_AMI"; then
-      warn "ERROR: not every schedule of the AMI copy $COPY_AMI could be moved to $(utc_text "$expiry" +%Y-%m-%d); the older ones stay"
-    else
-      AMI_SCHEDULE_FAILED=true
-      warn "ERROR: the AMI copy $COPY_AMI has NO deletion schedule (role $AMI_EXPIRY_ROLE missing, or EventBridge Scheduler refused); it is deleted right after the render"
-    fi
-    return 1
-  fi
-  set_copy_field delete_after "$expiry"
+  role="$(expiry_role_arn)" || { schedule_failed "the account id for the role $AMI_EXPIRY_ROLE could not be read: $(ami_error)"; return 1; }
+  for id in "${COPY_SNAPSHOTS[@]}" "$COPY_AMI"; do   # the snapshots first: the AMI is never scheduled later than one of them
+    ensure_schedule "$id" "$expiry" "$role" || { schedule_failed "the schedule $(schedule_name "$id") could not be made or checked: $(ami_error)"; return 1; }
+    add_schedule_name "$id"
+  done
+  set_copy_field delete_after "$expiry"   # only from verified schedules
   tag_delete_after "$expiry"
+}
+
+add_schedule_name() { # the id's schedule is verified: recorded
+  set_copy_field schedules "$({ copy_field schedules | tr , '\n'; schedule_name "$1"; } | grep . | sort -u | paste -sd, || true)"
+}
+
+# An id of the copy has no verified schedule: the copy is not kept for its schedules. It is deleted
+# when the run ends and every instance is verified gone (else it is kept and the output says so).
+schedule_failed() {
+  AMI_SCHEDULE_FAILED=true
+  warn "ERROR: $1"
+  warn "ERROR: the AMI copy $COPY_AMI and its snapshots do not all have a verified deletion schedule (role $AMI_EXPIRY_ROLE missing, or EventBridge Scheduler refused); the copy is deleted right after the render"
 }
 
 # The schedules of a copy that is deleted by the script: gone with it (not found is fine).
@@ -1499,7 +1510,7 @@ report_kept_copy() {
 # At the very end of a run the copy's schedules move to now + KEEP_AMI_COPY_DAYS (the clock starts at the
 # last render's end). The script deletes the copy itself only if every instance is verified gone (the
 # AWS-side check found nothing, no termination failed, nothing stranded) and either every frame is home
-# and --keep-ami-copy-days is 0, or the copy has no deletion schedule (it is never kept without one).
+# and --keep-ami-copy-days is 0, or an id of the copy has no verified deletion schedule (it is never kept with one missing).
 # Only a run that has frames to wait for settles (not --deadman-test).
 settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
   local clean=false complete=false
@@ -1550,7 +1561,7 @@ copy_lifetime_text() {
 # An available copy of the newest registry AMI in this region, made by an earlier run (any --out), found
 # by its tags: recorded for this run. 1 if there is none.
 find_existing_copy() {
-  local found ami name tag run snapshots
+  local found ami name tag run snapshots names id
   found="$(aws_ami ec2 describe-images --owners self --region "$REGION" --filters "Name=tag:$TEMPORARY_COPY_TAG,Values=true" \
     "Name=tag:SourceAmi,Values=$AMI_SOURCE_ID" Name=state,Values=available --query 'Images[].ImageId' --output text)" || return 1
   ami="$(grep -o 'ami-[0-9a-f]\+' <<< "$found" | head -n 1)" || true
@@ -1559,9 +1570,11 @@ find_existing_copy() {
   [[ "$name" == "$AMI_COPY_NAME_PREFIX"* ]] && [ "$tag" = true ] && [ -n "$run" ] && [ "$run" != None ] || return 1
   snapshots="$(image_snapshots "$REGION" "$ami" | paste -sd,)" || return 1
   COPY_AMI="$ami"; COPY_REGION="$REGION"; COPY_RUN="$run"; IFS=, read -r -a COPY_SNAPSHOTS <<< "$snapshots" || true
-  refuse_protected_copy && refuse_foreign_copy || return 1   # the same checks as for a recorded copy, before it is used
-  printf 'ami=%s\nregion=%s\nsnapshots=%s\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\nseen=true\n' \
-    "$ami" "$REGION" "$snapshots" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$run" "$(date +%s)" > "$(ami_copy_file)"
+  refuse_protected_copy && refuse_foreign_copy || { COPY_REFUSED=false; return 1; }   # as for a recorded copy, before it is used; the candidate is not this run's
+  # the names its schedules have if an earlier run made them (they are deleted with the copy; verified by the push)
+  names="$(for id in "$ami" "${COPY_SNAPSHOTS[@]}"; do schedule_name "$id"; done | paste -sd,)"
+  printf 'ami=%s\nregion=%s\nsnapshots=%s\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\nseen=true\nschedules=%s\n' \
+    "$ami" "$REGION" "$snapshots" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$run" "$(date +%s)" "$names" > "$(ami_copy_file)"
   AMI_COPY_ID="$ami"
   emit "reusing the AMI copy $ami of an earlier run in $REGION (found by its tags)"
 }
@@ -1603,6 +1616,8 @@ reuse_recorded_copy() {
   refuse_protected_copy && refuse_foreign_copy || fail "not using the copy recorded in $(ami_copy_file)"
   case "$(image_state "$REGION" "$COPY_AMI")" in
     available | pending)
+      [ "$(copy_field source_ami)" = "$AMI_SOURCE_ID" ] \
+        || fail "the copy recorded in $(ami_copy_file) is of $(copy_field source_ami), the registry's newest AMI is $AMI_SOURCE_ID: not using it. Delete it ($SCRIPT_FILE --reap --keep-ami-copy-days 0 --out $OUT_DIR), then run again"
       AMI_COPY_ID="$COPY_AMI"
       emit "reusing the AMI copy $AMI_COPY_ID recorded in $(ami_copy_file)"
       wait_for_ami_copy
