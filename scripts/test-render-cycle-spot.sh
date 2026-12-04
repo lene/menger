@@ -366,6 +366,15 @@ expect_equal "...the zones: part 0 a, part 1 b, part 2 a" \
     "$(grep '^launch ' "$FAKE_DIR/events" | sort | sed -E 's/.*--availability-zone (eu-west-1[ab]).*/\1/' | paste -sd' ')" "eu-west-1a eu-west-1b eu-west-1a"
 grep -E '^aws ' "$FAKE_DIR/events" | grep -q -- "--region eu-west-1"; report "...the AWS-side check uses the region" $?
 
+# A retry moves to the next zone: part 0's first launch fails (no capacity in its zone)
+reset_fake
+ROTATE="$TEST_DIR/rotate"
+touch "$FAKE_DIR/fail_launch_0"
+run_spot "$ROTATE" --instances 2 --availability-zones eu-west-1a,eu-west-1b,eu-west-1c
+expect_equal "a failed launch, zones eu-west-1a/b/c: exit 0" "$RC" 0
+expect_equal "...part 0 tries a, then b; part 1 b" \
+    "$(grep '^launch ' "$FAKE_DIR/events" | sed -E 's/.*--availability-zone (eu-west-1[abc]).*/\1/' | sort | paste -sd' ')" "eu-west-1a eu-west-1b eu-west-1b"
+
 # --reap with no flags uses the first run's region and profile (the stamp)
 reset_fake
 STAMPED="$TEST_DIR/stamped"

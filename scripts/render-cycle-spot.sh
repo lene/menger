@@ -34,8 +34,8 @@
 #   --price-per-hour P   the spot price for the cost estimate (default 0.31, eu-central-1a on
 #                  2026-11-28; the real price is on the AWS bill)
 #   --region R     (default eu-central-1, where the AMI in scripts/ami-registry.tsv is);
-#                  --availability-zones deals the zones out to the parts round robin (and sets
-#                  the region); --aws-profile reaches every terraform and aws call, the
+#                  --availability-zones deals the zones out to the parts round robin, a
+#                  retry moving to the next zone (and sets the region); --aws-profile reaches every terraform and aws call, the
 #                  terminations included
 #   --sync-seconds S  bring the finished frames home every S seconds (default 60): an
 #                  interruption loses at most the chunk being rendered and S seconds of finished ones
@@ -410,9 +410,11 @@ stop_child() {
 
 # ---- the instance: launcher, termination, the AWS-side backstop ----
 
-zone_for_part() { # zone_for_part <part>: the zones are dealt out round robin
+# The zones are dealt out round robin, and each retry of a part moves to the next zone: a zone
+# without spot capacity ("capacity-not-available") then costs one attempt, not all of them.
+zone_for_part() { # zone_for_part <part>, in the current attempt (CURRENT_ATTEMPT, from 1)
   [ "${#ZONE_LIST[@]}" -gt 0 ] || return 0
-  echo "${ZONE_LIST[$(($1 % ${#ZONE_LIST[@]}))]}"
+  echo "${ZONE_LIST[$((($1 + ${CURRENT_ATTEMPT:-1} - 1) % ${#ZONE_LIST[@]}))]}"
 }
 
 # SPOT_ARGS: region, zone and profile, for every launcher call (the terminations included).
