@@ -235,7 +235,7 @@ for arg in "$@"; do
 done
 noise() { [ ! -e "$FAKE_DIR/aws_stderr_noise" ] || echo "WARNING: urllib3 noise on stderr, next to a good answer" >&2; }
 image_region() { case "$1" in ami-01deaa78f9f013083) echo eu-central-1 ;; ami-0e1e5101) echo eu-west-1 ;; *) cat "$FAKE_DIR/amis/$1/region" 2> /dev/null ;; esac; }
-snapshot_region() { case "$1" in snap-0744e2682a8089336) echo eu-central-1 ;; snap-eu1) echo eu-west-1 ;; *) head -n 1 "$FAKE_DIR/snapshots/$1" 2> /dev/null ;; esac; }
+snapshot_region() { case "$1" in snap-0744e2682a8089336) echo eu-central-1 ;; snap-e0e1) echo eu-west-1 ;; *) head -n 1 "$FAKE_DIR/snapshots/$1" 2> /dev/null ;; esac; }
 # the image exists in --region, and is not hidden (right after copy-image, describe may not know it for a few calls)
 image_visible() {
   [ "$(image_region "$image")" = "$region" ] || return 1
@@ -319,7 +319,7 @@ case "$*" in
       *BlockDeviceMappings*)
         case "$image" in
           ami-01deaa78f9f013083) echo snap-0744e2682a8089336 ;;
-          ami-0e1e5101) echo snap-eu1 ;;
+          ami-0e1e5101) echo snap-e0e1 ;;
           *) cat "$FAKE_DIR/amis/$image/snapshot" ;;
         esac ;;
       *)
@@ -747,8 +747,9 @@ KEPT="$TEST_DIR/kept"
 run_spot "$KEPT" --instances 2 --region eu-west-3 --max-attempts 1 --keep-ami-copy-days 0
 expect_equal "a run in eu-west-3 whose chunk 7 fails: exit 1" "$RC" 1
 expect_equal "...the copy was not deregistered, its snapshot not deleted" "$(copy_events deregister-image) $(copy_events delete-snapshot)" "0 0"
-holds copy_exists && grep -qF "ami=ami-c0ffee1" "$KEPT/spot/ami-copy" && grep -qF "snapshots=snap-c0ffee1" "$KEPT/spot/ami-copy"
-report "...it exists and spot/ami-copy has its ids" $?
+holds copy_exists && grep -qF "ami=ami-c0ffee1" "$KEPT/spot/ami-copy" && grep -qF "snapshots=snap-c0ffee1" "$KEPT/spot/ami-copy" \
+    && grep -qF "seen=true" "$KEPT/spot/ami-copy"
+report "...it exists and spot/ami-copy has its ids, and that AWS showed it" $?
 grep -qF "ami-c0ffee1 in eu-west-3 is kept" <<< "$RUN_OUT" && grep -qF "snap-c0ffee1" <<< "$RUN_OUT" && grep -qF '$1.33 a month' <<< "$RUN_OUT" \
     && grep -qF -- "--reap --out $KEPT" <<< "$RUN_OUT" && grep -qF "aws ec2 deregister-image --region eu-west-3 --image-id ami-c0ffee1" <<< "$RUN_OUT"
 report "...the output names it, its region and snapshot, the cost of keeping it, and how to delete it" $?
@@ -799,7 +800,9 @@ reset_fake
 touch "$FAKE_DIR/ami_copy_fails"
 run_spot "$TEST_DIR/nocopy" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
 expect_equal "copy-image refused: exit 1, nothing launched, no record" "$RC $(events launch) $([ -e "$TEST_DIR/nocopy/spot/ami-copy" ] && echo record)" "1 0 "
-grep -qF "copying the AMI failed" <<< "$RUN_OUT"; report "...it says so" $?
+grep -qF "copying the AMI failed" <<< "$RUN_OUT" && grep -qF "A copy may still exist" <<< "$RUN_OUT" \
+    && grep -qF "Name=tag:MengerRun,Values=$(tail -n 1 "$TEST_DIR/nocopy/spot/run-ids")" <<< "$RUN_OUT"
+report "...it says so, that a copy may still exist, and how to look for it by the run's tag" $?
 
 # an instance that cannot be verified gone keeps the copy even with every frame home
 reset_fake
@@ -849,7 +852,7 @@ guarded_reap "$TEST_DIR/guard1" ami-01deaa78f9f013083 snap-c0ffee7
 holds guard_held "$TEST_DIR/guard1"; report "the guard: a recorded AMI that is the project's is refused, nothing is deleted" $?
 guarded_reap "$TEST_DIR/guard2" ami-c0ffee7 snap-0744e2682a8089336
 holds guard_held "$TEST_DIR/guard2"; report "the guard: the project's snapshot among the recorded ones is refused" $?
-guarded_reap "$TEST_DIR/guard3" ami-c0ffee7 snap-eu1
+guarded_reap "$TEST_DIR/guard3" ami-c0ffee7 snap-e0e1
 holds guard_held "$TEST_DIR/guard3"; report "the guard: a snapshot of another registry AMI (found by asking AWS) is refused" $?
 guarded_reap "$TEST_DIR/guard4" ami-0e1e5101 snap-c0ffee7
 holds guard_held "$TEST_DIR/guard4"; report "the guard: any AMI of the registry is refused" $?
@@ -964,6 +967,54 @@ write_record "$TEST_DIR/foreign7" ami-c0ffeeb eu-west-3 snap-c0ffeec run-b   # t
 run_reap "$TEST_DIR/foreign7"
 expect_refused "...a snapshot of another AMI in the record of an existing AMI is refused" "$TEST_DIR/foreign7"
 holds [ -e "$FAKE_DIR/snapshots/snap-c0ffeec" ] && holds [ -e "$FAKE_DIR/snapshots/snap-c0ffeeb" ]; report "...both snapshots are still there" $?
+
+# more of the allow-list, and the guards before a copy is used (second review)
+reset_fake
+fake_copy ami-c0ffeea snap-c0ffeea eu-west-3 run-a someones-ami true
+write_record "$TEST_DIR/foreign8" ami-c0ffeea eu-west-3 snap-c0ffeea run-a
+run_reap "$TEST_DIR/foreign8"
+expect_refused "...an AMI with the temporary-copy tag and the run, but another name, is refused" "$TEST_DIR/foreign8"
+reset_fake
+fake_copy ami-c0ffeea snap-c0ffeea eu-west-3 other someones-ami none
+write_record "$TEST_DIR/foreign9" ami-c0ffeea eu-west-3 "" other
+run_reap "$TEST_DIR/foreign9"
+expect_refused "...a foreign AMI whose snapshots the record lacks: refused" "$TEST_DIR/foreign9"
+grep -qx "snapshots=" "$TEST_DIR/foreign9/spot/ami-copy"; report "...and its snapshot ids were not written into the record before the refusal" $?
+# the guard reads the script's own registry, an AMI_REGISTRY can only add to it
+GUARDCOPY="$TEST_DIR/guardcopy"
+mkdir -p "$GUARDCOPY"; cp "$SCRIPTS/render-cycle-spot.sh" "$GUARDCOPY/"; cp -r "$SCRIPTS/lib" "$GUARDCOPY/"
+cp "$TEST_DIR/registry.tsv" "$GUARDCOPY/ami-registry.tsv"
+printf 'eu-central-1\tami-01deaa78f9f013083\tproject\t2026-11-28T19:18:04Z\n' > "$TEST_DIR/central-only.tsv"
+reset_fake
+fake_copy ami-c0ffee7 snap-e0e1 eu-central-1 x
+write_record "$TEST_DIR/guard7" ami-c0ffee7 eu-central-1 snap-e0e1 x
+RUN_OUT="$(AMI_REGISTRY="$TEST_DIR/central-only.tsv" SPOT_LAUNCHER="$FAKE_SPOT" "$GUARDCOPY/render-cycle-spot.sh" --reap --out "$TEST_DIR/guard7" 2>&1)"; RC=$?
+holds guard_held "$TEST_DIR/guard7"; report "the guard: a snapshot of a row of the script's own registry is protected although AMI_REGISTRY names other rows" $?
+# a record that is not a copy of this script is not used for the launches either
+reset_fake
+fake_copy ami-c0ffeea snap-c0ffeea eu-west-3 other someones-ami none
+write_record "$TEST_DIR/reuse-foreign" ami-c0ffeea eu-west-3 snap-c0ffeea other "$(date +%s)"
+echo seen=true >> "$TEST_DIR/reuse-foreign/spot/ami-copy"
+printf 'region=eu-west-3\nzones=\nprofile=\ninstance_type=g4dn.xlarge\nmax_price=0.5\n' > "$TEST_DIR/reuse-foreign/spot/target"
+run_spot "$TEST_DIR/reuse-foreign" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
+expect_equal "a recorded AMI that is not a copy of this script: exit 1, nothing launched or copied" "$RC $(events launch) $(copy_events copy-image)" "1 0 0"
+grep -qF "REFUSED" <<< "$RUN_OUT" && holds [ "$(deletions)" = "0 0" ]; report "...it says why, and deleted nothing" $?
+# a copy found by its tags that fails the checks is not used (here: it has a snapshot of the registry)
+reset_fake
+fake_copy ami-c0ffeed snap-0744e2682a8089336 eu-west-3 r7 menger-ami-copy-r7 true ami-01deaa78f9f013083
+run_spot "$TEST_DIR/found-foreign" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
+expect_equal "a tagged copy that holds the registry's snapshot is found: exit 0" "$RC" 0
+expect_equal "...it is not used: a copy is made and used, the other is left alone" \
+    "$(copy_events copy-image) $(launches_with "--ami-id ami-c0ffee1") $([ -d "$FAKE_DIR/amis/ami-c0ffeed" ] && echo left)" "1 2 left"
+# a record that was seen and is gone is cleared at once, even though it is young
+reset_fake
+mkdir -p "$TEST_DIR/seen-gone/spot"
+printf 'region=eu-west-3\nzones=\nprofile=\ninstance_type=g4dn.xlarge\nmax_price=0.5\n' > "$TEST_DIR/seen-gone/spot/target"
+write_record "$TEST_DIR/seen-gone" ami-c0ffeee eu-west-3 "" run8 "$(date +%s)"
+echo seen=true >> "$TEST_DIR/seen-gone/spot/ami-copy"
+run_spot "$TEST_DIR/seen-gone" --instances 2 --region eu-west-3 --keep-ami-copy-days 0
+expect_equal "a young record that AWS showed once and no longer knows: exit 0" "$RC" 0
+expect_equal "...it is cleared and a new copy is made" "$(copy_events copy-image)" 1
 
 # the guard fails closed: when the registry's snapshots cannot be looked up, nothing is deleted
 reset_fake

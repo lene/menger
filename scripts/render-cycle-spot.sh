@@ -1251,7 +1251,7 @@ protected_ids() {
 }
 
 refuse_copy() { # refuse_copy <reason>
-  warn "REFUSED: $1; nothing is deleted. $(ami_copy_file) is kept: fix it or remove it by hand."
+  warn "REFUSED: $1; nothing is deleted and the copy is not used. $(ami_copy_file) (if there is one) is kept: fix it or remove it by hand."
   return 1
 }
 
@@ -1468,11 +1468,12 @@ verify_copy_gone() {
 delete_ami_copy() {
   [ -s "$(ami_copy_file)" ] || return 0
   load_copy_record
+  refuse_protected_copy && refuse_foreign_copy || return 1   # before the refresh writes anything into the record
   if [ "$(image_state "$COPY_REGION" "$COPY_AMI")" != gone ]; then
     refresh_copy_snapshots || { warn "ERROR: could not read the snapshots of $COPY_AMI ($(ami_error)); the copy is kept"; return 1; }
     load_copy_record
+    refuse_protected_copy && refuse_foreign_copy || return 1   # and for the snapshots it added
   fi
-  refuse_protected_copy && refuse_foreign_copy || return 1
   deregister_copy && delete_copy_snapshots && verify_copy_gone || return 1
   delete_copy_schedules
   emit "AMI copy $COPY_AMI and its snapshot(s) ${COPY_SNAPSHOTS[*]:-(none recorded)} deleted in $COPY_REGION, and verified gone"
@@ -1513,6 +1514,11 @@ settle_ami_copy() { # settle_ami_copy <the AWS-side check's status>
   fi
 }
 
+# How to look for a copy this run may have made (tagged at creation with this run's id), and delete it.
+copy_lookup_hint() {
+  echo "aws ec2 describe-images --owners self --region $REGION${AWS_PROFILE_NAME:+ --profile $AWS_PROFILE_NAME} --filters Name=tag:MengerRun,Values=$RUN_ID --query 'Images[].[ImageId,Name,State]' (name $AMI_COPY_NAME_PREFIX$RUN_ID); delete what it shows with deregister-image and delete-snapshot"
+}
+
 start_ami_copy() {
   local image tags
   emit "copying AMI $AMI_SOURCE_ID from $AMI_SOURCE_REGION to $REGION (10 to 30 minutes; $(copy_lifetime_text))"
@@ -1524,9 +1530,9 @@ start_ami_copy() {
   image="$(aws_ami ec2 copy-image --source-region "$AMI_SOURCE_REGION" --source-image-id "$AMI_SOURCE_ID" --region "$REGION" \
     --name "$AMI_COPY_NAME_PREFIX$RUN_ID" --description "temporary copy of $AMI_SOURCE_ID for the render run $RUN_ID" \
     --tag-specifications "ResourceType=image,$tags" "ResourceType=snapshot,$tags" --query ImageId --output text)" \
-    || fail "copying the AMI failed: $(ami_error)"
+    || fail "copying the AMI failed: $(ami_error). A copy may still exist (the call can fail after AWS accepted it): $(copy_lookup_hint)"
   image="$(grep -o 'ami-[0-9a-f]\+' <<< "$image" | head -n 1)" || true
-  [ -n "$image" ] || fail "copy-image answered without an AMI id; it may have made a copy: look for the name $AMI_COPY_NAME_PREFIX$RUN_ID in $REGION (aws ec2 describe-images --owners self --region $REGION --filters Name=name,Values=$AMI_COPY_NAME_PREFIX$RUN_ID)"
+  [ -n "$image" ] || fail "copy-image answered without an AMI id; it may have made a copy: $(copy_lookup_hint)"
   printf 'ami=%s\nregion=%s\nsnapshots=\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\n' \
     "$image" "$REGION" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$RUN_ID" "$(date +%s)" > "$(ami_copy_file)"
   AMI_COPY_ID="$image"
@@ -1552,6 +1558,8 @@ find_existing_copy() {
   IFS=$'\t' read -r name tag run <<< "$(image_ownership "$REGION" "$ami")" || return 1
   [[ "$name" == "$AMI_COPY_NAME_PREFIX"* ]] && [ "$tag" = true ] && [ -n "$run" ] && [ "$run" != None ] || return 1
   snapshots="$(image_snapshots "$REGION" "$ami" | paste -sd,)" || return 1
+  COPY_AMI="$ami"; COPY_REGION="$REGION"; COPY_RUN="$run"; IFS=, read -r -a COPY_SNAPSHOTS <<< "$snapshots" || true
+  refuse_protected_copy && refuse_foreign_copy || return 1   # the same checks as for a recorded copy, before it is used
   printf 'ami=%s\nregion=%s\nsnapshots=%s\nsource_ami=%s\nsource_region=%s\nrun_id=%s\ncreated=%s\nseen=true\n' \
     "$ami" "$REGION" "$snapshots" "$AMI_SOURCE_ID" "$AMI_SOURCE_REGION" "$run" "$(date +%s)" > "$(ami_copy_file)"
   AMI_COPY_ID="$ami"
@@ -1592,6 +1600,7 @@ wait_for_ami_copy() {
 reuse_recorded_copy() {
   load_copy_record
   [ "$COPY_REGION" = "$REGION" ] || fail "$(ami_copy_file) is a copy in $COPY_REGION, this run is in $REGION"
+  refuse_protected_copy && refuse_foreign_copy || fail "not using the copy recorded in $(ami_copy_file)"
   case "$(image_state "$REGION" "$COPY_AMI")" in
     available | pending)
       AMI_COPY_ID="$COPY_AMI"
