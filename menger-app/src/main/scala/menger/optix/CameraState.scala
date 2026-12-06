@@ -5,6 +5,7 @@ import io.github.lene.optix._
 import menger.common.Const
 import menger.common.ImageSize
 import menger.common.Vector
+import menger.config.CameraConfig
 
 class CameraState(
   initialPos: Vector[3],
@@ -42,6 +43,19 @@ class CameraState(
     currentHorizontalFov = horizontalFov
     renderer.setCamera(eye, lookAt, up, horizontalFovDegrees = horizontalFov)
     logger.debug(s"Updated camera: eye=(${eye(0)},${eye(1)},${eye(2)}), lookAt=(${lookAt(0)},${lookAt(1)},${lookAt(2)}), up=(${up(0)},${up(1)},${up(2)})")
+
+  /** A frame's camera from the scene: view and field of view together. */
+  def applySceneCamera(renderer: OptiXRenderer, camera: CameraConfig): Unit =
+    updateCamera(renderer, camera.position, camera.lookAt, camera.up, camera.horizontalFov)
+
+  /** A scene file's camera taking over the view (a live reload). `setView` moves the view and
+    * ends in an `updateCamera` that gives no field of view of its own, so the file's angle is set
+    * first: the other way round, the view would be drawn with the previous angle. */
+  def adoptFileCamera(camera: CameraConfig)(
+    setView: (Vector[3], Vector[3], Vector[3]) => Unit
+  ): Unit =
+    setHorizontalFov(camera.horizontalFov)
+    setView(camera.position, camera.lookAt, camera.up)
 
   def updateCameraAspectRatio(renderer: OptiXRenderer, size: ImageSize): Unit =
     // Update cached image dimensions BEFORE re-applying the camera

@@ -134,13 +134,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
           sceneConfigurator.configureLights(renderer, configs.lights.toArray)
           configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
           configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
-          cameraState.updateCamera(
-            renderer,
-            configs.camera.position,
-            configs.camera.lookAt,
-            configs.camera.up,
-            configs.camera.horizontalFov
-          )
+          cameraState.applySceneCamera(renderer, configs.camera)
           cameraState.updateCameraAspectRatio(renderer, ImageSize(width, height))
           rendererWrapper.renderScene(ImageSize(width, height)) match
             case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)

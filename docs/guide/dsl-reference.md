@@ -729,7 +729,7 @@ Camera(
   up = (0f, 0f, 1f)
 )
 
-// Field of view: the HORIZONTAL angle in degrees, 1 to 179, the same whatever the image's
+// Field of view (needs `import menger.spec.Degrees`): the HORIZONTAL angle in degrees, 1 to 179, the same whatever the image's
 // aspect ratio (a taller image shows more above and below, not more to the sides).
 // Left out, it is 45. A smaller angle zooms in without moving the eye.
 Camera(

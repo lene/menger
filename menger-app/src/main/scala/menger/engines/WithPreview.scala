@@ -164,13 +164,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
     renderer: io.github.lene.optix.OptiXRenderer,
     sceneCamera: menger.config.CameraConfig
   ): Unit =
-    cameraState.updateCamera(
-      renderer,
-      sceneCamera.position,
-      sceneCamera.lookAt,
-      sceneCamera.up,
-      sceneCamera.horizontalFov
-    )
+    cameraState.applySceneCamera(renderer, sceneCamera)
 
   // Draws the current t again with whatever scene the engine now holds (a live reload).
   protected def requestRedraw(): Unit =

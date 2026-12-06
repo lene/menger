@@ -1311,8 +1311,9 @@ horizon, aims between the object and the plinth's top, and backs off as far as t
 the plinth's front edge and the plinth's width need.
 
 **The canonical render is 1920x1080, and the scene is framed for 16:9.** The scene's field of
-view is 45 degrees horizontally (the `Camera.fov` default), so a 16:9 frame is the least tall; a 4:3 render has more
-vertical room, and a render taller than 16:9 shows more sky and ground around the same picture.
+view is 45 degrees horizontally (the `Camera.fov` default), so a 16:9 frame is the least tall; a
+4:3 render has more vertical room, and a render taller than 16:9 shows more sky and ground around
+the same picture.
 
 It needs the Kiara 4 Mid-Morning HDRI in 8K (see *HDR Environment Maps* above):
 `scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning`.

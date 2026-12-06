@@ -2,6 +2,7 @@ package examples.dsl.ladder
 
 import examples.dsl.ladder.Choreography.Segment
 import menger.dsl._
+import menger.spec.Degrees
 
 /** The plinth the object rests above and the camera that frames both, as `framing` says. The
   * camera stands with the sun behind it, so it needs the sun's direction; the object's centre
@@ -68,7 +69,11 @@ final case class Stage(sunDirection: Vec3, restDepth: Float, framing: Framing = 
     val distance = List(cameraDistance * dolly, plinthRadius / (tanHalfFovX * framing.margin),
       fitDistance(objectTop, aim, viewUp, tanHalfFovY),
       fitDistance(plinthFrontBottom, aim, viewUp, tanHalfFovY)).max
-    Camera(position = aim + cameraDirection * distance, lookAt = aim)
+    Camera(
+      position = aim + cameraDirection * distance,
+      lookAt = aim,
+      fov = Some(Degrees(framing.fovDegrees))
+    )
 
 object Stage:
   private[ladder] val plinthTopY = -0.45f

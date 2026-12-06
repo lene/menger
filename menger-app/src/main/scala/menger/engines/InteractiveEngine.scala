@@ -570,11 +570,10 @@ class InteractiveEngine(
   private def applyFileCameraIfChanged(fileCamera: CameraConfig): Unit =
     if lastFileCamera.getAndSet(fileCamera) != fileCamera then
       logger.info("Scene file moved the camera; applying it")
-      cameraState.setHorizontalFov(fileCamera.horizontalFov)
-      cameraController.setCamera(
-        fileCamera.position.toGdxVector3,
-        fileCamera.lookAt.toGdxVector3,
-        fileCamera.up.toGdxVector3
+      // The angle goes in before the view: `cameraController.setCamera` ends in an update that
+      // uses the state's current angle (`CameraState.adoptFileCamera`).
+      cameraState.adoptFileCamera(fileCamera)((eye, lookAt, up) =>
+        cameraController.setCamera(eye.toGdxVector3, lookAt.toGdxVector3, up.toGdxVector3)
       )
 
   /** Build the initial scene with builder from [[GeometryRegistry.builderFor]] — the single

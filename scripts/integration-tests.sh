@@ -1209,12 +1209,12 @@ test_dsl_scenes() {
     # Reference images generated via UPDATE_BASELINE on GPU runner.
     run_test "DSL CausticsReferenceDefault" --scene examples.dsl.CausticsReferenceDefault
     run_test "DSL DiamondFire" --scene examples.dsl.DiamondFire --allow-uniform-render
-    run_test "DSL ParametricKleinBottle" --scene examples.dsl.ParametricKleinBottle
-    run_test "DSL ParametricKleinBottleFilm" --scene examples.dsl.ParametricKleinBottleFilm
-    run_test "DSL ParametricMoebius" --scene examples.dsl.ParametricMoebius
     # Camera.fov (menger#201): three spheres at 35 degrees horizontal, from far back; the default
     # 45 is every other scene here, whose references did not change.
     run_test "DSL NarrowFieldOfView" --scene examples.dsl.NarrowFieldOfView
+    run_test "DSL ParametricKleinBottle" --scene examples.dsl.ParametricKleinBottle
+    run_test "DSL ParametricKleinBottleFilm" --scene examples.dsl.ParametricKleinBottleFilm
+    run_test "DSL ParametricMoebius" --scene examples.dsl.ParametricMoebius
     run_test "DSL ParametricTorus" --scene examples.dsl.ParametricTorus
     run_test "DSL ParametricWavySheet" --scene examples.dsl.ParametricWavySheet
     run_test "DSL PrismDispersion" --scene examples.dsl.PrismDispersion --allow-uniform-render
