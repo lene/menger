@@ -36,6 +36,8 @@ object SceneSnapshot:
     dispersion: Float
   ) derives ReadWriter
 
+  /** A `Projection4DSpec` as written: `eyeW` and `screenW` are in units of the object's `size`
+    * (menger#66), not absolute; the effective eye is `eyeW * size`. */
   case class ProjectionValues(
     eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float
   ) derives ReadWriter

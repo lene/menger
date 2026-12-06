@@ -42,7 +42,7 @@ object ObjectSpecParser extends LazyLogging:
    *   color=#RRGGBB   - override color (works with or without material preset)
    *   texture=FILE    - texture filename (relative to texture directory)
    *
-   * 4D projection keywords (only for tesseract type):
+   * 4D projection keywords (the 4D types: polytopes, sponges, IFS fractals, 4D lsystem):
    *   eye-w=VALUE     - 4D eye W-coordinate, in units of size (default: 3.0)
    *   screen-w=VALUE  - 4D screen W-coordinate, in units of size (default: 1.5)
     *   rot-xw=DEGREES  - XW plane rotation angle (default: 15)

@@ -419,7 +419,7 @@ same 4D perspective projection as the tesseract. Use `--objects type=<name>` in 
 `size` is the circumradius of each of them (all vertices at distance `size` from the centre), so
 the six look equally large at the same `size`. The 4D perspective is in units of `size` too:
 `eye-w` and `screen-w` are multiples of `size`, and the on-screen size is proportional to `size`
-(before 0.10.0 `size` was applied before the perspective, which made a large object look
+(before this change `size` was applied before the perspective, which made a large object look
 disproportionally larger and the polytopes differ in size).
 
 All accept the same 4D projection and rotation keys (`eye-w`, `screen-w`, `rot-xw`, `rot-yw`,

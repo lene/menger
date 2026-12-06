@@ -110,18 +110,22 @@ object DslSemantics:
       "rotation to every 4D object. `size` is the circumradius of every regular 4D polytope " +
       "(all vertices at distance `size` from the centre; Tesseract, Hexadecachoron, " +
       "Icositetrachoron, ... of one `size` project to comparable sizes) and the on-screen " +
-      "size of every 4D object -- the polytopes, TesseractSponge, the IFS fractals and the " +
-      "4D LSystem -- is proportional to `size`: `eyeW` and `screenW` are in units of `size`, " +
-      "so an object of any size seen with eyeW 3, screenW 1.5 looks the same, just scaled; " +
-      "to enlarge one, change `size` alone (menger#66, usability review 2026-10, session 3, " +
-      "F72, F72b; before, `size` was applied before the perspective). The projection scales " +
+      "size of every 4D object -- the polytopes, TesseractSponge and the IFS fractals -- is " +
+      "proportional to `size`: the `Projection4DSpec`'s `eyeW` and `screenW` are in units of " +
+      "`size`, so an object of any size seen with eyeW 3, screenW 1.5 looks the same, just " +
+      "scaled; to enlarge one, change `size` alone (menger#66, usability review 2026-10, " +
+      "session 3, F72, F72b; before, `size` was applied before the perspective). The 4D " +
+      "LSystem is the exception: its extent is normalised to 1 whatever its `size`, and `size` " +
+      "no longer changes its perspective strength. The projection scales " +
       "each point by (eyeW - screenW) / (eyeW - w), w in units of `size`; a flat object " +
       "(every w = 0, e.g. `scale = Some(Scale[4](1f, 1f, 1f, 0f))`) is therefore shown at " +
       "(eyeW - screenW) / eyeW of its `size` -- 0.5 for eyeW 3, screenW 1.5. To match a 3D " +
       "cube of size s, give the 4D object size s * eyeW / (eyeW - screenW) (usability " +
       "review 2026-10, session 4, " +
       "F101). A `ProjectionSpec` (the nD view convention below) lifts a 4D object into 5D to 8D " +
-      "(menger#59, #162).",
+      "(menger#59, #162); unlike the `Projection4DSpec`, its `eye` and `screen` are ABSOLUTE, " +
+      "not in units of `size`.",
+
     "Per-axis scale: the 4D objects (Tesseract, the regular polytopes, TesseractSponge) take " +
       "`scale = Some(Scale[4](x, y, z, w))` and Hypercube takes `Scale[N]` for its own " +
       "dimension N: one factor >= 0 per axis, finite, applied to the object's coordinates " +
@@ -180,7 +184,11 @@ object DslSemantics:
       "so a scaled 4D object can be lifted into 5D or more. " +
       "`ProjectionSpec(4, ...)` is the 4D view with the planes in " +
       "order: `Projection4DSpec(rotXW = a, rotYW = b, rotZW = c)` equals planes zw c, yw b, " +
-      "xw a, in that order (menger#162; example: TesseractToPenteract).",
+      "xw a, in that order -- with one difference in units: a `ProjectionSpec`'s `eye`, " +
+      "`screen` and stages are ABSOLUTE, while a `Projection4DSpec`'s `eyeW` and `screenW` are " +
+      "in units of the object's `size`, so `ProjectionSpec(4, ...)` equals the 4D view only for " +
+      "a `size` of 1, or with `eye` and `screen` multiplied by `size` (menger#162, #66; " +
+      "example: TesseractToPenteract).",
     "Hypercube: `Hypercube(dimension = N)` is the cube of N = 4..8 dimensions (4 the " +
       "tesseract, 5 the penteract, 6 the hexeract, ...) with 2^N vertices, N * 2^(N-1) edges " +
       "and C(N,2) * 2^(N-2) square faces; `size` is its edge length, its centre is `pos`. It " +

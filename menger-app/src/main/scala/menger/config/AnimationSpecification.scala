@@ -166,6 +166,7 @@ object AnimationSpecification:
   final val RotXW = "rot-x-w"
   final val RotYW = "rot-y-w"
   final val RotZW = "rot-z-w"
+  // Both are in units of the object's `size`, like `eye-w` and `screen-w` (menger#66).
   final val ProjectionScreenW = "projection-screen-w"
   final val ProjectionEyeW = "projection-eye-w"
   final val Level = "level"

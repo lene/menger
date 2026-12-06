@@ -114,10 +114,10 @@ case class ObjectSpec(
     * scaled by `size` already, so its projection is then the one of the unit object, scaled by
     * `size`: its on-screen size is proportional to `size`, whatever the eye. Every reader that
     * projects or clips against the eye takes this, never the raw `projection4D`. A `size` that is
-    * not positive and finite (only a CLI spec can have one) leaves the view as written. */
+    * not positive and finite (only a CLI spec can have one), or one that overflows the eye, leaves
+    * the view as written (see [[Projection4DSpec.scaledBy]]). */
   def effectiveProjection4D: Projection4DSpec =
-    val view = projection4D.getOrElse(Projection4DSpec.default)
-    if size > 0f && size.isFinite then view.scaledBy(size) else view
+    projection4D.getOrElse(Projection4DSpec.default).scaledBy(size)
 
   /** The general nD view, which only the CPU path renders (menger#162). */
   def projectionN: Option[ProjectionSpec] = projection.collect { case p: ProjectionSpec => p }

@@ -124,3 +124,13 @@ class Projection4DSpecScalingSuite extends AnyFlatSpec with Matchers:
   it should "be the identity for the factor 1" in:
     Projection4DSpec(eyeW = 4f, screenW = 2f).scaledBy(1f) shouldBe
       Projection4DSpec(eyeW = 4f, screenW = 2f)
+
+class Projection4DSpecScalingGuardSuite extends AnyFlatSpec with Matchers:
+
+  private val view = Projection4DSpec(eyeW = 3f, screenW = 1.5f)
+
+  "Projection4DSpec.scaledBy" should "leave the view as it is for a factor that is not positive and finite" in:
+    Seq(0f, -2f, Float.NaN, Float.PositiveInfinity).foreach(f => view.scaledBy(f) shouldBe view)
+
+  it should "leave the view as it is, not throw, where scaling would overflow eye or screen" in:
+    view.scaledBy(Float.MaxValue) shouldBe view

@@ -20,9 +20,13 @@ case class Projection4DSpec(
 
   /** The same view with eye and screen moved out by `factor`: the view of an object `factor`
     * times as large, in which the object looks as it does at size 1, `factor` times as large
-    * (the perspective factor depends on w relative to the eye). */
+    * (the perspective factor depends on w relative to the eye). A `factor` that is not positive
+    * and finite, or one that overflows eye or screen, leaves the view as it is: the constructor
+    * would throw, and a render must not. */
   def scaledBy(factor: Float): Projection4DSpec =
-    copy(eyeW = eyeW * factor, screenW = screenW * factor)
+    val (eye, screen) = (eyeW * factor, screenW * factor)
+    val valid = factor > 0f && eye.isFinite && screen.isFinite && eye > screen && screen > 0f
+    if valid then copy(eyeW = eye, screenW = screen) else this
 
 object Projection4DSpec:
   val DefaultEyeW: Float = 3.0f

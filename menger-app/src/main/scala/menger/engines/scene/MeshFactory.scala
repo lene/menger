@@ -26,7 +26,6 @@ import menger.objects.higher_d.Tesseract
 import menger.objects.higher_d.TesseractSponge
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
-import menger.spec.Projection4DSpec
 
 /**
  * Factory for creating triangle meshes from ObjectSpec.
@@ -142,15 +141,17 @@ object MeshFactory:
     * is rotated about the origin, which keeps every vertex's norm, so its circumradius bounds
     * every vertex's w whatever the rotation: a conservative bound that sends some safe near-eye
     * cases to the slower CPU path. The eye is in units of `size` (menger#66), as is the object,
-    * so the answer does not depend on `size`: the unit object's circumradius against the eye as
-    * written. The circumradius does not depend on the level (every level of a sponge has the
+    * so the answer does not depend on `size` (up to float rounding): the circumradius is
+    * compared with the effective eye, minus the shader's absolute clip epsilon (hit_menger4d.cu:
+    * `rot.w >= eye_w - 1e-6f`, in the scaled coordinates, i.e. epsilon / size in units of size).
+    * The circumradius does not depend on the level (every level of a sponge has the
     * corners of level 0, and its hole caps lie inside its faces), so it is read off the level-0
     * mesh, never a large one, and both meshes of a fractional pair agree. */
   // ponytail: circumradius bound, not a per-vertex scan of the rotated mesh
   def mayReachEye(spec: ObjectSpec): Boolean =
     ObjectType.isProjected4D(spec.objectType) && spec.isLegacyView && {
-      val eyeW = spec.projection4D.getOrElse(Projection4DSpec.default).eyeW
-      unitCircumradius(spec) >= eyeW - PerspectiveChain.clipEpsilon
+      val radius = unitCircumradius(spec) * math.abs(spec.size)
+      radius >= spec.effectiveProjection4D.eyeW - PerspectiveChain.clipEpsilon
     }
 
   // The circumradius of a unit-size mesh, cached by the other things that shape it.

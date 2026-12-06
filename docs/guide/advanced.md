@@ -37,7 +37,7 @@ parameter for the given types is rejected at startup.
 |-----------|-----------|---------|
 | `rot-x`, `rot-y`, `rot-z` | all types | 3D rotation around X / Y / Z (degrees) |
 | `rot-x-w`, `rot-y-w`, `rot-z-w` | 4D types (tesseract, 4-polytopes, tesseract sponges) | Rotation in the XW / YW / ZW plane (degrees) |
-| `projection-screen-w`, `projection-eye-w` | 4D types | 4D projection screen / eye distance |
+| `projection-screen-w`, `projection-eye-w` | 4D types | 4D projection screen / eye distance, in units of the object's `size` |
 | `level` | sponges (3D and 4D) | Recursion level (fractional values allowed) |
 
 Note the spelling: inside `--animate` the 4D planes are written `rot-x-w`; inside

@@ -193,16 +193,20 @@ The `rotation` field is available on every scene object.
 fields as `Tesseract` (`pos`, `size`, `material`, `color`, `projection`, `edgeRadius`,
 `edgeMaterial`, `rotation`, ...). See the `PolytopeGallery` example.
 
-**The size of a 4D object (changed in 0.10.0, menger#66).** For every regular 4D polytope
+**The size of a 4D object (changed, unreleased: menger#66).** For every regular 4D polytope
 (`Tesseract` included) `size` is the circumradius: all vertices are at distance `size` from the
 centre, so polytopes of one `size` project to comparable sizes (the edge lengths differ:
 `Pentachoron` 1.58 x size, `Tesseract` and `Icositetrachoron` 1 x, `Hexadecachoron` 1.41 x,
 `Hexacosichoron` 0.62 x, `Hecatonicosachoron` 0.27 x). The on-screen size is proportional to
-`size` for every 4D object, the GPU fractals and `LSystem` (dimension 4) included, because the
-`projection`'s `eyeW` and `screenW` are in units of `size`: an object of any size seen with
-`eyeW = 3`, `screenW = 1.5` looks the same, only scaled. To enlarge a 4D object, change `size`
-alone; scaling `eyeW` and `screenW` with it is no longer needed. (A `ProjectionSpec` view, whose
-eye and screen are in absolute units, is unchanged.)
+`size` for every 4D object, the GPU fractals included, because the `Projection4DSpec`'s `eyeW` and
+`screenW` are in units of `size`: an object of any size seen with `eyeW = 3`, `screenW = 1.5` looks
+the same, only scaled. To enlarge a 4D object, change `size` alone; scaling `eyeW` and `screenW`
+with it is no longer needed. `LSystem` (dimension 4) is the exception: its extent is normalised to
+1 whatever its `size`, which now no longer changes its perspective strength either.
+
+**A `ProjectionSpec` (the 5D to 8D view, below) has ABSOLUTE `eye`, `screen` and stages**, not in
+units of `size`; it is unchanged. So `ProjectionSpec(4, ...)` equals the 4D shorthand view only for
+a `size` of 1, or with `eye` and `screen` multiplied by the object's `size`.
 
 **Platonic solids:** `Tetrahedron`, `Octahedron`, `Dodecahedron` and `Icosahedron` take the
 same fields as `Cube`, edge tubes included (`edgeRadius`, `edgeMaterial`).

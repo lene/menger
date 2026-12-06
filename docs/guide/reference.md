@@ -127,7 +127,7 @@ with `Error: SceneConfig must provide objectSpecs`.
 ```
 --animate <spec>             frames=N:param=start-end[:param2=...] (repeatable → chained segments)
                              Params: rot-x, rot-y, rot-z (all types); rot-x-w, rot-y-w, rot-z-w,
-                             projection-screen-w, projection-eye-w (4D types); level (sponges).
+                             projection-screen-w, projection-eye-w (4D types, in units of `size`); level (sponges).
                              Needs --objects and --save-name with %. Mutually exclusive with --timeout
 ```
 

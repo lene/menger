@@ -246,14 +246,19 @@
     0.270 x size, not 0.382 x).
   - On-screen size is proportional to `size` for every 4D object (the polytopes, `Tesseract`,
     `TesseractSponge`, the GPU fractals `Menger4D`, `PentachoronGasket`, `HexadecachoronGasket`,
-    `LSystem` in 4D, and their edge tubes): `eyeW` and `screenW` of a `Projection4DSpec` are in
-    units of `size`, so an object of any size seen with `eyeW = 3`, `screenW = 1.5` looks the
-    same, scaled. Before, `size` was applied before the perspective, so a larger object was
-    projected more strongly and its on-screen size grew faster than `size`. A scene whose 4D
-    object has a `size` other than 1 renders differently (not a flat object, with every w = 0:
-    it is shown at (eyeW - screenW) / eyeW of its size either way); a scene that enlarged an object by scaling `size`, `eyeW` and `screenW`
-    together (the F72 recipe) now only needs `size`. A `ProjectionSpec` view (5D to 8D) is
-    unchanged, as are the n-cubes and n-sponges; the dimension ladder stays as it was.
+    and their edge tubes): `eyeW` and `screenW` of a `Projection4DSpec` are in units of `size`,
+    so an object of any size seen with `eyeW = 3`, `screenW = 1.5` looks the same, scaled.
+    Before, `size` was applied before the perspective, so a larger object was projected more
+    strongly and its on-screen size grew faster than `size`. A 4D `LSystem` is normalised to
+    unit extent whatever its `size`, as before; `size` no longer changes its perspective
+    strength.
+  - A scene whose 4D object has a `size` other than 1 renders differently. A flat object
+    (every w = 0) does not change: it is shown at (eyeW - screenW) / eyeW of its size either
+    way. A scene that enlarged an object by scaling `size`, `eyeW` and `screenW` together (the
+    F72 recipe) now only needs `size`.
+  - A `ProjectionSpec` view (5D to 8D) keeps ABSOLUTE eye and screen and is unchanged, as are
+    the n-cubes and n-sponges and the dimension ladder; so `ProjectionSpec(4, ...)` equals the
+    4D shorthand view only for a `size` of 1 or with its eye and screen multiplied by `size`.
   - The manifest text of the `size` convention is rewritten (F72, F101) and the manifest
     regenerated; menger-scene-agent must take over the new text.
 - optix-jni 0.5.9: a dispersive material (`glass-dispersive`, the diamond and prism scenes) no longer settles to a
