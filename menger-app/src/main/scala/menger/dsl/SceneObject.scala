@@ -424,7 +424,7 @@ object Sponge:
 export SpongeType.{Mesh, CubeSponge, RecursiveIAS}
 
 
-/** Tesseract (4D hypercube) object */
+/** Tesseract (4D hypercube) object; `size` is its circumradius (its edge length too). */
 case class Tesseract(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -592,7 +592,8 @@ case class HypercubeSponge(
 // classes: an intermediate trait would hide them from the manifest's Mirror-derived object
 // list.
 
-/** Pentachoron (5-cell, {3,3,3}): 5 tetrahedral cells, the 4D simplex. */
+/** Pentachoron (5-cell, {3,3,3}): 5 tetrahedral cells, the 4D simplex. `size` is its circumradius;
+  * its edge length is about 1.581 * size. */
 case class Pentachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -622,7 +623,8 @@ case class Pentachoron(
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Hexadecachoron (16-cell, {3,3,4}): 16 tetrahedral cells, the 4D cross-polytope. */
+/** Hexadecachoron (16-cell, {3,3,4}): 16 tetrahedral cells, the 4D cross-polytope. `size` is its
+  * circumradius; its edge length is about 1.414 * size. */
 case class Hexadecachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -652,7 +654,8 @@ case class Hexadecachoron(
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Icositetrachoron (24-cell, {3,4,3}): 24 octahedral cells, self-dual. */
+/** Icositetrachoron (24-cell, {3,4,3}): 24 octahedral cells, self-dual. `size` is its circumradius
+  * (and its edge length). */
 case class Icositetrachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -682,7 +685,8 @@ case class Icositetrachoron(
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Hexacosichoron (600-cell, {3,3,5}): 600 tetrahedral cells. */
+/** Hexacosichoron (600-cell, {3,3,5}): 600 tetrahedral cells. `size` is its circumradius; its edge
+  * length is about 0.618 * size. */
 case class Hexacosichoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -712,7 +716,8 @@ case class Hexacosichoron(
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Hecatonicosachoron (120-cell, {5,3,3}): 120 dodecahedral cells. */
+/** Hecatonicosachoron (120-cell, {5,3,3}): 120 dodecahedral cells. `size` is its circumradius; its
+  * edge length is about 0.270 * size. */
 case class Hecatonicosachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,

@@ -107,15 +107,19 @@ object DslSemantics:
       "16-cell); they are traced on the GPU without a stored mesh, so a higher level costs " +
       "render time, not memory. Each 4D object has its own `projection`, so one object can be rotated in " +
       "4D next to an unrotated one; in the render window, Shift+drag adds the same 4D " +
-      "rotation to every 4D object. A 4D object's `size` is applied before the 4D perspective " +
-      "projection, so its on-screen size is not proportional to `size` and differs between " +
-      "polytope types (a Tesseract and an Icositetrachoron of the same `size` project about " +
-      "1.6x apart); to enlarge one without distorting it, scale `size`, `eyeW` and `screenW` " +
-      "by the same factor (usability review 2026-10, session 3, F72). The projection scales " +
-      "each point by (eyeW - screenW) / (eyeW - w); a flat object (every w = 0, e.g. " +
-      "`scale = Some(Scale[4](1f, 1f, 1f, 0f))`) is therefore shown at (eyeW - screenW) / " +
-      "eyeW of its `size` -- 0.5 for eyeW 3, screenW 1.5. To match a 3D cube of size s, give " +
-      "the 4D object size s * eyeW / (eyeW - screenW) (usability review 2026-10, session 4, " +
+      "rotation to every 4D object. `size` is the circumradius of every regular 4D polytope " +
+      "(all vertices at distance `size` from the centre; Tesseract, Hexadecachoron, " +
+      "Icositetrachoron, ... of one `size` project to comparable sizes) and the on-screen " +
+      "size of every 4D object -- the polytopes, TesseractSponge, the IFS fractals and the " +
+      "4D LSystem -- is proportional to `size`: `eyeW` and `screenW` are in units of `size`, " +
+      "so an object of any size seen with eyeW 3, screenW 1.5 looks the same, just scaled; " +
+      "to enlarge one, change `size` alone (menger#66, usability review 2026-10, session 3, " +
+      "F72, F72b; before, `size` was applied before the perspective). The projection scales " +
+      "each point by (eyeW - screenW) / (eyeW - w), w in units of `size`; a flat object " +
+      "(every w = 0, e.g. `scale = Some(Scale[4](1f, 1f, 1f, 0f))`) is therefore shown at " +
+      "(eyeW - screenW) / eyeW of its `size` -- 0.5 for eyeW 3, screenW 1.5. To match a 3D " +
+      "cube of size s, give the 4D object size s * eyeW / (eyeW - screenW) (usability " +
+      "review 2026-10, session 4, " +
       "F101). A `ProjectionSpec` (the nD view convention below) lifts a 4D object into 5D to 8D " +
       "(menger#59, #162).",
     "Per-axis scale: the 4D objects (Tesseract, the regular polytopes, TesseractSponge) take " +

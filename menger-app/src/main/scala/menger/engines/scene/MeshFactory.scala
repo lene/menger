@@ -141,25 +141,26 @@ object MeshFactory:
   /** True for a legacy-view 4D object with a vertex that may be at or behind its eye. The object
     * is rotated about the origin, which keeps every vertex's norm, so its circumradius bounds
     * every vertex's w whatever the rotation: a conservative bound that sends some safe near-eye
-    * cases to the slower CPU path. The circumradius does not depend on the level (every level of
-    * a sponge has the corners of level 0, and its hole caps lie inside its faces), so it is read
-    * off the level-0 mesh, never a large one, and both meshes of a fractional pair agree. */
+    * cases to the slower CPU path. The eye is in units of `size` (menger#66), as is the object,
+    * so the answer does not depend on `size`: the unit object's circumradius against the eye as
+    * written. The circumradius does not depend on the level (every level of a sponge has the
+    * corners of level 0, and its hole caps lie inside its faces), so it is read off the level-0
+    * mesh, never a large one, and both meshes of a fractional pair agree. */
   // ponytail: circumradius bound, not a per-vertex scan of the rotated mesh
   def mayReachEye(spec: ObjectSpec): Boolean =
     ObjectType.isProjected4D(spec.objectType) && spec.isLegacyView && {
       val eyeW = spec.projection4D.getOrElse(Projection4DSpec.default).eyeW
-      circumradius(spec) >= eyeW - PerspectiveChain.clipEpsilon
+      unitCircumradius(spec) >= eyeW - PerspectiveChain.clipEpsilon
     }
 
-  // The mesh scales linearly with `size`, so the circumradius of a unit-size mesh is cached by
-  // the other things that shape it.
+  // The circumradius of a unit-size mesh, cached by the other things that shape it.
   private val unitCircumradii =
     new java.util.concurrent.ConcurrentHashMap[(String, IndexedSeq[Float]), Float]()
 
-  private def circumradius(spec: ObjectSpec): Float =
+  private def unitCircumradius(spec: ObjectSpec): Float =
     val scales = spec.axisScales(ObjectSpec.LegacyDimension)
     val levelZero = spec.copy(size = 1f, level = spec.level.map(_ => 0f))
-    spec.size * unitCircumradii.computeIfAbsent(
+    unitCircumradii.computeIfAbsent(
       (spec.objectType, scales), _ => unitCircumradiusOf(levelZero)
     )
 
@@ -179,7 +180,7 @@ object MeshFactory:
       MeshUploadPlan.Gpu4D(
         quads4D = buffer,
         vertsPerFace = vpf,
-        proj = spec.projection4D.getOrElse(Projection4DSpec.default)
+        proj = spec.effectiveProjection4D
       )
     }
 
@@ -253,7 +254,7 @@ object MeshFactory:
         case Some(view) =>
           LiftedMesh4DProjection(mesh, ProjectionConversion.liftedProjection(view))
         case None =>
-          val proj = spec.projection4D.getOrElse(Projection4DSpec.default)
+          val proj = spec.effectiveProjection4D
           Mesh4DProjection(
             mesh4D = mesh, center = Vector.Zero[3],
             eyeW = proj.eyeW, screenW = proj.screenW,

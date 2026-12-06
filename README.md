@@ -119,7 +119,7 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
   - Common keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB[AA]`, `material=PRESET`, `texture=FILE`,
     `emission=E`, `film-thickness=NM`; materials: `ior=I`, `roughness=R`, `metallic=M`, `specular=S`
   - Sponges: `level=L` (fractional values allowed; required for 4D sponges)
-  - 4D projection: `rot-xw=A`, `rot-yw=B`, `rot-zw=C`, `eye-w=W`, `screen-w=W`
+  - 4D projection: `rot-xw=A`, `rot-yw=B`, `rot-zw=C`, `eye-w=W`, `screen-w=W` (in units of `size`)
   - 4D edges: `edge-radius=R`, `edge-material=PRESET`, `edge-color=#RGB`, `edge-emission=E`
 - `--scene <name|class|file.scala>` — load a DSL scene (mutually exclusive with `--objects`)
 

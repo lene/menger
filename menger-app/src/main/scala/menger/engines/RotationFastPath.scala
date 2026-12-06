@@ -45,8 +45,7 @@ object RotationFastPath:
     if eligible then
       prevSpecs.lazyZip(newSpecs).lazyZip(prevIds).foreach { (prevSpec, newSpec, ids) =>
         if prevSpec.projection4D != newSpec.projection4D then
-          val proj = newSpec.projection4D.getOrElse(Projection4DSpec.default)
-          ids.foreach(id => update(renderer, id, proj))
+          ids.foreach(id => update(renderer, id, newSpec.effectiveProjection4D))
       }
     eligible
 

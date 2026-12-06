@@ -97,7 +97,8 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
   it should "not take the fast path to a frame whose eyeW the object reaches" in:
     val tesseract = ObjectSpec(objectType = "tesseract", size = 2f)
     val safe = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 3f)))
-    val reaching = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 1.5f, screenW = 0.5f)))
+    // the eye is in units of size (menger#66): 0.75 is 1.5 for a tesseract of size 2
+    val reaching = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 0.75f, screenW = 0.25f)))
     attempt(safe, safe.copy(projection = Some(Projection4DSpec(eyeW = 3f, rotXW = 20f)))) shouldBe
       (true, 1)
     attempt(safe, reaching) shouldBe (false, 0)

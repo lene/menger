@@ -6,7 +6,6 @@ import io.github.lene.optix.OptiXRenderer
 import menger.objects.LSystemGrammar
 import menger.objects.LSystemPresets
 import menger.spec.ObjectSpec
-import menger.spec.Projection4DSpec
 
 /** Sealed sub-builder type — compile-time safety replacing raw String dispatch (A4, Sprint 32). */
 enum SubBuilderType:
@@ -43,7 +42,7 @@ class LSystemSceneBuilder(textureDir: String = ".") extends SceneBuilder:
       }
     }
 
-  private def generateFromSpec(spec: ObjectSpec): List[ObjectSpec] =
+  private[scene] def generateFromSpec(spec: ObjectSpec): List[ObjectSpec] =
     val preset = spec.lsystemPreset.getOrElse("tree")
     val level = spec.level.map(_.toInt).getOrElse(4)
     val size = spec.size
@@ -56,7 +55,7 @@ class LSystemSceneBuilder(textureDir: String = ".") extends SceneBuilder:
     val rewritten = grammar.rewrite(level)
 
     if spec.lsystemDim == 4 then
-      val proj4D = spec.projection4D.getOrElse(Projection4DSpec.default)
+      val proj4D = spec.effectiveProjection4D
       val turtle = LSystemTurtle4D(
         rewritten,
         if spec.lsystemAngle.isDefined then angle else defAngle,

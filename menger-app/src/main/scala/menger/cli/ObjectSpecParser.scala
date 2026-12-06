@@ -43,8 +43,8 @@ object ObjectSpecParser extends LazyLogging:
    *   texture=FILE    - texture filename (relative to texture directory)
    *
    * 4D projection keywords (only for tesseract type):
-   *   eye-w=VALUE     - 4D eye W-coordinate (default: 3.0)
-   *   screen-w=VALUE  - 4D screen W-coordinate (default: 1.5)
+   *   eye-w=VALUE     - 4D eye W-coordinate, in units of size (default: 3.0)
+   *   screen-w=VALUE  - 4D screen W-coordinate, in units of size (default: 1.5)
     *   rot-xw=DEGREES  - XW plane rotation angle (default: 15)
     *   rot-yw=DEGREES  - YW plane rotation angle (default: 10)
     *   rot-zw=DEGREES  - ZW plane rotation angle (default: 0)

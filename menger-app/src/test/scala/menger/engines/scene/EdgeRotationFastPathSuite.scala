@@ -79,8 +79,9 @@ class EdgeRotationFastPathSuite extends AnyFlatSpec with Matchers with BeforeAnd
     if specs.nonEmpty then buildTracked(specs)
     render()
 
+  // Size 0.5: a 24-cell's circumradius is its size (menger#66); it was 0.5 at size 1 before.
   private def matte(rotXW: Int, x: Float): ObjectSpec =
-    spec(s"type=24-cell:size=1:pos=$x,0,0:material=matte:edge-material=matte:" +
+    spec(s"type=24-cell:size=0.5:pos=$x,0,0:material=matte:edge-material=matte:" +
       s"edge-radius=0.02:rot-xw=$rotXW")
 
   private def pixels(image: Array[Byte]): IndexedSeq[Seq[Int]] =

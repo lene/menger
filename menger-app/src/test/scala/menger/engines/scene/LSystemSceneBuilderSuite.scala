@@ -154,3 +154,24 @@ class LSystemSceneBuilderSuite extends AnyFlatSpec with Matchers:
     val specs = turtle.generate()
     specs should not be empty
     specs.head.texture shouldBe Some("bark.png")
+
+/** A 4D L-system is projected with its eye in units of `size` (menger#66): the walk at size s is
+  * s times the walk at size 1, so its projection is s times the projection of size 1, and the
+  * normalisation to unit extent leaves the same curves whatever the size. Without the scaled eye
+  * the perspective of a larger walk was stronger and the curves differed. */
+class LSystem4DSizeSuite extends AnyFlatSpec with Matchers:
+
+  private def points(size: Float): Seq[Float] =
+    val spec = ObjectSpec(
+      "lsystem", size = size, level = Some(3f), lsystemPreset = Some("tree"), lsystemDim = 4
+    )
+    LSystemSceneBuilder().generateFromSpec(spec).flatMap(_.curveData.toSeq.flatMap(_.points))
+
+  "An lsystem of dimension 4" should "project to the same normalised curves at every size" in:
+    val unit = points(1f)
+    unit should not be empty
+    Seq(0.5f, 2f, 4f).foreach { size =>
+      val scaled = points(size)
+      scaled should have size unit.size.toLong
+      scaled.zip(unit).foreach { (a, u) => a should be(u +- 1e-3f) }
+    }

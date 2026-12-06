@@ -8,7 +8,6 @@ import io.github.lene.optix.OptiXRenderer
 import menger.common.ProfilingConfig
 import menger.spec.ObjectRotation
 import menger.spec.ObjectSpec
-import menger.spec.Projection4DSpec
 
 /** A 4D triangle-mesh scene built with its renderer handles recorded, so that an animation can
   * update it in place instead of rebuilding it every frame (usability review 2026-09, session 2,
@@ -89,7 +88,7 @@ object TrackedMesh4D:
         val transform = TriangleMeshSceneBuilder.instanceTransform(spec)
         state.instancesPerSpec(i).foreach(id => renderer.setInstanceTransform(id, transform))
       if prev.projection4D != spec.projection4D then
-        val p = spec.projection4D.getOrElse(Projection4DSpec.default)
+        val p = spec.effectiveProjection4D
         state.slotsPerSpec(i).foreach { slot =>
           renderer.updateMesh4DProjection(
             slot, eyeW = p.eyeW, screenW = p.screenW, rotXW = p.rotXW.value, rotYW = p.rotYW.value, rotZW = p.rotZW.value

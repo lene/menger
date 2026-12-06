@@ -50,10 +50,12 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
 
   // --- a 4D view whose eye the object may reach takes the clipped CPU path (menger#176) ---
 
+  // The view is in units of size (menger#66): this is effectively eye 1.2 and screen 0.5 for a
+  // tesseract of size 2, circumradius 2.
   private val eyeInsideTesseract =
     ObjectSpec(
       "tesseract", size = 2f,
-      projection = Some(Projection4DSpec(eyeW = 1.2f, screenW = 0.5f))
+      projection = Some(Projection4DSpec(eyeW = 0.6f, screenW = 0.25f))
     )
 
   private def cpuData(plan: MeshUploadPlan) = plan match
@@ -75,8 +77,8 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     data.vertices.forall(_.isFinite) shouldBe true
 
   it should "not depend on the level, so a fractional level agrees with its integer neighbours" in:
-    val view = Some(Projection4DSpec(eyeW = 1.3f, screenW = 0.5f))
-    // the circumradius is 2 at size 2 on every level, beyond an eye at 1.3
+    val view = Some(Projection4DSpec(eyeW = 0.65f, screenW = 0.25f))
+    // the circumradius is 1 unit of size on every level, beyond an eye at 0.65 units
     val sponges = Seq(0f, 1f, 1.5f, 2f).map(level =>
       ObjectSpec("tesseract-sponge", size = 2f, level = Some(level), projection = view)
     )
@@ -84,10 +86,13 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     sponges.map(_.copy(projection = Some(Projection4DSpec(eyeW = 3f)))).map(MeshFactory.mayReachEye)
       .distinct shouldBe Seq(false)
 
-  it should "scale with the size" in:
-    val view = Some(Projection4DSpec(eyeW = 1.3f, screenW = 0.5f))
-    MeshFactory.mayReachEye(ObjectSpec("pentachoron", size = 0.5f, projection = view)) shouldBe false
-    MeshFactory.mayReachEye(ObjectSpec("pentachoron", size = 4f, projection = view)) shouldBe true
+  it should "not depend on the size, as the eye is in units of size" in:
+    val near = Some(Projection4DSpec(eyeW = 0.9f, screenW = 0.5f))
+    val far = Some(Projection4DSpec(eyeW = 1.3f, screenW = 0.5f))
+    Seq(0.5f, 1f, 4f).foreach { size =>
+      MeshFactory.mayReachEye(ObjectSpec("pentachoron", size = size, projection = near)) shouldBe true
+      MeshFactory.mayReachEye(ObjectSpec("pentachoron", size = size, projection = far)) shouldBe false
+    }
 
   it should "keep the Gpu4D plan for the default view" in:
     MeshFactory.mayReachEye(ObjectSpec("tesseract")) shouldBe false
@@ -152,6 +157,14 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     val customProj = Projection4DSpec(eyeW = 4.0f, screenW = 2.0f, rotXW = 15f, rotYW = 10f, rotZW = 5f)
     MeshFactory.createUpload(ObjectSpec("tesseract", projection = Some(customProj))) match
       case MeshUploadPlan.Gpu4D(_, _, proj) => proj shouldBe customProj
+      case other => fail(s"expected Gpu4D, got $other")
+
+  it should "scale the projection's eye and screen by the size (menger#66)" in:
+    val customProj = Projection4DSpec(eyeW = 4.0f, screenW = 2.0f, rotXW = 15f, rotYW = 10f, rotZW = 5f)
+    MeshFactory.createUpload(
+      ObjectSpec("pentachoron", size = 0.5f, projection = Some(customProj))
+    ) match
+      case MeshUploadPlan.Gpu4D(_, _, proj) => proj shouldBe customProj.scaledBy(0.5f)
       case other => fail(s"expected Gpu4D, got $other")
 
   // --- 3D types → Cpu plan ---

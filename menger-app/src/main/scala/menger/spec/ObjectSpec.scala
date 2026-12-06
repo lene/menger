@@ -109,6 +109,16 @@ case class ObjectSpec(
     * [[ProjectionSpec]] (see [[isLegacyView]]). */
   def projection4D: Option[Projection4DSpec] = projection.collect { case p: Projection4DSpec => p }
 
+  /** The 4D view as it is drawn: `projection4D` (the default view for none) in units of `size`,
+    * that is with eye and screen scaled by `size` (menger#66, F72b). The object's vertices are
+    * scaled by `size` already, so its projection is then the one of the unit object, scaled by
+    * `size`: its on-screen size is proportional to `size`, whatever the eye. Every reader that
+    * projects or clips against the eye takes this, never the raw `projection4D`. A `size` that is
+    * not positive and finite (only a CLI spec can have one) leaves the view as written. */
+  def effectiveProjection4D: Projection4DSpec =
+    val view = projection4D.getOrElse(Projection4DSpec.default)
+    if size > 0f && size.isFinite then view.scaledBy(size) else view
+
   /** The general nD view, which only the CPU path renders (menger#162). */
   def projectionN: Option[ProjectionSpec] = projection.collect { case p: ProjectionSpec => p }
 

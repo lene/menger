@@ -54,6 +54,26 @@ class TesseractEdgeSceneBuilderSuite extends AnyFlatSpec with Matchers:
     val lifted = flat.copy(projection = Some(ProjectionSpec(5)))
     TesseractEdgeSceneBuilder.edgeEndpoints(lifted, edges).flatten should have size 12
 
+  // menger#66: the view is in units of size, so an object of size s has edges s times those of
+  // the unit object, perspective included.
+  it should "put the edges of an object of size s at s times those of size 1" in:
+    val view = Some(Projection4DSpec(eyeW = 2f, screenW = 1f, rotXW = 35f, rotYW = 20f))
+    val unitEdges = MeshFactory.renderMesh4D(ObjectSpec("tesseract")).get.edges.toIndexedSeq
+    // the same edges, in the same order, scaled to the size
+    def endpoints(size: Float): Seq[Float] =
+      val spec = ObjectSpec("tesseract", size = size, projection = view)
+      val edges = unitEdges.map((from, to) => (from * size, to * size))
+      TesseractEdgeSceneBuilder.edgeEndpoints(spec, edges).flatten.flatMap { case (p0, p1) =>
+        Seq(p0(0), p0(1), p0(2), p1(0), p1(1), p1(2))
+      }
+    val unit = endpoints(1f)
+    unit should not be empty
+    Seq(0.5f, 2f, 3f).foreach { size =>
+      val scaled = endpoints(size)
+      scaled should have size unit.size.toLong
+      scaled.zip(unit).foreach { (a, u) => a should be(u * size +- 2e-4f * size) }
+    }
+
   it should "draw every edge of an unscaled tesseract" in:
     val plain = ObjectSpec("tesseract")
     val edges = MeshFactory.renderMesh4D(plain).get.edges.toIndexedSeq

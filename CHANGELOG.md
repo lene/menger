@@ -237,6 +237,25 @@
 
 ### Changed
 
+- **Visible change of existing 4D scenes:** the size of a 4D object is normalised (lene/menger#66,
+  F72b; decided by the user 2026-12-06):
+  - `size` is the circumradius of every regular 4D polytope. `Hexacosichoron`, `Hecatonicosachoron`
+    and `Tesseract` are unchanged; `Pentachoron` is 1.118 x as large at the same `size`
+    (sqrt(5)/2), `Hexadecachoron` 1.414 x and `Icositetrachoron` 2 x. The doc comments now state the
+    circumradius and the true edge lengths (the pentachoron's edge is not 1, the 120-cell's is
+    0.270 x size, not 0.382 x).
+  - On-screen size is proportional to `size` for every 4D object (the polytopes, `Tesseract`,
+    `TesseractSponge`, the GPU fractals `Menger4D`, `PentachoronGasket`, `HexadecachoronGasket`,
+    `LSystem` in 4D, and their edge tubes): `eyeW` and `screenW` of a `Projection4DSpec` are in
+    units of `size`, so an object of any size seen with `eyeW = 3`, `screenW = 1.5` looks the
+    same, scaled. Before, `size` was applied before the perspective, so a larger object was
+    projected more strongly and its on-screen size grew faster than `size`. A scene whose 4D
+    object has a `size` other than 1 renders differently (not a flat object, with every w = 0:
+    it is shown at (eyeW - screenW) / eyeW of its size either way); a scene that enlarged an object by scaling `size`, `eyeW` and `screenW`
+    together (the F72 recipe) now only needs `size`. A `ProjectionSpec` view (5D to 8D) is
+    unchanged, as are the n-cubes and n-sponges; the dimension ladder stays as it was.
+  - The manifest text of the `size` convention is rewritten (F72, F101) and the manifest
+    regenerated; menger-scene-agent must take over the new text.
 - optix-jni 0.5.9: a dispersive material (`glass-dispersive`, the diamond and prism scenes) no longer settles to a
   flat orange-brown; its wavelength colours average to white and apply once per path (lene/optix-jni#126). The four
   dispersive integration references change with it, reviewed by the user. In front of a bright background the glass

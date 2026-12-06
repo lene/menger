@@ -84,7 +84,7 @@ Common `--objects` keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB`, `material=PRESE
 
 ```bash
 --objects type=tesseract:rot-xw=30:rot-yw=45     # Rotation in the XW / YW / ZW planes (degrees)
---objects type=tesseract:eye-w=4:screen-w=2      # 4D projection eye / screen distance
+--objects type=tesseract:eye-w=4:screen-w=2      # 4D projection eye / screen distance, in units of size
 --objects type=tesseract:scale=1,1,1,0.5         # Per-axis scale after size: w at half depth
 ```
 
@@ -416,6 +416,12 @@ same 4D perspective projection as the tesseract. Use `--objects type=<name>` in 
 | `600-cell` | Hexacosichoron | {3,3,5} | 120 | 720 | 1200 | 600 tetrahedra |
 | `tesseract` | Tesseract | {4,3,3} | 16 | 32 | 24 | 8 cubes |
 
+`size` is the circumradius of each of them (all vertices at distance `size` from the centre), so
+the six look equally large at the same `size`. The 4D perspective is in units of `size` too:
+`eye-w` and `screen-w` are multiples of `size`, and the on-screen size is proportional to `size`
+(before 0.10.0 `size` was applied before the perspective, which made a large object look
+disproportionally larger and the polytopes differ in size).
+
 All accept the same 4D projection and rotation keys (`eye-w`, `screen-w`, `rot-xw`, `rot-yw`,
 `rot-zw` — note: no hyphen between the two axis letters inside `--objects`):
 ```bash
@@ -474,7 +480,7 @@ per object or globally (global values are added to every object's own rotation):
 
 ```bash
 # Projection parameters (per object)
---objects type=tesseract:screen-w=1.0:eye-w=3.0   # Screen / eye distance in W
+--objects type=tesseract:screen-w=1.0:eye-w=3.0   # Screen / eye distance in W, in units of size
 
 # Rotate in 4D space per object
 --objects type=tesseract:rot-xw=45:rot-yw=30:rot-zw=15

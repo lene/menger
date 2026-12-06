@@ -200,6 +200,7 @@ sbt "run --objects 'type=tesseract:screen-w=2.0:eye-w=4.0'"
 **Understanding 4D projection:**
 - `screen-w`: Distance to the projection screen in the W dimension (analogous to Z in 3D→2D)
 - `eye-w`: Eye position in the W dimension
+- Both are in units of the object's `size`: `size=2:eye-w=3` looks like `size=1:eye-w=3`, twice as large
 - Larger `eye-w` = more "zoomed out" in 4D space (flatter projection)
 - In the interactive window, **Shift + scroll** changes `eye-w` live
 - Experiment with values to get intuition for 4D perspective

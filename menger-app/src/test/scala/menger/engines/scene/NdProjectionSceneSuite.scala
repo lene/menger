@@ -24,10 +24,20 @@ class NdProjectionSceneSuite extends AnyFlatSpec with Matchers:
 
   private def turn(plane: String, degrees: Float) = PlaneRotation(PlaneName(plane), degrees)
 
+  private val TesseractSize = 1.3f
+
   private def tesseract(projection: Option[menger.spec.ProjectionLike]): ObjectSpec =
-    ObjectSpec("tesseract", size = 1.3f, projection = projection)
+    ObjectSpec("tesseract", size = TesseractSize, projection = projection)
 
   private def vertices(spec: ObjectSpec): Array[Float] = MeshFactory.create(spec).vertices
+
+  // A ProjectionSpec's eye and screen are absolute; a 4D view's are in units of the object's size
+  // (menger#66). The ProjectionSpec equal to a 4D view of an object of `size` has them scaled.
+  private def ndView(
+    size: Float, planes: List[PlaneRotation], eye: Float = ProjectionSpec.DefaultEye,
+    screen: Float = ProjectionSpec.DefaultScreen
+  ): ProjectionSpec =
+    ProjectionSpec(4, planes = planes, eye = eye * size, screen = screen * size)
 
   private def maxDifference(a: Array[Float], b: Array[Float]): Float =
     a.length shouldBe b.length
@@ -43,7 +53,7 @@ class NdProjectionSceneSuite extends AnyFlatSpec with Matchers:
         ("zw", Projection4DSpec(rotXW = 0f, rotYW = 0f, rotZW = 33f))
       )
     do
-      val nd = ProjectionSpec(4, planes = List(turn(letters, 33f)))
+      val nd = ndView(TesseractSize, List(turn(letters, 33f)))
       maxDifference(vertices(tesseract(Some(nd))), vertices(tesseract(Some(legacy)))) should
         be < Tolerance
 
@@ -52,8 +62,8 @@ class NdProjectionSceneSuite extends AnyFlatSpec with Matchers:
     val legacy = Projection4DSpec(
       eyeW = 3.5f, screenW = 1.2f, rotXW = 25f, rotYW = -40f, rotZW = 70f
     )
-    val nd = ProjectionSpec(
-      4, planes = List(turn("zw", 70f), turn("yw", -40f), turn("xw", 25f)),
+    val nd = ndView(
+      TesseractSize, List(turn("zw", 70f), turn("yw", -40f), turn("xw", 25f)),
       eye = 3.5f, screen = 1.2f
     )
     maxDifference(vertices(tesseract(Some(nd))), vertices(tesseract(Some(legacy)))) should
@@ -61,11 +71,11 @@ class NdProjectionSceneSuite extends AnyFlatSpec with Matchers:
 
   it should "render a polytope and a sponge like the legacy view" in:
     val legacy = Projection4DSpec(rotXW = 20f, rotYW = 0f, rotZW = 0f)
-    val nd = ProjectionSpec(4, planes = List(turn("xw", 20f)))
     for spec <- Seq(
         ObjectSpec("16-cell", size = 1.1f), ObjectSpec("tesseract-sponge", level = Some(1f))
       )
     do
+      val nd = ndView(spec.size, List(turn("xw", 20f)))
       maxDifference(
         vertices(spec.copy(projection = Some(nd))), vertices(spec.copy(projection = Some(legacy)))
       ) should be < Tolerance
@@ -124,7 +134,7 @@ class NdProjectionSceneSuite extends AnyFlatSpec with Matchers:
   it should "equal the 4D edges for a 4D ProjectionSpec" in:
     val edges = MeshFactory.mesh4D(tesseract(None)).get.edges.toIndexedSeq
     val legacy = tesseract(Some(Projection4DSpec(rotXW = 0f, rotYW = 0f, rotZW = 35f)))
-    val nd = tesseract(Some(ProjectionSpec(4, planes = List(turn("zw", 35f)))))
+    val nd = tesseract(Some(ndView(TesseractSize, List(turn("zw", 35f)))))
     val expected = TesseractEdgeSceneBuilder.edgeEndpoints(legacy, edges)
     val actual = TesseractEdgeSceneBuilder.edgeEndpoints(nd, edges)
     expected.zip(actual).foreach { (e, a) =>

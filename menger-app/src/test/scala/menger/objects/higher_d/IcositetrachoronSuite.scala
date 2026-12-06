@@ -13,26 +13,25 @@ class IcositetrachoronSuite extends AnyFlatSpec with Matchers with Polytope4DCon
   val expectedE           = 96
   val expectedF           = 96
   val expectedC           = 24
-  val expectedVertexNorm  = 0.5f   // s = size/2 = 0.5 for size=1
-  val expectedEdgeLength  = 0.5f   // axial-to-half and half-to-adjacent-half = 0.5
+  val expectedVertexNorm  = 1.0f   // circumradius = size (menger#66)
+  val expectedEdgeLength  = 1.0f   // edge = circumradius = size
   val expectedCellShape   = CellShapeContract.assertOctahedron
 
   registerPolytopeTests()
 
   it should "have 8 axial vertices and 16 half vertices" in:
     val vs     = Icositetrachoron().vertices
-    val s      = 0.5f
     val axial  = vs.filter(v => v.toIndexedSeq.count(_ != 0f) == 1)
     val half   = vs.filter(v => v.toIndexedSeq.forall(_ != 0f))
     axial should have size 8
     half  should have size 16
 
-  it should "have all axial vertex coordinates ±0.5 or 0" in:
+  it should "have all axial vertex coordinates ±1 or 0" in:
     val axial = Icositetrachoron().vertices.filter(v => v.toIndexedSeq.count(_ != 0f) == 1)
     forAll(axial) { v =>
       val nonzero = v.toIndexedSeq.filter(_ != 0f)
       nonzero should have size 1
-      nonzero.head.abs should be(0.5f +- 1e-4f)
+      nonzero.head.abs should be(1f +- 1e-4f)
     }
 
   it should "have no boundary edges (closed 4D polytope)" in:

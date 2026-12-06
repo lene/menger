@@ -409,8 +409,8 @@ level=<float>                # Fractal level (required for sponges)
 
 **Tesseract 4D Projection (tesseract type only):**
 ```bash
-eye-w=<float>                # 4D eye W-coordinate (default: 3.0)
-screen-w=<float>             # 4D screen W-coordinate (default: 1.5)
+eye-w=<float>                # 4D eye W-coordinate, in units of size (default: 3.0)
+screen-w=<float>             # 4D screen W-coordinate, in units of size (default: 1.5)
 rot-xw=<degrees>             # XW plane rotation (default: 15)
 rot-yw=<degrees>             # YW plane rotation (default: 10)
 rot-zw=<degrees>             # ZW plane rotation (default: 0)

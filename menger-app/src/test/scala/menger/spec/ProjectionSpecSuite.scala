@@ -109,3 +109,18 @@ class ProjectionSpecSuite extends AnyFlatSpec with Matchers:
       scale = Some(IndexedSeq(1f, 1f, 1f, 0.5f))
     )
     scaled.withoutView shouldBe ObjectSpec("tesseract", scale = scaled.scale)
+
+/** The 4D shorthand view, as it is scaled to the size of the object it views (menger#66). */
+class Projection4DSpecScalingSuite extends AnyFlatSpec with Matchers:
+
+  "Projection4DSpec.scaledBy" should "scale eye and screen and keep the rotations" in:
+    val view = Projection4DSpec(
+      eyeW = 3f, screenW = 1.5f, rotXW = Degrees(20f), rotYW = Degrees(5f), rotZW = Degrees(1f)
+    )
+    view.scaledBy(2f) shouldBe Projection4DSpec(
+      eyeW = 6f, screenW = 3f, rotXW = Degrees(20f), rotYW = Degrees(5f), rotZW = Degrees(1f)
+    )
+
+  it should "be the identity for the factor 1" in:
+    Projection4DSpec(eyeW = 4f, screenW = 2f).scaledBy(1f) shouldBe
+      Projection4DSpec(eyeW = 4f, screenW = 2f)

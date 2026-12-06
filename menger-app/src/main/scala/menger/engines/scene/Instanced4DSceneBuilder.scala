@@ -85,7 +85,7 @@ class Instanced4DSceneBuilder(
     val mengerRenderer = MengerRenderer.of(renderer)
     specs.zipWithIndex.foreach { case (spec, specIdx) =>
       val threshold = spec.distanceThreshold.getOrElse(2)
-      val proj      = spec.projection4D.getOrElse(Projection4DSpec.default)
+      val proj      = spec.effectiveProjection4D
       val material  = MaterialExtractor.extract(spec)
       val position  = Vector[3](spec.x, spec.y, spec.z)
       val rawLevel  = spec.level.get

@@ -18,6 +18,12 @@ case class Projection4DSpec(
   require(eyeW > screenW, s"eyeW ($eyeW) must be greater than screenW ($screenW)")
   require(eyeW > 0 && screenW > 0, "eyeW and screenW must be positive")
 
+  /** The same view with eye and screen moved out by `factor`: the view of an object `factor`
+    * times as large, in which the object looks as it does at size 1, `factor` times as large
+    * (the perspective factor depends on w relative to the eye). */
+  def scaledBy(factor: Float): Projection4DSpec =
+    copy(eyeW = eyeW * factor, screenW = screenW * factor)
+
 object Projection4DSpec:
   val DefaultEyeW: Float = 3.0f
   val DefaultScreenW: Float = 1.5f

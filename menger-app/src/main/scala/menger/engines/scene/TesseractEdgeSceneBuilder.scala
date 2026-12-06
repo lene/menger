@@ -23,7 +23,6 @@ import menger.objects.higher_d.Rotation
 import menger.spec.Degrees
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
-import menger.spec.Projection4DSpec
 
 /**
  * Scene builder for 4D hypercube objects with cylinder edge rendering.
@@ -436,8 +435,9 @@ object TesseractEdgeSceneBuilder:
     * `rot.w >= m.eye_w - 1e-6f`): without it, Projection.apply's
     * `(eyeW - screenW) / (eyeW - point(3))` denominator approaches or crosses zero once a
     * vertex's w reaches eyeW, giving a non-finite or exploded endpoint. Rotation preserves a
-    * vertex's 4D norm, so at the CLI defaults (eyeW=3.0, size ~0.8-1.5) no rotation reaches
-    * the clip; it matters once --eye-w is brought close to --size (Sprint 36 H1.5). */
+    * vertex's 4D norm, so at the CLI defaults (eyeW=3.0 in units of size, circumradius 1 unit) no
+    * rotation reaches the clip; it matters once --eye-w is brought close to 1 (Sprint 36 H1.5,
+    * menger#66). The eye is the spec's effective one, scaled by `size`. */
   def edgeEndpoints(
     spec: ObjectSpec,
     edges: IndexedSeq[(Vector[4], Vector[4])]
@@ -466,7 +466,7 @@ object TesseractEdgeSceneBuilder:
     spec: ObjectSpec,
     edges: IndexedSeq[(Vector[4], Vector[4])]
   ): IndexedSeq[Option[(Vector[3], Vector[3])]] =
-    val proj4D = spec.projection4D.getOrElse(Projection4DSpec.default)
+    val proj4D = spec.effectiveProjection4D
     val rotation: Rotation[4] =
       if proj4D.rotXW == Degrees.Zero && proj4D.rotYW == Degrees.Zero &&
         proj4D.rotZW == Degrees.Zero then Rotation.identity
@@ -530,7 +530,7 @@ object TesseractEdgeSceneBuilder:
             )
           track.faces match
             case FaceTrack.Gpu(slot) =>
-              val proj = spec.projection4D.getOrElse(Projection4DSpec.default)
+              val proj = spec.effectiveProjection4D
               renderer.updateMesh4DProjection(
                 slot, eyeW = proj.eyeW, screenW = proj.screenW,
                 rotXW = proj.rotXW.value, rotYW = proj.rotYW.value, rotZW = proj.rotZW.value
