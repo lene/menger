@@ -4,6 +4,7 @@ import menger.common.ProfilingConfig
 import menger.engines.scene.MeshFactory
 import menger.scene.LoadError
 import menger.scene.SceneLoader
+import menger.spec.Degrees
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -238,6 +239,12 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
     scene.lights.head shouldBe a[Sun]
     scene.caustics shouldBe defined
     SceneRegistry.list() should contain("sun-key-light")
+
+  it should "load NarrowFieldOfView via reflection: three spheres seen at 35 degrees horizontally" in:
+    val scene = extractStaticScene(SceneLoader.load("examples.dsl.NarrowFieldOfView"))
+    scene.objects.map(_.toObjectSpec.objectType) shouldBe List("sphere", "sphere", "sphere")
+    scene.camera.fov shouldBe Some(Degrees(35f))
+    SceneRegistry.list() should contain("narrow-field-of-view")
 
   it should "load SunFromEnvMap: a Sun first, the map as envMap with IBL, a glass cube on a plinth" in:
     val scene = extractStaticScene(SceneLoader.load("examples.dsl.envmap.SunFromEnvMap"))

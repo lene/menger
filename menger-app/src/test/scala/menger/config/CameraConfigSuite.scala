@@ -1,5 +1,6 @@
 package menger.config
 
+import menger.common.Const
 import menger.common.Vector
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -16,6 +17,13 @@ class CameraConfigSuite extends AnyFlatSpec with Matchers:
     config.position shouldBe pos
     config.lookAt shouldBe lookAt
     config.up shouldBe up
+
+  "CameraConfig.horizontalFov" should "default to the renderer's 45 degrees" in:
+    CameraConfig.Default.horizontalFov shouldBe Const.Renderer.horizontalFov
+    CameraConfig.Default.horizontalFov shouldBe 45f
+
+  it should "preserve a given angle" in:
+    CameraConfig.Default.copy(horizontalFov = 35f).horizontalFov shouldBe 35f
 
   "CameraConfig.Default" should "have camera at (0, 0, 3)" in:
     CameraConfig.Default.position(0) shouldBe 0f

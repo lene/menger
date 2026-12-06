@@ -262,10 +262,13 @@ object DslSemantics:
     "Thin transparent `Film` shows every inner layer of a 4D sponge at once, so its holes and " +
       "their walls can't be told apart from the front face; an opaque material with a " +
       "directional light shows the hole shapes (menger#56).",
-    "Camera: the horizontal field of view is fixed at 45 degrees (not adjustable per scene). " +
-      "To frame or zoom to fit a scene, move `Camera.position` -- aim `lookAt` at the scene's " +
-      "centre and set the eye's distance from it to at least radius / sin(22.5deg), where " +
-      "radius is the scene's bounding-sphere radius, with a margin for comfortable framing."
+    "Camera: `fov` is the HORIZONTAL field of view in degrees (1-179), the same whatever the " +
+      "image's aspect ratio: a taller image shows more above and below, not more to the sides. " +
+      "Default 45 (`None`); a smaller angle zooms in, a larger one widens the view; an " +
+      "animated scene may change it per frame. To frame a scene, move `Camera.position` -- aim " +
+      "`lookAt` at the scene's centre and set the eye's distance from it to at least " +
+      "radius / sin(fov / 2), where radius is the scene's bounding-sphere radius (fov 45: " +
+      "radius / sin(22.5deg)), with a margin for comfortable framing."
   )
 
   private val Scale4DDescription =
@@ -290,6 +293,8 @@ object DslSemantics:
     ("Plane", "axisPosition") ->
       "`Y at -2f` = floor at y = -2 facing up (planes face the origin).",
     ("Camera", "position") -> "Eye position in world units.",
+    ("Camera", "fov") -> ("Horizontal field of view in degrees (1-179), aspect-independent; " +
+      "default 45 when absent. Smaller zooms in, larger widens the view."),
     ("Camera", "lookAt") -> ("Point the camera looks at; frame a scene by aiming here at the " +
       "centre of all objects and moving `position` away until they fit."),
     ("Sponge", "level") -> ("Recursion depth; fractional levels blend between the two " +

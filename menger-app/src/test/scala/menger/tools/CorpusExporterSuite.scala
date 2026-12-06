@@ -21,8 +21,8 @@ class CorpusExporterSuite extends AnyFlatSpec with Matchers:
   // + Plinth (menger#156), TesseractToPenteract (menger#162), HexeractTurning (menger#163),
   // SunKeyLight (menger#158), PenteractFold (menger#164), PenteractSpongeBreath (menger#166),
   // DimensionLadder (menger#160), then DimensionLadder moved to examples.dsl.ladder and left the
-  // corpus (menger#184)
-  private val ExpectedSceneCount = 40
+  // corpus (menger#184), then NarrowFieldOfView (menger#201)
+  private val ExpectedSceneCount = 41
 
   private def freshTempPath(): String =
     val dir = Files.createTempDirectory("corpus-exporter-suite")

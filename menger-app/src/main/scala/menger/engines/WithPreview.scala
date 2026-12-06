@@ -168,7 +168,8 @@ trait WithPreview extends RenderEngine with LazyLogging:
       renderer,
       sceneCamera.position,
       sceneCamera.lookAt,
-      sceneCamera.up
+      sceneCamera.up,
+      sceneCamera.horizontalFov
     )
 
   // Draws the current t again with whatever scene the engine now holds (a live reload).

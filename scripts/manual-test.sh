@@ -398,6 +398,7 @@ run_test "Gold material tinted red via color=" "-o --objects type=sphere:materia
 # DSL Scenes
 echo -e "${YELLOW}--- DSL Scenes ---${NC}"
 run_test "DSL: SimpleScene" "-o --scene examples.dsl.SimpleScene -s $OUTPUT_DIR/90-dsl-simple.png"
+run_test "DSL: NarrowFieldOfView (Camera.fov = 35 degrees)" "-o --scene examples.dsl.NarrowFieldOfView -s $OUTPUT_DIR/201-dsl-narrow-field-of-view.png"
 run_test "DSL: ThreeMaterials" "-o --scene examples.dsl.ThreeMaterials -s $OUTPUT_DIR/91-dsl-three-materials.png"
 run_test "DSL: GlassSphere" "-o --scene examples.dsl.GlassSphere -s $OUTPUT_DIR/92-dsl-glass-sphere.png"
 run_test "DSL: TesseractDemo" "-o --scene examples.dsl.TesseractDemo -s $OUTPUT_DIR/93-dsl-tesseract.png"
@@ -667,6 +668,7 @@ interactive_tests=(
     "Cylinder plinth under a sponge (mixed analytic + mesh, sponge shadow on the cap):-o --camera-pos 1.5,2,4 --camera-lookat 0,-0.3,0 --light directional:-0.75,-0.55,-0.35:1.0 --objects type=cylinder:p0=0,-0.75,0:p1=0,-0.55,0:radius=1.3:material=matte --objects type=sponge:level=1:pos=0,-0.15,0:size=0.8:material=plastic --plane y:-2"
     "DSL Plinth (glass sphere over a cylinder plinth: shadow + caustic on the top cap):-o --scene examples.dsl.Plinth"
     "DSL SunKeyLight (Sun key light over a glass cube on a plinth: penumbra shadow + caustic):-o --scene examples.dsl.SunKeyLight"
+    "DSL NarrowFieldOfView (Camera.fov = 35 degrees: three spheres from far back, flat perspective):-o --scene examples.dsl.NarrowFieldOfView"
     "DSL SunFromEnvMap (the env map's sun as the Sun key light, left out of the IBL: one sun, one shadow, one caustic):-o --scene examples.dsl.envmap.SunFromEnvMap --texture-dir menger-app/src/test/resources/"
     "Plane IS (chrome floor):-o --objects type=plane:pos=0,-2,0:material=chrome --objects type=sphere:pos=0,0,0:material=glass"
     "Plane IS (metal wall):-o --objects type=plane:pos=0,0,-3:normal=0,0,1:material=metal --objects type=sphere:pos=0,0,0:material=glass"

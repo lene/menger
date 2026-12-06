@@ -138,7 +138,8 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
             renderer,
             configs.camera.position,
             configs.camera.lookAt,
-            configs.camera.up
+            configs.camera.up,
+            configs.camera.horizontalFov
           )
           cameraState.updateCameraAspectRatio(renderer, ImageSize(width, height))
           rendererWrapper.renderScene(ImageSize(width, height)) match

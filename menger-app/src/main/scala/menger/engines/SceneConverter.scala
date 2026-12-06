@@ -2,6 +2,7 @@ package menger.engines
 
 import com.typesafe.scalalogging.LazyLogging
 import menger.common.CausticsConfig
+import menger.common.Const
 import menger.common.FogConfig
 import menger.common.Light
 import menger.common.RenderConfig
@@ -73,7 +74,8 @@ object SceneConverter extends LazyLogging:
     val camera     = CameraConfig(
       position = dslScene.camera.position.toCommonVector,
       lookAt   = dslScene.camera.lookAt.toCommonVector,
-      up       = dslScene.camera.up.toCommonVector
+      up       = dslScene.camera.up.toCommonVector,
+      horizontalFov = dslScene.camera.fov.map(_.value).getOrElse(Const.Renderer.horizontalFov)
     )
     val lights     = dslScene.lights.map(_.toCommonLight)
     val caustics   = dslScene.caustics.map(_.toCausticsConfig).getOrElse(fallbackCaustics)

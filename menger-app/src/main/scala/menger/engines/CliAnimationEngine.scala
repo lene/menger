@@ -46,11 +46,12 @@ class CliAnimationEngine(
 
   override protected val sceneConfigurator: SceneConfigurator = SceneConfigurator(
     camera.position, camera.lookAt, camera.up,
-    environment.lights.toArray
+    environment.lights.toArray,
+    camera.horizontalFov
   )
 
   override protected val cameraState: CameraState =
-    CameraState(camera.position, camera.lookAt, camera.up)
+    CameraState(camera.position, camera.lookAt, camera.up, camera.horizontalFov)
 
   override protected def currentSaveName: Option[String] =
     CliAnimationEngine.formatSaveName(savePattern, frameCounter.get())

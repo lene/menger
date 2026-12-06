@@ -39,6 +39,16 @@
 
 ### Added
 
+- `Camera.fov` sets the horizontal field of view of a scene (lene/menger#201). It declared a
+  `Degrees` and threw `NotImplementedError` on any value; now `Camera(fov = Some(Degrees(35f)))`
+  renders with 35 degrees horizontally, the same whatever the image's aspect ratio. Left out
+  (`None`) it is the renderer's 45 degrees, `Const.Renderer.horizontalFov`, and every scene that
+  sets none renders as before. The angle goes through `SceneConverter` and
+  `CameraConfig.horizontalFov` to `SceneConfigurator` and `CameraState`, a frame of an animated
+  scene or a live reload included. `scene-validator` and the manifest bound it to 1-179 degrees
+  (`Camera.fov`), and `DslSemantics` describes it instead of saying the field of view is fixed.
+  New example `NarrowFieldOfView` (35 degrees), with its integration and manual test.
+
 - `scripts/render-cycle-spot.sh` (menger#189): one render cycle on N spot instances at once (default
   4), each rendering a contiguous part of the frames from the locally staged build, the frames
   brought home while they are made, a part whose instance is lost rendered again for its missing

@@ -59,13 +59,15 @@ class AnimationEngine(
     firstFrameConfigs.camera.position,
     firstFrameConfigs.camera.lookAt,
     firstFrameConfigs.camera.up,
-    firstFrameConfigs.lights.toArray
+    firstFrameConfigs.lights.toArray,
+    firstFrameConfigs.camera.horizontalFov
   )
 
   override protected val cameraState: CameraState = CameraState(
     firstFrameConfigs.camera.position,
     firstFrameConfigs.camera.lookAt,
-    firstFrameConfigs.camera.up
+    firstFrameConfigs.camera.up,
+    firstFrameConfigs.camera.horizontalFov
   )
 
   override protected def currentSaveName: Option[String] =

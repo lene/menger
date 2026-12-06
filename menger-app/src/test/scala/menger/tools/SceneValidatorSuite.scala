@@ -627,6 +627,34 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     result.tag shouldBe SceneValidator.Tag.LintFindings
     result.loadError.map(_.kind) shouldBe Some("construction_failed")
 
+  it should "reject a camera field of view outside 1-179 degrees, naming the field" in:
+    val result = SceneValidator.validate(writeTempScene(
+      """import menger.dsl._
+        |import menger.spec.Degrees
+        |object WideScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), fov = Some(Degrees(180f))),
+        |    objects = List(Sphere()),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    ))
+    result.loadError.map(_.kind) shouldBe Some("construction_failed")
+    result.messages.mkString should (include("Camera.fov") and include("1-179"))
+
+  it should "accept a camera field of view inside 1-179 degrees" in:
+    SceneValidator.validate(writeTempScene(
+      """import menger.dsl._
+        |import menger.spec.Degrees
+        |object NarrowScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), fov = Some(Degrees(35f))),
+        |    objects = List(Sphere()),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )).loadError shouldBe None
+
   it should "leave loadError empty for a scene that loads" in:
     SceneValidator.validate(writeTempScene(
       """import menger.dsl._

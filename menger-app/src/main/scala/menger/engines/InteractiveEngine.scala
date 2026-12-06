@@ -85,7 +85,8 @@ class InteractiveEngine(
       renderConfig = config.render,
       caustics = config.caustics,
       sceneConfigurator = SceneConfigurator(
-        camera.position, camera.lookAt, camera.up, config.environment.lights.toArray
+        camera.position, camera.lookAt, camera.up, config.environment.lights.toArray,
+        camera.horizontalFov
       ),
       denoiseMode = config.denoiseMode,
       accumulationFrames = config.accumulationFrames,
@@ -170,7 +171,7 @@ class InteractiveEngine(
     new AtomicReference(Scene4DCache.Empty)
 
   override protected val cameraState: CameraState =
-    CameraState(camera.position, camera.lookAt, camera.up)
+    CameraState(camera.position, camera.lookAt, camera.up, camera.horizontalFov)
 
   private lazy val cameraController: OptiXCameraHandler =
     OptiXCameraHandler(rendererWrapper, cameraState, renderResources,
@@ -543,7 +544,8 @@ class InteractiveEngine(
       renderConfig = configs.render.getOrElse(reloadable.get().renderConfig),
       caustics = configs.caustics,
       sceneConfigurator = SceneConfigurator(
-        camera.position, camera.lookAt, camera.up, configs.lights.toArray
+        camera.position, camera.lookAt, camera.up, configs.lights.toArray,
+        configs.camera.horizontalFov
       ),
       denoiseMode = configs.denoiseMode,
       accumulationFrames = configs.accumulationFrames,
@@ -568,6 +570,7 @@ class InteractiveEngine(
   private def applyFileCameraIfChanged(fileCamera: CameraConfig): Unit =
     if lastFileCamera.getAndSet(fileCamera) != fileCamera then
       logger.info("Scene file moved the camera; applying it")
+      cameraState.setHorizontalFov(fileCamera.horizontalFov)
       cameraController.setCamera(
         fileCamera.position.toGdxVector3,
         fileCamera.lookAt.toGdxVector3,

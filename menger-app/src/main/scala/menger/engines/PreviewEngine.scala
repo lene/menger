@@ -69,7 +69,8 @@ class PreviewEngine(
         firstFrame.camera.position,
         firstFrame.camera.lookAt,
         firstFrame.camera.up,
-        firstFrame.lights.toArray
+        firstFrame.lights.toArray,
+        firstFrame.camera.horizontalFov
       )
     )
 
@@ -120,7 +121,8 @@ class PreviewEngine(
   override protected val cameraState: CameraState = CameraState(
     firstFrameConfigs.camera.position,
     firstFrameConfigs.camera.lookAt,
-    firstFrameConfigs.camera.up
+    firstFrameConfigs.camera.up,
+    firstFrameConfigs.camera.horizontalFov
   )
 
   // Mouse orbit/pan/zoom (usability session 3, F68b). A 4D rotation event has no observer here.
@@ -163,7 +165,8 @@ class PreviewEngine(
       renderer,
       cameraController.currentEye.toVector3,
       cameraController.currentLookAt.toVector3,
-      cameraController.currentUp.toVector3
+      cameraController.currentUp.toVector3,
+      sceneCamera.horizontalFov
     )
 
   override def create(): Unit =

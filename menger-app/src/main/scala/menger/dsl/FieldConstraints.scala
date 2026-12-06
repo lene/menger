@@ -68,6 +68,7 @@ object FieldConstraints:
     ("ParametricSurface", "uSteps") -> Bounds.between(1d, L.parametricSurfaceMaxSamples.toDouble),
     ("ParametricSurface", "vSteps") -> Bounds.between(1d, L.parametricSurfaceMaxSamples.toDouble),
     ("RenderSettings", "accumulation") -> Bounds.between(1d, L.renderAccumulationMax.toDouble),
+    ("Camera", "fov") -> Bounds.between(1d, 179d),
     ("Occlusion", "samples") -> Bounds.between(1d, L.ambientSamplesMax.toDouble),
     ("Occlusion", "radius") -> Bounds(Some(L.ambientRadiusMin.toString.toDouble), None),
     ("RenderSettings", "aaMaxDepth") -> Bounds.between(1d, 4d),
