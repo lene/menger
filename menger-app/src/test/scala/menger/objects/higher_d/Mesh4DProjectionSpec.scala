@@ -1,6 +1,12 @@
 package menger.objects.higher_d
 
 import menger.common.Vector
+import menger.engines.scene.ProjectionConversion
+import menger.spec.Degrees
+import menger.spec.PlaneName
+import menger.spec.PlaneRotation
+import menger.spec.ProjectionSpec
+import menger.spec.ProjectionStage
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -171,3 +177,54 @@ class Mesh4DProjectionSpec extends AnyFlatSpec with Matchers:
     val mesh = projection.toTriangleMesh
 
     mesh.indices.length shouldBe mesh.numTriangles * 3
+
+  // === Clipping at the eye (menger#176) ===
+
+  private def allFinite(mesh: menger.common.TriangleMeshData): Boolean =
+    mesh.vertices.forall(_.isFinite)
+
+  "A Mesh4DProjection with its eye inside the object's w extent" should
+    "leave out the faces at or behind the eye" in:
+    // Size 2: w = +-1; at eyeW 1 every vertex with w = +1 is on the eye.
+    val tesseract = Tesseract(size = 2f)
+    tesseract.vertices.exists(_(3) >= 1f) shouldBe true
+    val unclipped = Mesh4DProjection(
+      tesseract, eyeW = 3f, screenW = 0.5f, rotXW = 0f, rotYW = 0f, rotZW = 0f
+    ).toTriangleMesh
+    val clipped = Mesh4DProjection(
+      tesseract, eyeW = 1f, screenW = 0.5f, rotXW = 0f, rotYW = 0f, rotZW = 0f
+    ).toTriangleMesh
+    allFinite(unclipped) shouldBe true
+    allFinite(clipped) shouldBe true
+    // The 6 faces at w = -1 are all that stay.
+    clipped.numTriangles shouldBe 6 * 2
+    clipped.numTriangles should be < unclipped.numTriangles
+
+  it should "keep only finite vertices when the rotation turns vertices to the eye" in:
+    val mesh = Mesh4DProjection(
+      Tesseract(size = 2f), eyeW = 1.2f, screenW = 0.5f, rotXW = 30f, rotYW = 20f, rotZW = 10f
+    ).toTriangleMesh
+    allFinite(mesh) shouldBe true
+    mesh.numTriangles should be < 48
+
+  "A LiftedMesh4DProjection with stages that reach the object" should
+    "leave out the faces with a vertex at or behind a stage's eye" in:
+    val spec = ProjectionSpec(
+      5,
+      planes = List(PlaneRotation(PlaneName("xv"), Degrees(60f)),
+        PlaneRotation(PlaneName("wv"), Degrees(60f))),
+      stages = List(ProjectionStage(2f, 0.4f), ProjectionStage(6f, 1.2f))
+    )
+    val view = ProjectionConversion.liftedProjection(spec)
+    val tesseract = Tesseract(size = 4f)
+    tesseract.vertices.exists(view.project(_).isEmpty) shouldBe true
+    val mesh = LiftedMesh4DProjection(tesseract, view).toTriangleMesh
+    allFinite(mesh) shouldBe true
+    mesh.numTriangles should be > 0
+    mesh.numTriangles should be < 48
+    val survivors = tesseract.vertices.flatMap(view.project)
+    mesh.vertices.grouped(mesh.vertexStride).foreach { vertex =>
+      survivors.exists { projected =>
+        (0 until 3).forall(axis => math.abs(vertex(axis) - projected(axis)) < 1e-4f)
+      } shouldBe true
+    }

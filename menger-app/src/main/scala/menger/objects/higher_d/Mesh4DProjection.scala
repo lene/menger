@@ -6,7 +6,8 @@ import menger.common.Vector
   *
   * @param mesh4D The 4D mesh to project
   * @param center Center position of the projected mesh in 3D space
-  * @param eyeW Distance from eye to projection hyperplane in 4D (must be > screenW)
+  * @param eyeW Distance from eye to projection hyperplane in 4D (must be > screenW); a face with
+  *             a vertex at or behind the eye is left out
   * @param screenW Distance from origin to projection hyperplane in 4D (must be > 0)
   * @param rotXW Rotation angle in XW plane (degrees)
   * @param rotYW Rotation angle in YW plane (degrees)
@@ -33,6 +34,9 @@ case class Mesh4DProjection(
 
   override protected def projectVertex(vertex: Vector[4]): Vector[3] =
     projection(rotation(vertex))
+
+  override protected def isClipped(vertex: Vector[4]): Boolean =
+    rotation(vertex)(3) >= eyeW - PerspectiveChain.clipEpsilon
 
 /** Backward-compatible factory for creating tesseract meshes */
 object TesseractMesh:
