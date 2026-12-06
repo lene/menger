@@ -442,7 +442,7 @@ object TesseractEdgeSceneBuilder:
     spec: ObjectSpec,
     edges: IndexedSeq[(Vector[4], Vector[4])]
   ): IndexedSeq[Option[(Vector[3], Vector[3])]] =
-    EdgeTubes.withLength(spec.projectionN match
+    EdgeTubes.withLength(spec.effectiveProjectionN match
       case Some(view) =>
         chainEdgeEndpoints(spec, ProjectionConversion.liftedProjection(view), edges)
       case None => legacyEdgeEndpoints(spec, edges)

@@ -256,9 +256,14 @@
     (every w = 0) does not change: it is shown at (eyeW - screenW) / eyeW of its size either
     way. A scene that enlarged an object by scaling `size`, `eyeW` and `screenW` together (the
     F72 recipe) now only needs `size`.
-  - A `ProjectionSpec` view (5D to 8D) keeps ABSOLUTE eye and screen and is unchanged, as are
-    the n-cubes and n-sponges and the dimension ladder; so `ProjectionSpec(4, ...)` equals the
-    4D shorthand view only for a `size` of 1 or with its eye and screen multiplied by `size`.
+  - One rule for every view (decided by the user 2026-12-06, "Unify: units of size"): the eye
+    and screen of every stage of a `ProjectionSpec` (the 5D to 8D view) are in units of the
+    object's `size` too, for `Tesseract`, the polytopes, `TesseractSponge`, `Hypercube` and the
+    n-sponges. They were absolute: a scene with a `ProjectionSpec` and an object `size` other
+    than 1 (TesseractToPenteract, HexeractTurning, PenteractFold, the penteract and hexeract
+    stills, ...) renders differently; give such a scene its old eye and screen divided by the
+    `size`. `ProjectionSpec(4, ...)` now equals the 4D shorthand view at the same numbers. The
+    dimension ladder was adjusted to render as before.
   - The manifest text of the `size` convention is rewritten (F72, F101) and the manifest
     regenerated; menger-scene-agent must take over the new text.
 - optix-jni 0.5.9: a dispersive material (`glass-dispersive`, the diamond and prism scenes) no longer settles to a

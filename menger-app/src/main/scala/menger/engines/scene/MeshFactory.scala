@@ -251,7 +251,7 @@ object MeshFactory:
     spec: ObjectSpec, holeCaps: Boolean = false
   ): Option[ProjectedMesh4D] =
     renderMesh4D(spec).map(mesh => if holeCaps then HoleCaps4D(mesh) else mesh).map { mesh =>
-      spec.projectionN match
+      spec.effectiveProjectionN match
         case Some(view) =>
           LiftedMesh4DProjection(mesh, ProjectionConversion.liftedProjection(view))
         case None =>

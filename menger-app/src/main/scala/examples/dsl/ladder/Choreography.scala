@@ -186,5 +186,12 @@ object Choreography:
   private[ladder] def scaleOf(n: Int, last: Float): Scale[?] =
     Scale[n.type]((List.fill(n - 1)(1f) :+ last)*)(using ValueOf(n))
 
+  // A ProjectionSpec's eye and screen are in units of the object's size (menger#66), and the
+  // n-cube is drawn at sizeOf(n): the absolute stages above are divided by it here, and come
+  // out as they are when the scene is drawn.
   private[ladder] def viewOf(n: Int, planes: List[PlaneRotation]): ProjectionSpec =
-    ProjectionSpec(n, planes.filter(_.plane.highestAxis < n), stages = stagesFor(n))
+    val objectSize = sizeOf(n)
+    ProjectionSpec(
+      n, planes.filter(_.plane.highestAxis < n),
+      stages = stagesFor(n).map(stage => ProjectionStage(stage.eye / objectSize, stage.screen / objectSize))
+    )

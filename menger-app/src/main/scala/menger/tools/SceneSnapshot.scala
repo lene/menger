@@ -44,6 +44,7 @@ object SceneSnapshot:
 
   case class PlaneRotationValues(plane: String, angle: Float) derives ReadWriter
 
+  /** As written: in units of the object's `size`, like [[ProjectionValues]]. */
   case class StageValues(eye: Float, screen: Float) derives ReadWriter
 
   /** A `ProjectionSpec` (menger#162): `planes` in the order written, one (eye, screen) pair per

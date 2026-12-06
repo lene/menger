@@ -94,8 +94,9 @@ class NCubeSceneSuite extends AnyFlatSpec with Matchers:
     }
 
   it should "drop faces and edges past a stage's eye and keep the rest" in:
+    // in units of size 2: the first stage's eye is 0.6, its screen 0.3, the second 6 and 1.5
     val close = ProjectionSpec(
-      5, stages = List(ProjectionStage(0.6f, 0.3f), ProjectionStage(6f, 1.5f))
+      5, stages = List(ProjectionStage(0.3f, 0.15f), ProjectionStage(3f, 0.75f))
     )
     val spec = hypercube(5, Some(close)).copy(size = 2f)
     MeshFactory.create(spec).numTriangles shouldBe 2 * 24

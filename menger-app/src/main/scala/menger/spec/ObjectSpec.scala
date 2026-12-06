@@ -119,6 +119,12 @@ case class ObjectSpec(
   def effectiveProjection4D: Projection4DSpec =
     projection4D.getOrElse(Projection4DSpec.default).scaledBy(size)
 
+  /** The general nD view as it is drawn: `projectionN` with the eye and screen of every stage
+    * scaled by `size`, so that, as the 4D shorthand, it is in units of the object's `size`
+    * (menger#66; a guard as in [[effectiveProjection4D]]). Every reader that applies the chain
+    * takes this, never the raw `projectionN`. */
+  def effectiveProjectionN: Option[ProjectionSpec] = projectionN.map(_.scaledBy(size))
+
   /** The general nD view, which only the CPU path renders (menger#162). */
   def projectionN: Option[ProjectionSpec] = projection.collect { case p: ProjectionSpec => p }
 

@@ -76,9 +76,10 @@ class NCubeBuildSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEach:
     instancesAfterBuilding(penteract(faces = true, Some(view))) shouldBe PenteractEdges + 1
 
   it should "leave out the tubes past a stage's eye" in:
-    // Size 2, first stage eye 0.6: every edge with an endpoint at v = +1 is clipped, 32 remain.
+    // Size 2, first stage eye 0.6 (0.3 in units of size): every edge with an endpoint at
+    // v = +1 is clipped, 32 remain.
     val view = ProjectionSpec(
-      5, stages = List(ProjectionStage(0.6f, 0.3f), ProjectionStage(6f, 1.5f))
+      5, stages = List(ProjectionStage(0.3f, 0.15f), ProjectionStage(3f, 0.75f))
     )
     val clipped = 32
     instancesAfterBuilding(penteract(faces = true, Some(view), size = 2f)) shouldBe clipped + 1

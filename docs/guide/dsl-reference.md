@@ -204,9 +204,11 @@ the same, only scaled. To enlarge a 4D object, change `size` alone; scaling `eye
 with it is no longer needed. `LSystem` (dimension 4) is the exception: its extent is normalised to
 1 whatever its `size`, which now no longer changes its perspective strength either.
 
-**A `ProjectionSpec` (the 5D to 8D view, below) has ABSOLUTE `eye`, `screen` and stages**, not in
-units of `size`; it is unchanged. So `ProjectionSpec(4, ...)` equals the 4D shorthand view only for
-a `size` of 1, or with `eye` and `screen` multiplied by the object's `size`.
+**One rule for every view:** the `eye`, `screen` and stage values of a `ProjectionSpec` (the 5D to
+8D view, below) are in units of the object's `size` as well. An object of any size seen through the
+same `ProjectionSpec` looks the same, scaled, and `ProjectionSpec(4, ...)` equals the 4D shorthand
+view at the same numbers. This holds for `Tesseract`, the polytopes, `TesseractSponge`,
+`Hypercube` and the n-sponges.
 
 **Platonic solids:** `Tetrahedron`, `Octahedron`, `Dodecahedron` and `Icosahedron` take the
 same fields as `Cube`, edge tubes included (`edgeRadius`, `edgeMaterial`).
@@ -385,7 +387,9 @@ Hypercube(5, scale = Some(Scale.identity[5].withLast(0.3f)))      // v extent 0.
 object (a `Tesseract`, `TesseractSponge` or a regular polytope) keeps its x y z w coordinates
 and gets zeros in the further axes, is turned in the planes you list, and is projected down to
 3D one dimension at a time. The axes are `x y z w v u t s` (5D adds `v`, 6D `u`, 7D `t`, 8D
-`s`).
+`s`). The `eye`, `screen` and stage values are in units of the object's `size` (changed,
+unreleased: menger#66; they were absolute before): an object of any size seen through the same
+view looks the same, scaled.
 
 ```scala
 import menger.spec.{PlaneRotation, ProjectionSpec, ProjectionStage}

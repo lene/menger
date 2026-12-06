@@ -19,9 +19,11 @@ object NCubeScene:
   def dimensionOf(spec: ObjectSpec): Int =
     spec.dimension.getOrElse(Fail.configuration(s"${spec.objectType} needs a dimension"))
 
-  /** The view the cube is seen through; its dimension is at least the cube's. */
+  /** The view the cube is seen through, as drawn: its eye and screen are in units of the cube's
+    * `size`, so they are scaled by it (menger#66); its dimension is at least the cube's. */
   def viewOf(spec: ObjectSpec): ProjectionSpec =
-    val view = spec.projectionN.getOrElse(ProjectionSpec(dimensionOf(spec)))
+    val view = spec.effectiveProjectionN
+      .getOrElse(ProjectionSpec(dimensionOf(spec)).scaledBy(spec.size))
     require(
       view.dimension >= dimensionOf(spec),
       s"a ${dimensionOf(spec)}-cube needs a projection of dimension ${dimensionOf(spec)} or " +

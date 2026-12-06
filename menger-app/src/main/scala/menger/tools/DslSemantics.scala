@@ -123,8 +123,8 @@ object DslSemantics:
       "cube of size s, give the 4D object size s * eyeW / (eyeW - screenW) (usability " +
       "review 2026-10, session 4, " +
       "F101). A `ProjectionSpec` (the nD view convention below) lifts a 4D object into 5D to 8D " +
-      "(menger#59, #162); unlike the `Projection4DSpec`, its `eye` and `screen` are ABSOLUTE, " +
-      "not in units of `size`.",
+      "(menger#59, #162). One rule for every view: the eye and screen of a `Projection4DSpec` " +
+      "and of every stage of a `ProjectionSpec` are in units of the object's `size`.",
 
     "Per-axis scale: the 4D objects (Tesseract, the regular polytopes, TesseractSponge) take " +
       "`scale = Some(Scale[4](x, y, z, w))` and Hypercube takes `Scale[N]` for its own " +
@@ -173,8 +173,8 @@ object DslSemantics:
       "3) of its `size`, half again per extra dimension -- enlarge `size`, or lower `screen`, " +
       "to compensate. `stages` may list one `ProjectionStage(eye, " +
       "screen)` per stage (dimension - 3 of them); empty, every stage uses `eye` and " +
-      "`screen`. Keep each eye above the extent of the lifted object along the axis it " +
-      "drops: faces of a 4D object reaching an eye are not clipped and distort (a Hypercube's " +
+      "`screen` (all in units of `size`). Keep each eye above the extent of the lifted object " +
+      "along the axis it drops, in units of `size`: faces of a 4D object reaching an eye are not clipped and distort (a Hypercube's " +
       "are left out), edge tubes with such an " +
       "endpoint are left out. A `ProjectionSpec` is rendered on the CPU through the chain: " +
       "an animation rebuilds the object every frame, a sponge needs a whole `level`, the " +
@@ -184,11 +184,10 @@ object DslSemantics:
       "so a scaled 4D object can be lifted into 5D or more. " +
       "`ProjectionSpec(4, ...)` is the 4D view with the planes in " +
       "order: `Projection4DSpec(rotXW = a, rotYW = b, rotZW = c)` equals planes zw c, yw b, " +
-      "xw a, in that order -- with one difference in units: a `ProjectionSpec`'s `eye`, " +
-      "`screen` and stages are ABSOLUTE, while a `Projection4DSpec`'s `eyeW` and `screenW` are " +
-      "in units of the object's `size`, so `ProjectionSpec(4, ...)` equals the 4D view only for " +
-      "a `size` of 1, or with `eye` and `screen` multiplied by `size` (menger#162, #66; " +
-      "example: TesseractToPenteract).",
+      "xw a, in that order, at the same numbers: the `eye`, `screen` and stage values of a " +
+      "`ProjectionSpec` are in units of the object's `size`, like `eyeW` and `screenW` (an " +
+      "object of any size seen through the same view looks the same, scaled; menger#162, " +
+      "#66; example: TesseractToPenteract).",
     "Hypercube: `Hypercube(dimension = N)` is the cube of N = 4..8 dimensions (4 the " +
       "tesseract, 5 the penteract, 6 the hexeract, ...) with 2^N vertices, N * 2^(N-1) edges " +
       "and C(N,2) * 2^(N-2) square faces; `size` is its edge length, its centre is `pos`. It " +

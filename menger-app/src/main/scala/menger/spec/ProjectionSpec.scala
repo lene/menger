@@ -50,6 +50,11 @@ case class ProjectionStage(eye: Float, screen: Float):
   require(eye > screen, s"eye ($eye) must be greater than screen ($screen)")
   require(eye > 0 && screen > 0, "eye and screen must be positive")
 
+object ProjectionStage:
+  /** Whether `eye` and `screen` would make a stage (what its constructor requires, without throwing). */
+  def valid(eye: Float, screen: Float): Boolean =
+    eye.isFinite && screen.isFinite && eye > screen && screen > 0f
+
 /** The view of a 4D object lifted into `dimension` (4..8) dimensions: the object lies in the
   * x y z w subspace, `planes` turn it in the order written (the first turns first), and a
   * perspective chain projects it dimension -> dimension - 1 -> ... -> 3 (menger#162).
@@ -85,6 +90,20 @@ case class ProjectionSpec(
   )
 
   def stageCount: Int = dimension - ProjectionSpec.TargetDimension
+
+  /** The same view with the eye and screen of every stage moved out by `factor`: the view of an
+    * object `factor` times as large, as [[Projection4DSpec.scaledBy]] (menger#66). A `factor`
+    * that is not positive and finite, or one that overflows or breaks `eye > screen` for the
+    * default pair or any stage, leaves the view as it is: a render must not throw. */
+  def scaledBy(factor: Float): ProjectionSpec =
+    val pairs = (eye, screen) :: stages.map(stage => (stage.eye, stage.screen))
+    val valid = factor > 0f && pairs.forall((e, s) => ProjectionStage.valid(e * factor, s * factor))
+    if valid then
+      copy(
+        eye = eye * factor, screen = screen * factor,
+        stages = stages.map(stage => ProjectionStage(stage.eye * factor, stage.screen * factor))
+      )
+    else this
 
   /** The (eye, screen) of every stage, the first dropping the highest axis. */
   def stagePairs: List[ProjectionStage] =
