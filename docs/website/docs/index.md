@@ -26,7 +26,7 @@ unzip menger-*.zip
 Render a Menger sponge:
 
 ```bash
-./menger-app-*/bin/menger-app --objects type=cube-sponge:level=3 --headless --save-name output.png
+./menger-app-*/bin/menger-app --objects type=sponge:level=3 --headless --save-name output.png
 ```
 
 ## Links

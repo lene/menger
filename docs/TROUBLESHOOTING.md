@@ -269,6 +269,8 @@ GitHub deletes runner registrations that stay disconnected too long. If the runn
 - For very deep levels (6+): `sponge-recursive-ias` (constant memory per level)
 - `sponge-surface` was removed in 0.10.0: it lacked part of the sponge's surface (AD-38); use
   `sponge`
+- `cube-sponge` was removed in 0.10.0 (menger#210, AD-39): use `sponge`, or `sponge-recursive-ias`
+  for levels above 5
 
 **2. Reduce Quality for Previews**
 ```bash

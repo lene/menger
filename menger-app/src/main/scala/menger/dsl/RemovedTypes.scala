@@ -16,6 +16,12 @@ object RemovedTypes:
   private val ParameterGone =
     "the spongeType parameter is gone, AD-38: the mesh sponge is the only one left"
 
+  // cube-sponge: one GPU instance per whole cube (menger#76 deprecated it, #205 compared it, #210
+  // retired it); sponge-recursive-ias is the instanced sponge that stays
+  private val InstancedCubes =
+    "its instanced cubes drew the walls where two cubes touch, and the mesh sponge draws the " +
+      "same sponge exactly, AD-39"
+
   private val LeaveOutSpongeType = "leave out the spongeType argument"
 
   private def removed(name: String, todo: String, reason: String = Reason): String =
@@ -37,6 +43,10 @@ object RemovedTypes:
       s"$LeaveOutSpongeType: the mesh sponge is the only one left"),
     "VolumeRemoving" -> removed("VolumeRemoving", LeaveOutSpongeType, ParameterGone),
     "TesseractSpongeType" -> removed("TesseractSpongeType", LeaveOutSpongeType, ParameterGone),
+    "cube-sponge" -> removed("cube-sponge", "use sponge, or sponge-recursive-ias for levels above 5",
+      InstancedCubes),
+    "CubeSponge" -> removed("CubeSponge",
+      "use SpongeType.Mesh, or SpongeType.RecursiveIAS for levels above 5", InstancedCubes),
     "sponge-volume" -> renamed("sponge-volume", "sponge"),
     "tesseract-sponge-volume" -> renamed("tesseract-sponge-volume", "tesseract-sponge"),
     "n-sponge-volume" -> renamed("n-sponge-volume", "n-sponge"),

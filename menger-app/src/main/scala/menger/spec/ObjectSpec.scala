@@ -15,7 +15,7 @@ import menger.video.VideoTexture
  *   type=cube:pos=2,0,0:size=1.5:color=#0000FF
  *   type=sponge:pos=-2,0,0:size=2.0:level=3:color=#00FF00
  *   type=sponge:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
- *   type=cube-sponge:pos=1,0,0:size=2.0:level=2:color=#FF00FF
+ *   type=sponge-recursive-ias:pos=1,0,0:size=2.0:level=2:color=#FF00FF
  *   type=sphere:pos=0,0,0:material=glass:ior=1.7
  *   type=sphere:pos=0,0,0:material=glass:ior=1.5:dispersion=33
  *   type=cube:pos=0,0,0:material=metal:color=#FFD700

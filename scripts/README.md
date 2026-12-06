@@ -12,7 +12,7 @@ Infrastructure-as-code scripts for AWS GPU development workflow and local enviro
 ./nvidia-spot.sh --menger-branch feature/my-branch
 
 # Run a render non-interactively and retrieve the output
-./nvidia-spot.sh --command "menger-app --objects type=cube-sponge:level=3 --headless --save-name out.png" --retrieve "*.png"
+./nvidia-spot.sh --command "menger-app --objects type=sponge:level=3 --headless --save-name out.png" --retrieve "*.png"
 
 # See all AMIs built for this project
 ./nvidia-spot.sh --list-amis
@@ -205,7 +205,7 @@ AWS_PROFILE=personal ./nvidia-spot.sh --menger-branch feature/my-branch
 
 # Run a render and retrieve output images
 AWS_PROFILE=personal ./nvidia-spot.sh \
-  --command "menger-app --objects type=cube-sponge:level=3 --headless --save-name out.png" \
+  --command "menger-app --objects type=sponge:level=3 --headless --save-name out.png" \
   --retrieve "*.png"
 # Output saved to ./artifacts/out.png
 

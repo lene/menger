@@ -574,8 +574,6 @@ test_multi_object() {
         --objects type=sphere:pos=0,0,0:size=0.5:ior=1.5
     run_test "sponge instance" --plane y:-2 \
         --objects type=sponge:pos=0,0,0:size=0.5:level=1
-    run_test "cube-sponge instance" --plane y:-2 \
-        --objects type=cube-sponge:pos=0,0,0:size=0.5:level=1
 }
 
 test_antialiasing() {
@@ -1685,6 +1683,9 @@ test_error_handling() {
         --objects type=sponge-surface:level=1 --plane y:-2
     run_test_should_fail "removed type tesseract-sponge-2" \
         --objects type=tesseract-sponge-2:level=1 --plane y:-2
+    # The instanced cube sponge is refused too (lene/menger#210, AD-39)
+    run_test_should_fail "removed type cube-sponge" \
+        --objects type=cube-sponge:level=1 --plane y:-2
     # The -volume names are renamed, not aliased (lene/menger#202, AD-38)
     run_test_should_fail "renamed type sponge-volume" \
         --objects type=sponge-volume:level=1 --plane y:-2

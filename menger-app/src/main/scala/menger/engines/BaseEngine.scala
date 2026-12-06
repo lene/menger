@@ -83,8 +83,8 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     if specs.isEmpty then maxInstances
     else maxInstancesForGroups(SceneGroups.buildOrder(specs))
 
-  /** Each builder may have a very different instance footprint (cube-sponge expands by
-    * 20^level, edge rendering adds one cylinder per edge, mesh builders are 1:1); take the max
+  /** Each builder may have a very different instance footprint (edge rendering adds one
+    * cylinder per edge, mesh builders are 1:1); take the max
     * so the dominant group lifts the limit when needed. */
   private def maxInstancesForGroups(groups: List[List[ObjectSpec]]): Int =
     groups.map { group =>
@@ -248,8 +248,7 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
             logger.warn(s"Cannot rebuild scene type: $sceneType")
             Fail.unsupported(s"rebuilding a scene of type $sceneType")
 
-  /** Builds each `SceneGroups.buildOrder` group with its own builder: cube-sponge specs need
-    * CubeSpongeSceneBuilder (instance-explosion path), other triangle meshes
+  /** Builds each `SceneGroups.buildOrder` group with its own builder: triangle meshes
     * TriangleMeshSceneBuilder (H-sponge-showcase-crash fix), edge-rendered 4D objects
     * TesseractEdgeSceneBuilder -- first, since it may reinitialize the renderer. */
   private def buildMixedSceneObjects(

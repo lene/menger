@@ -19,7 +19,7 @@ object ResourceLimits:
 
   // One limit per 3D sponge type (usability review 2026-10, session 4, F86).
   // `Const.Engine.cubeSpongeMaxLevel` predates the split and names the 3D ("cube-based")
-  // sponges as a family, not the `cube-sponge` type.
+  // sponges as a family; the `cube-sponge` type it was named after is removed (menger#210).
 
   /** `sponge`: one CPU mesh of the 20^level cubes' visible faces. Level 5 (13.1M
     * triangles) used to run the render window out of memory while it was merged level by
@@ -28,13 +28,6 @@ object ResourceLimits:
   val spongeLevel: LevelLimit =
     LevelLimit(Const.Engine.spongeLevelWarningThreshold, Const.Engine.cubeSpongeMaxLevel)
 
-  /** `cube-sponge` (deprecated, menger#76): one GPU instance per cube, so the instance table is
-    * the ceiling. Level 3 is 8000 instances and level 2.x at most 10800
-    * (`CubeSpongeGenerator.cubeCount`), but any level above 3 needs 216000, more than
-    * `Const.maxInstancesLimit`. It had no limit of its own, and the manifest claimed 5. */
-  val cubeSpongeInstancedMaxLevel = 3
-  val cubeSpongeInstancedLevel: LevelLimit =
-    LevelLimit(Const.Engine.spongeLevelWarningThreshold, cubeSpongeInstancedMaxLevel)
   /** Edge tubes on a 3D mesh sponge (`MeshEdges3D`): one cylinder instance per edge, 22,512
     * at level 3 and 427,728 at level 4, past `Const.maxInstancesLimit`. Checked from the level
     * (`SceneCost`), since counting the edges means building the mesh: refusing a level-4
@@ -83,7 +76,6 @@ object ResourceLimits:
     * `InteractiveEngine`'s level table and `ObjectSpecParser.validateSpongeLevel`. */
   val levelLimitByObjectType: Map[String, LevelLimit] = Map(
     "sponge"                   -> spongeLevel,
-    "cube-sponge"              -> cubeSpongeInstancedLevel,
     "tesseract-sponge"         -> tesseractSpongeLevel,
   )
 

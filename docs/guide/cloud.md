@@ -144,7 +144,7 @@ back to your local machine:
 
 ```bash
 AWS_PROFILE=personal ./scripts/nvidia-spot.sh \
-  --command "menger-app --objects type=cube-sponge:level=3 --headless --save-name out.png" \
+  --command "menger-app --objects type=sponge:level=3 --headless --save-name out.png" \
   --retrieve "*.png"
 ```
 

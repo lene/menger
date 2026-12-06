@@ -13,7 +13,8 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
     "sponge-2" -> "sponge",
     "tesseract-sponge-surface" -> "tesseract-sponge",
     "tesseract-sponge-2" -> "tesseract-sponge",
-    "n-sponge-surface" -> "n-sponge"
+    "n-sponge-surface" -> "n-sponge",
+    "cube-sponge" -> "sponge"
   )
 
   private val renamedObjectTypes: Map[String, String] = Map(
@@ -28,7 +29,7 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
       withClue(s"$removed: ") {
         result shouldBe a[Left[?, ?]]
         result.left.toOption.get should (
-          include(s"$removed was removed in 0.10.0") and include("AD-38") and
+          include(s"$removed was removed in 0.10.0") and (include regex "AD-3[89]") and
             include(s"use $replacement")
         )
       }
@@ -61,7 +62,7 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
       case Right(spec) => fail(s"parsed $spec")
 
   "A type that was never removed" should "have no removal message" in:
-    Seq("sponge", "tesseract-sponge", "cube-sponge", "pyramid").foreach { name =>
+    Seq("sponge", "tesseract-sponge", "sponge-recursive-ias", "pyramid").foreach { name =>
       RemovedTypes.forObjectType(name) shouldBe None
     }
 
@@ -81,6 +82,12 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
             include("leave out the spongeType argument")
         )
         message should not include "lacked"
+
+  "A compiler message that names the removed CubeSponge" should "get the DSL values to use" in:
+    val message = RemovedTypes.mentionedIn("value CubeSponge is not a member of menger.dsl.SpongeType")
+      .mkString
+    message should (include("CubeSponge was removed in 0.10.0") and include("SpongeType.Mesh") and
+      include("SpongeType.RecursiveIAS"))
 
   "The n-sponge-surface message" should "say n-sponge is DSL-only, not a CLI type" in:
     val message = RemovedTypes.forObjectType("n-sponge-surface").get

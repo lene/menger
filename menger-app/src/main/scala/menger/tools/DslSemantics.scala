@@ -399,10 +399,6 @@ object DslSemantics:
   def descriptionOf(typeName: String, fieldName: String): Option[String] =
     fieldDescriptions.get((typeName, fieldName)).orElse(descriptionsByFieldName.get(fieldName))
 
-  /** Enum values the manifest leaves out, so the agent never chooses them; the DSL still reads
-    * them (`CubeSponge`: deprecated, menger#76). */
-  val deprecatedEnumValues: Set[String] = Set("CubeSponge")
-
   /** Object types with holes through them: something inside one stays visible through the holes,
     * so it never occludes (usability review 2026-10, F78). The agent kept this list itself
     * (review 2026-10-14, msa#28); the manifest now carries it as the `holed` trait. */

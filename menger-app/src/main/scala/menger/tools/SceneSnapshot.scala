@@ -54,7 +54,7 @@ object SceneSnapshot:
   ) derives ReadWriter
 
   /** `objectType` is the renderer's name, which carries the subtype (`sponge`,
-    * `cube-sponge`); `dslType` is the DSL case class the scene wrote (`Sponge`), the name
+    * `sponge-recursive-ias`); `dslType` is the DSL case class the scene wrote (`Sponge`), the name
     * the agent shows (review 2026-10-14, menger#92). */
   case class ObjectValues(
     objectType: String,

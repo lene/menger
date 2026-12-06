@@ -9,7 +9,7 @@ import menger.dsl._
  *
  * This demonstrates the two sponge types:
  * - Mesh: Standard Menger sponge (removes cube volumes), here in chrome and glass
- * - CubeSponge: Cube-based sponge pattern
+ * - RecursiveIAS: the same sponge built from nested instances of one cube, up to level 13
  *
  * Each sponge is shown with a different material to highlight how the
  * materials look on the same geometry.
@@ -45,10 +45,10 @@ object SpongeShowcase:
         material = Material.Glass,
         size = 1.8f
       ),
-      // Right: CubeSponge with Gold
+      // Right: RecursiveIAS with Gold
       Sponge(
         pos = (3f, 0f, 0f),
-        spongeType = CubeSponge,
+        spongeType = RecursiveIAS,
         level = 2f,
         material = Material.Gold,
         size = 1.8f

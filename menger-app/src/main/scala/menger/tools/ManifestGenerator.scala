@@ -463,10 +463,7 @@ object ManifestGenerator extends LazyLogging:
       conventions = DslSemantics.conventions,
       objects = objectManifestsOf(sealedSubtypeNames[SceneObject]).map(withTraits(_, objectTraits)),
       enums = List(
-        EnumManifest(
-          "SpongeType",
-          sealedSubtypeNames[SpongeType].filterNot(DslSemantics.deprecatedEnumValues)
-        ),
+        EnumManifest("SpongeType", sealedSubtypeNames[SpongeType]),
         EnumManifest("AreaLightShape", sealedSubtypeNames[AreaLightShape]),
         EnumManifest("DenoiseMode", sealedSubtypeNames[DenoiseMode]),
         EnumManifest("TransparentShadows", sealedSubtypeNames[TransparentShadows]),

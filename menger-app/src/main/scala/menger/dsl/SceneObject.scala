@@ -345,7 +345,6 @@ case class Cylinder(
 /** Sponge type enumeration for DSL */
 enum SpongeType(val objectTypeName: String):
   case Mesh extends SpongeType("sponge")
-  case CubeSponge extends SpongeType("cube-sponge")
   case RecursiveIAS extends SpongeType("sponge-recursive-ias")
 
 /** Menger sponge fractal object */
@@ -421,7 +420,7 @@ object Sponge:
 
 
 // Export SpongeType values for convenient imports
-export SpongeType.{Mesh, CubeSponge, RecursiveIAS}
+export SpongeType.{Mesh, RecursiveIAS}
 
 
 /** Tesseract (4D hypercube) object; `size` is its circumradius (its edge length too). */

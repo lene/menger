@@ -22,7 +22,6 @@ class FaultInjectionSuite extends AnyFlatSpec with Matchers:
       ConeSceneBuilder(),
       CylinderSceneBuilder(),
       PlaneSceneBuilder(),
-      CubeSpongeSceneBuilder(),
       LSystemSceneBuilder()
     ) ++ IFS4DType.all.map(t => Instanced4DSceneBuilder(t))
     builders.foreach { builder =>
@@ -71,18 +70,6 @@ class FaultInjectionSuite extends AnyFlatSpec with Matchers:
 
   "PlaneSceneBuilder" should "reject non-plane types" in:
     val builder = PlaneSceneBuilder()
-    val result = builder.validate(List(ObjectSpec("sphere")), maxInstances = 64)
-    result shouldBe a[Left[String, Unit]]
-
-  "CubeSpongeSceneBuilder" should "reject specs without level" in:
-    val builder = CubeSpongeSceneBuilder()
-    val noLevel = ObjectSpec(objectType = "cube-sponge")
-    val result = builder.validate(List(noLevel), maxInstances = 64)
-    result shouldBe a[Left[String, Unit]]
-    result.left.getOrElse("") should include("level")
-
-  it should "reject non-cube-sponge types" in:
-    val builder = CubeSpongeSceneBuilder()
     val result = builder.validate(List(ObjectSpec("sphere")), maxInstances = 64)
     result shouldBe a[Left[String, Unit]]
 

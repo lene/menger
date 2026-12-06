@@ -35,25 +35,17 @@ class RenderModeSelectorSuite extends AnyFlatSpec with Matchers:
     val specs = List(spec("sphere"), spec("sphere"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
-  it should "classify all-cube-sponge scene as SimpleMixed (routed by registry)" in:
-    val specs = List(spec("cube-sponge"))
-    RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
-
   it should "classify sphere + cube as SimpleMixed" in:
     val specs = List(spec("sphere"), spec("cube"))
-    RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
-
-  it should "classify cube-sponge + sponge as SimpleMixed" in:
-    val specs = List(spec("cube-sponge"), spec("sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
   it should "classify sphere + cube + sponge as SimpleMixed" in:
     val specs = List(spec("sphere"), spec("cube"), spec("sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
-  it should "classify SpongeShowcase mix as SimpleMixed" in:
-    val specs = List(spec("sponge"), spec("sponge"), spec("cube-sponge"))
-    RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
+  it should "classify SpongeShowcase mix as TriangleMeshes" in:
+    val specs = List(spec("sponge"), spec("sponge"), spec("sponge-recursive-ias"))
+    RenderModeSelector.classify(specs) shouldBe a [SceneType.TriangleMeshes]
 
   it should "classify menger4d scene as Menger4D" in:
     RenderModeSelector.classify(List(spec("menger4d"))) shouldBe a [SceneType.Menger4D]

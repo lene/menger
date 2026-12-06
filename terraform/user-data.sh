@@ -79,7 +79,7 @@ OptiX:
 menger-app:
   Already built and on your PATH.
   Run: menger-app --help
-  Example: menger-app --optix --sponge-type cube-sponge --level 3 --save-name out.png
+  Example: menger-app --optix --objects type=sponge:level=3 --save-name out.png
 
 Development:
   Source code:  ~/workspace/menger  (branch: ${menger_branch})

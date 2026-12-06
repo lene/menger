@@ -328,7 +328,7 @@ class InteractiveEngine(
     show4DState(currentObjectSpecs.get())
     val renderer = rendererWrapper.renderer
     // Resize the native instance buffer up-front when auto-adjust says we need
-    // more than the constructor-time budget — otherwise large cube-sponge / mixed
+    // more than the constructor-time budget — otherwise large mixed
     // scenes silently drop instances past the cap. Only for a scene within budget: counting
     // edge tubes builds the mesh, and the build below refuses an over-budget scene anyway (a
     // level-5 sponge with edges took 9 GB to be refused, menger#132).

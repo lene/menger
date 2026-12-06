@@ -119,7 +119,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
 
   "SpongeType" should "have correct type names" in:
     SpongeType.Mesh.objectTypeName shouldBe "sponge"
-    SpongeType.CubeSponge.objectTypeName shouldBe "cube-sponge"
+    SpongeType.RecursiveIAS.objectTypeName shouldBe "sponge-recursive-ias"
 
   "Sponge" should "be constructible with type and level" in:
     val sponge = Sponge(Mesh, level = 2f)
@@ -145,11 +145,11 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
     sponge.material shouldBe Some(Material.Glass)
 
   it should "accept Float tuple positions" in:
-    val sponge = Sponge((4f, 0f, 0f), CubeSponge, level = 1f)
+    val sponge = Sponge((4f, 0f, 0f), RecursiveIAS, level = 1f)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
 
   it should "accept Int tuple positions" in:
-    val sponge = Sponge((4, 0, 0), CubeSponge, level = 1f)
+    val sponge = Sponge((4, 0, 0), RecursiveIAS, level = 1f)
     sponge.pos shouldBe Vec3(4f, 0f, 0f)
 
   it should "validate non-negative level" in:
@@ -163,13 +163,10 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
   it should "accept a level at the hard maximum" in:
     noException should be thrownBy Sponge(Mesh, level = ResourceLimits.spongeLevel.max.toFloat)
 
-  // Usability review 2026-10, session 4 (F86): one limit per sponge type; CubeSponge had no DSL
-  // limit at all although its instances run out above level 3.
+  // Usability review 2026-10, session 4 (F86): one limit per sponge type.
   it should "apply each sponge type's own level maximum" in:
     noException should be thrownBy Sponge(Mesh, level = 5f)
     an[IllegalArgumentException] should be thrownBy Sponge(Mesh, level = 5.5f)
-    noException should be thrownBy Sponge(CubeSponge, level = 3f)
-    an[IllegalArgumentException] should be thrownBy Sponge(CubeSponge, level = 3.5f)
 
   it should "validate positive size" in:
     an[IllegalArgumentException] should be thrownBy Sponge(Mesh, level = 2f, size = 0f)
@@ -222,7 +219,7 @@ class SceneObjectSuite extends AnyFlatSpec with Matchers:
   "The DSL" should "have a class for every command-line object type" in:
     val written = List[SceneObject](
       Sphere(), Cube(), Tetrahedron(), Octahedron(), Dodecahedron(), Icosahedron(), Cone(),
-      Cylinder(), Sponge(Mesh, 1f), Sponge(CubeSponge, 1f),
+      Cylinder(), Sponge(Mesh, 1f),
       Sponge(RecursiveIAS, 1f), Tesseract(), Pentachoron(), Hexadecachoron(),
       Icositetrachoron(), Hecatonicosachoron(), Hexacosichoron(), Hypercube(5),
       HypercubeSponge(5, 1f), TesseractSponge(1f),

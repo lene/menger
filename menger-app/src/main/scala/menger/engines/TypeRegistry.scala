@@ -41,9 +41,6 @@ object TypeRegistry:
     (td, _) => CurveSceneBuilder(td),
     specs => SceneType.Curves(specs),
     isAnalytical = true)
-  private def cubeSpongeEntry = Entry("cube-sponge",
-    (td, _) => CubeSpongeSceneBuilder(td),
-    specs => SceneType.SimpleMixed(specs, "cube-sponge"))
   private def coneEntry = Entry("cone",
     (td, _) => ConeSceneBuilder(td),
     specs => SceneType.SimpleMixed(specs, "cone"),
@@ -75,7 +72,7 @@ object TypeRegistry:
     specs => SceneType.TriangleMeshes(specs))
 
   val allEntries: List[Entry] = List(
-    sphereEntry, curveEntry, cubeSpongeEntry, coneEntry, cylinderEntry, planeEntry,
+    sphereEntry, curveEntry, coneEntry, cylinderEntry, planeEntry,
     menger4DEntry, sierpinski4DEntry, hexadecachoron4DEntry, lsystemEntry, triangleMeshEntry
   )
 

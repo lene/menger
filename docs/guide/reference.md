@@ -161,7 +161,7 @@ keys (`level=`, `color=`, `eye-w=`, `screen-w=`) instead.
 | Analytic primitives | `sphere`, `cone`, `cylinder`, `plane` |
 | Meshes | `cube`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `parametric` |
 | Curves & L-systems | `curve`, `lsystem` |
-| 3D Menger sponges | `sponge` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
+| 3D Menger sponges | `sponge` (O(20ⁿ) cubes), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
 | 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge` |
 | 4D IFS fractals | `menger4d`, `sierpinski4d`, `hexadecachoron4d` |
 
@@ -172,7 +172,9 @@ The old names are not aliases: using one fails with a message naming the new nam
 Removed in 0.10.0 (the surface-subdivision sponges lacked part of the sponge's surface, AD-38;
 using one fails with a message naming the type to use): `sponge-surface` and `sponge-2` (use
 `sponge`), `tesseract-sponge-surface` and `tesseract-sponge-2` (use `tesseract-sponge`),
-`n-sponge-surface` (use `n-sponge`, DSL only).
+`n-sponge-surface` (use `n-sponge`, DSL only). `cube-sponge` (and the DSL's `CubeSponge`),
+the sponge as one instance per whole cube, was removed in 0.10.0 too (menger#210, AD-39): use
+`sponge`, or `sponge-recursive-ias` for levels above 5.
 
 ### Object Keys
 

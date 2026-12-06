@@ -123,13 +123,10 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     val max = menger.dsl.ResourceLimits.spongeLevel.max
     ObjectSpecParser.parse(s"type=sponge:level=$max") shouldBe a[Right[?, ?]]
 
-  // Usability review 2026-10, session 4 (F86): the 3D sponge types got a limit each, and
-  // cube-sponge (deprecated, menger#76) got one at all.
+  // Usability review 2026-10, session 4 (F86): the 3D sponge types got a limit each.
   it should "apply each 3D sponge type's own level maximum" in:
     ObjectSpecParser.parse("type=sponge:level=5") shouldBe a[Right[?, ?]]
     ObjectSpecParser.parse("type=sponge:level=5.5") shouldBe a[Left[?, ?]]
-    ObjectSpecParser.parse("type=cube-sponge:level=3") shouldBe a[Right[?, ?]]
-    ObjectSpecParser.parse("type=cube-sponge:level=3.5") shouldBe a[Left[?, ?]]
 
   it should "reject an lsystem level (iterations) above the hard maximum" in:
     val max = menger.dsl.ResourceLimits.lsystemMaxIterations

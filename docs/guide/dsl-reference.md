@@ -284,10 +284,10 @@ Cube(pos = (2f, 0f, 0f), material = Material.Gold, size = 1.2f)
 
 **Sponge:**
 ```scala
-// Three sponge types (SurfaceUnfolding, the surface-subdivision sponge, was removed in 0.10.0:
-// it lacked part of the sponge's surface, AD-38; VolumeFilling was renamed to Mesh then, too)
+// Two sponge types (SurfaceUnfolding, the surface-subdivision sponge, was removed in 0.10.0:
+// it lacked part of the sponge's surface, AD-38; VolumeFilling was renamed to Mesh then, too;
+// CubeSponge, one instance per cube, was removed in 0.10.0, menger#210: use Mesh or RecursiveIAS)
 Mesh               // Standard Menger sponge (20 cubes per iteration)
-CubeSponge         // Deprecated (menger#76): one instance per cube, levels up to 3; use Mesh
 RecursiveIAS       // Recursive IAS sponge — supports fractional levels (1–13)
 
 // Basic sponge

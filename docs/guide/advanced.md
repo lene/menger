@@ -389,7 +389,7 @@ Render complex scenes with multiple objects by repeating `--objects`:
 
 **Basic Parameters (all types):**
 ```bash
-type=<type>                  # sphere, cube, sponge, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
+type=<type>                  # sphere, cube, sponge, sponge-recursive-ias, tesseract
 pos=<x,y,z>                  # Position (default: 0,0,0)
 size=<float>                 # Size/scale factor (default: 1.0)
 color=#RRGGBB[AA]            # Color with optional alpha

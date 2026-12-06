@@ -102,7 +102,7 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
       menger.dsl.ResourceLimits.spongeLevel.max.toDouble
     )
     sponge.values.keySet should not contain "SurfaceUnfolding"
-    // Deprecated (menger#76): left out so the agent never chooses it.
+    // Removed (menger#210): not a value any more.
     sponge.values.keySet should not contain "CubeSponge"
     // the sponges of 4D and up have no spongeType any more: one limit, no limitsBy
     level("TesseractSponge").limitsBy shouldBe None
@@ -204,7 +204,7 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     enums.keySet should not contain "TesseractSpongeType" // removed, AD-38
     enums("SpongeType") should contain allOf ("Mesh", "RecursiveIAS")
     enums("SpongeType") should not contain "SurfaceUnfolding" // removed, AD-38
-    enums("SpongeType") should not contain "CubeSponge" // deprecated, menger#76
+    enums("SpongeType") should not contain "CubeSponge" // removed, menger#210
     enums("AreaLightShape") should not be empty
     enums("DenoiseMode") should not be empty
 

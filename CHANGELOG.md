@@ -225,6 +225,16 @@
   `PenteractSpongeSurface1/2` and `HexeractSpongeSurface1/2` are gone. Reference images: the
   removed runs' are deleted; the 4D / nD sponge, `SpongeShowcase`, `FractalWithHDR`,
   `EnvMapVideoSponge`, ladder and breath images change and are reviewed by the user.
+- `cube-sponge` and `SpongeType.CubeSponge` (lene/menger#210, decided by user 2026-12-06: "Retire
+  cube-sponge, keep IAS"; deprecated since lene/menger#76): the sponge as one GPU instance per
+  whole cube drew the walls where two cubes touch (62 % of its faces at level 3) and reached only
+  level 3. Use `sponge` (the mesh, up to level 5) or `sponge-recursive-ias` (levels 1 to 13). The
+  object type fails with a message naming `sponge` ("cube-sponge was removed in 0.10.0 (...)"),
+  and a scene file that still writes `CubeSponge` fails to compile, the message naming
+  `SpongeType.Mesh` and `SpongeType.RecursiveIAS`. Gone with it: `CubeSpongeSceneBuilder`,
+  `CubeSpongeGenerator`, `ResourceLimits.cubeSpongeInstancedLevel`; the manifest did not list it.
+  `SpongeShowcase` draws its right sponge as `RecursiveIAS`, `RotatingSilverSponge` as `Mesh`.
+  Reference images: the removed `cube-sponge instance` run's is deleted.
 - `--shadows` and `RenderSettings(shadows = ...)`: shadows are always on (decided by user 2026-11-20:
   "shadows are always on - not just by default but always, period", lene/menger#196). The switch reached
   the renderer through optix-jni's `setRenderConfig`, but it was on by default and no scene turned it

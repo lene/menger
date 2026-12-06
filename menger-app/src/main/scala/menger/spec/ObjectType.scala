@@ -17,7 +17,6 @@ object ObjectType:
     "dodecahedron",
     "icosahedron",
     "sponge",
-    "cube-sponge",
     "sponge-recursive-ias",
     "tesseract",
     "n-cube",
@@ -45,7 +44,6 @@ object ObjectType:
 
   val SPONGE_TYPES: Set[String] = Set(
     "sponge",
-    "cube-sponge",
     "sponge-recursive-ias"
   )
 
@@ -75,7 +73,7 @@ object ObjectType:
 
   val TRIANGLE_MESH_TYPES: Set[String] =
     Set("cube", "parametric", "tetrahedron", "octahedron", "dodecahedron", "icosahedron") ++
-    SPONGE_TYPES.filter(_ != "cube-sponge") ++
+    SPONGE_TYPES ++
     PROJECTED_4D_TYPES ++
     NCUBE_TYPES ++
     NSPONGE_TYPES
