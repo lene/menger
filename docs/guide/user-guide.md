@@ -1080,7 +1080,11 @@ returns advisory warnings for combinations that deviate from these ranges.
 | Glass | 1.45–1.90 | 0.0–0.1 | 0.0 | Never metallic |
 | Water | 1.33 | 0.0–0.05 | 0.0 | Very smooth |
 | Diamond | 2.42 | 0.0 | 0.0 | High IOR |
+| GlassDispersive | 1.5 | 0.0 | 0.0 | Glass with dispersion (Abbe number 59) |
+| DiamondDispersive | 2.42 | 0.0 | 0.0 | Diamond with dispersion (Abbe number 33) |
+| Ruby | 1.77 | 0.0 | 0.0 | Deep red, absorbing gem, dispersive (Abbe number 43) |
 | Chrome | 1.0 | 0.0–0.2 | 1.0 | Always metallic |
+| Steel | 1.0 | 0.25 | 1.0 | Satin grey metal, less mirror-like than Chrome |
 | Gold | 1.0 | 0.0–0.3 | 1.0 | Always metallic |
 | Copper | 1.0 | 0.0–0.3 | 1.0 | Always metallic |
 | Plastic | 1.4–1.6 | 0.3–0.7 | 0.0 | Never metallic |

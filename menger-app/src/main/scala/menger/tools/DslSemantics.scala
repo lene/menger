@@ -60,16 +60,15 @@ object DslSemantics:
       "explicit `color` tints only the material's RGB; the material's own alpha (its " +
       "transparency) is preserved, so an opaque `color` on `Glass` or `Film` stays " +
       "transparent (usability review 2026-09, F14).",
-    "`Material.Ruby` is the deep red, absorbing, dispersive gem (IOR 1.77) and `Material.Steel` " +
-      "the satin grey metal, less mirror-like than `Chrome` (menger#67): use them instead of a " +
-      "tinted Glass or a Chrome.",
     "Refractive materials (Glass, Diamond, Water, Film, Ruby): `Material.Glass.copy(color = " +
       "Color(r, g, b))` REPLACES the preset's colour including its alpha, and `Color(r, g, b)` " +
       "has alpha 1, which for a refractive material means fully absorbing -- an opaque look. " +
-      "Tint a refractive material with a low alpha, e.g. `Color(0.8f, 0.06f, 0.12f, 0.05f)` " +
-      "or, naming what the alpha means there, `Color.tint(0.8f, 0.06f, 0.12f, absorption = " +
-      "0.05f)` (for a refractive material the alpha is the ABSORPTION, not the opacity) " +
-      "(usability review 2026-10, session 3, F66).",
+      "Tint a refractive material with a low alpha, e.g. `Color.tint(0.1f, 0.5f, 0.2f, " +
+      "absorption = 0.1f)` (for a refractive material the alpha is the ABSORPTION, not the " +
+      "opacity) (usability review 2026-10, session 3, F66). For a red gem use `Material.Ruby` " +
+      "instead of a red-tinted Glass.",
+    "Metals: `Material.Steel` instead of `Chrome` for a satin grey metal, less mirror-like " +
+      "(menger#67).",
     "Caustics has no intensity parameter (only `photonsPerIteration`, `iterations`, " +
       "`initialRadius`, `radiusReduction`): more photons or iterations reduce noise, they do not make " +
       "the caustics brighter (usability review 2026-10, session 3, F69). Caustics are only " +

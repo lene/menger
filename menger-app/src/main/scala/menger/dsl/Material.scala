@@ -57,10 +57,10 @@ object Material:
   val GlassDispersive   = fromOptix(CoreMaterial.GlassDispersive)
   val DiamondDispersive = fromOptix(CoreMaterial.DiamondDispersive)
 
-  /** Ruby (menger#67): a deep red, strongly absorbing, dispersive gem. IOR 1.77 (corundum); the
-    * Abbe number 43 gives corundum's blue-to-green index interval of about 0.018, scaled from the
-    * diamond preset's 33 for 0.044 (interval = (n_d - 1) / V_d). The colour's alpha is the
-    * absorption of a refractive material, so it is low: alpha 1 would render the ruby opaque. */
+  /** Ruby (menger#67): a deep red, strongly absorbing, dispersive gem. IOR 1.77 (corundum). The
+    * Abbe number 43 is scaled with the diamond preset's 33 (ruby disperses less than diamond) for
+    * a visible fire, not corundum's physical value. The colour's alpha is the absorption of a
+    * refractive material, so it is low: alpha 1 would render the ruby opaque. */
   val Ruby =
     Glass.copy(color = Color(0.85f, 0.04f, 0.10f, 0.10f), ior = 1.77f, dispersion = 43f)
 

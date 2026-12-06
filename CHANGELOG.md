@@ -44,8 +44,8 @@
   (`Material.metal(Color(0.62f, 0.64f, 0.67f))` with roughness 0.25), which now takes it from the
   DSL, its renders unchanged. `Ruby` is a deep red, strongly absorbing gem: IOR 1.77, colour
   `Color(0.85f, 0.04f, 0.10f, 0.10f)` (the alpha of a refractive material is its absorption),
-  Abbe number 43 (blue-to-green index interval about 0.018, diamond's is 0.044). Both are in the
-  manifest. The command line has no `steel` or `ruby` material name: its presets are
+  Abbe number 43 (scaled with the diamond preset's 33 for a visible fire, not corundum's physical
+  value). Both are in the manifest. The command line has no `steel` or `ruby` material name: its presets are
   `menger-common`'s.
 
 - `Camera.fov` sets the horizontal field of view of a scene (lene/menger#201). It declared a
