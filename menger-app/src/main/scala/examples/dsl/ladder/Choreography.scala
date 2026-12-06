@@ -146,7 +146,7 @@ object Choreography:
     baseSize * math.pow(growthPerDimension, n - 3).toFloat
 
   // The stages of the n-view, the first dropping the highest axis; the tail is the (n-1)-view's.
-  private def stagesFor(n: Int): List[ProjectionStage] =
+  private[ladder] def stagesFor(n: Int): List[ProjectionStage] =
     (n to minTop by -1).toList.map: k =>
       ProjectionStage(eyeRatio * sizeOf(k), screenRatio * sizeOf(k))
 
@@ -189,9 +189,12 @@ object Choreography:
   // A ProjectionSpec's eye and screen are in units of the object's size (menger#66), and the
   // n-cube is drawn at sizeOf(n): the absolute stages above are divided by it here, and come
   // out as they are when the scene is drawn.
+  // ponytail: (x / s) * s is exact in float for the default top 6 and below, but off by 1 ulp
+  // for some stages of top 8 (invisible); a rounding-free way would carry the ratios instead.
   private[ladder] def viewOf(n: Int, planes: List[PlaneRotation]): ProjectionSpec =
     val objectSize = sizeOf(n)
+    def inUnitsOfSize(stage: ProjectionStage) =
+      ProjectionStage(stage.eye / objectSize, stage.screen / objectSize)
     ProjectionSpec(
-      n, planes.filter(_.plane.highestAxis < n),
-      stages = stagesFor(n).map(stage => ProjectionStage(stage.eye / objectSize, stage.screen / objectSize))
+      n, planes.filter(_.plane.highestAxis < n), stages = stagesFor(n).map(inUnitsOfSize)
     )

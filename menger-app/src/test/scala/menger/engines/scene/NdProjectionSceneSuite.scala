@@ -136,8 +136,8 @@ class NdProjectionSceneSuite extends AnyFlatSpec with Matchers:
   it should "leave out an edge with an endpoint at or behind a stage's eye" in:
     val edges = MeshFactory.mesh4D(tesseract(None)).get.edges.toIndexedSeq
     val close = tesseract(Some(
-      // 0.4 in units of size 1.3 is 0.52, inside the tesseract's extent of 0.65
-      ProjectionSpec(5, planes = List(turn("xv", 90f)), eye = 0.4f, screen = 0.3f)
+      // in units of size 1.3: the effective eye is 0.6 and screen 0.5, as the test always had
+      ProjectionSpec(5, planes = List(turn("xv", 90f)), eye = 0.6f / 1.3f, screen = 0.5f / 1.3f)
     ))
     val endpoints = TesseractEdgeSceneBuilder.edgeEndpoints(close, edges)
     endpoints.count(_.isEmpty) should be > 0

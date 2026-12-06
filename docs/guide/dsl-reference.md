@@ -193,7 +193,7 @@ The `rotation` field is available on every scene object.
 fields as `Tesseract` (`pos`, `size`, `material`, `color`, `projection`, `edgeRadius`,
 `edgeMaterial`, `rotation`, ...). See the `PolytopeGallery` example.
 
-**The size of a 4D object (changed, unreleased: menger#66).** For every regular 4D polytope
+**The size of a 4D object (menger#66).** For every regular 4D polytope
 (`Tesseract` included) `size` is the circumradius: all vertices are at distance `size` from the
 centre, so polytopes of one `size` project to comparable sizes (the edge lengths differ:
 `Pentachoron` 1.58 x size, `Tesseract` and `Icositetrachoron` 1 x, `Hexadecachoron` 1.41 x,
@@ -387,9 +387,8 @@ Hypercube(5, scale = Some(Scale.identity[5].withLast(0.3f)))      // v extent 0.
 object (a `Tesseract`, `TesseractSponge` or a regular polytope) keeps its x y z w coordinates
 and gets zeros in the further axes, is turned in the planes you list, and is projected down to
 3D one dimension at a time. The axes are `x y z w v u t s` (5D adds `v`, 6D `u`, 7D `t`, 8D
-`s`). The `eye`, `screen` and stage values are in units of the object's `size` (changed,
-unreleased: menger#66; they were absolute before): an object of any size seen through the same
-view looks the same, scaled.
+`s`). The `eye`, `screen` and stage values are in units of the object's `size` (before menger#66
+they were absolute): an object of any size seen through the same view looks the same, scaled.
 
 ```scala
 import menger.spec.{PlaneRotation, ProjectionSpec, ProjectionStage}
@@ -403,7 +402,7 @@ Tesseract(
       PlaneRotation("xv", 30f),       // turns first (degrees)
       PlaneRotation("wv", 20f)        // then this one
     ),
-    eye = 6f, screen = 1.2f           // for every stage ...
+    eye = 6f, screen = 1.2f           // in units of size (effective eye 10.8); for every stage ...
     // stages = List(ProjectionStage(6f, 1.2f), ProjectionStage(4f, 1f))  // ... or one per stage
   ))
 )

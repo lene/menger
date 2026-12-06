@@ -25,7 +25,7 @@ case class Projection4DSpec(
     * would throw, and a render must not. */
   def scaledBy(factor: Float): Projection4DSpec =
     val (eye, screen) = (eyeW * factor, screenW * factor)
-    val valid = factor > 0f && eye.isFinite && screen.isFinite && eye > screen && screen > 0f
+    val valid = factor > 0f && ProjectionStage.valid(eye, screen)
     if valid then copy(eyeW = eye, screenW = screen) else this
 
 object Projection4DSpec:
@@ -43,7 +43,8 @@ object Projection4DSpec:
 case class PlaneRotation(plane: PlaneName, angle: Degrees):
   require(angle.value.isFinite, s"angle of plane '$plane' must be finite, got ${angle.value}")
 
-/** The eye and the screen along the axis one projection stage drops. */
+/** The eye and the screen along the axis one projection stage drops, in units of the size of the
+  * object seen through it (menger#66). */
 case class ProjectionStage(eye: Float, screen: Float):
   require(eye.isFinite, s"eye must be finite, got $eye")
   require(screen.isFinite, s"screen must be finite, got $screen")
@@ -51,7 +52,7 @@ case class ProjectionStage(eye: Float, screen: Float):
   require(eye > 0 && screen > 0, "eye and screen must be positive")
 
 object ProjectionStage:
-  /** Whether `eye` and `screen` would make a stage (what its constructor requires, without throwing). */
+  /** Whether `eye` and `screen` make a stage: what its constructor requires, without throwing. */
   def valid(eye: Float, screen: Float): Boolean =
     eye.isFinite && screen.isFinite && eye > screen && screen > 0f
 
@@ -59,7 +60,8 @@ object ProjectionStage:
   * x y z w subspace, `planes` turn it in the order written (the first turns first), and a
   * perspective chain projects it dimension -> dimension - 1 -> ... -> 3 (menger#162).
   * `stages` has one eye and screen per projection stage, the first dropping the highest axis;
-  * left empty, every stage uses `eye` and `screen`. */
+  * left empty, every stage uses `eye` and `screen`. The eye, screen and stage values are in units
+  * of the object's `size`, as a [[Projection4DSpec]]'s are (menger#66). */
 case class ProjectionSpec(
   dimension: Int,
   planes: List[PlaneRotation] = Nil,

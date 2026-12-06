@@ -174,8 +174,8 @@ object DslSemantics:
       "to compensate. `stages` may list one `ProjectionStage(eye, " +
       "screen)` per stage (dimension - 3 of them); empty, every stage uses `eye` and " +
       "`screen` (all in units of `size`). Keep each eye above the extent of the lifted object " +
-      "along the axis it drops, in units of `size`: faces of a 4D object reaching an eye are not clipped and distort (a Hypercube's " +
-      "are left out), edge tubes with such an " +
+      "along the axis it drops, in units of `size`: faces of a 4D object reaching an eye are " +
+      "not clipped and distort (a Hypercube's are left out), edge tubes with such an " +
       "endpoint are left out. A `ProjectionSpec` is rendered on the CPU through the chain: " +
       "an animation rebuilds the object every frame, a sponge needs a whole `level`, the " +
       "IFS types (Menger4D, PentachoronGasket, HexadecachoronGasket) take a " +
