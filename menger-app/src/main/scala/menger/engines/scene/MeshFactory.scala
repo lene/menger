@@ -139,27 +139,46 @@ object MeshFactory:
       MeshUploadPlan.Cpu(create(spec))
 
   /** True for a legacy-view 4D object with a vertex that may be at or behind its eye. The object
-    * is rotated about the origin, which keeps every vertex's norm, so the largest norm bounds
+    * is rotated about the origin, which keeps every vertex's norm, so its circumradius bounds
     * every vertex's w whatever the rotation: a conservative bound that sends some safe near-eye
-    * cases to the slower CPU path. Every level of a sponge has the corners of level 0, so the
-    * answer is the same for both meshes of a fractional pair. */
+    * cases to the slower CPU path. The circumradius does not depend on the level (every level of
+    * a sponge has the corners of level 0, and its hole caps lie inside its faces), so it is read
+    * off the level-0 mesh, never a large one, and both meshes of a fractional pair agree. */
   // ponytail: circumradius bound, not a per-vertex scan of the rotated mesh
   def mayReachEye(spec: ObjectSpec): Boolean =
     ObjectType.isProjected4D(spec.objectType) && spec.isLegacyView && {
-      val wholeLevel = spec.copy(level = spec.level.map(_.floor))
       val eyeW = spec.projection4D.getOrElse(Projection4DSpec.default).eyeW
-      Gpu4DBufferCache.entry(wholeLevel, holeCaps = false)
-        .exists(_.maxNorm >= eyeW - PerspectiveChain.clipEpsilon)
+      circumradius(spec) >= eyeW - PerspectiveChain.clipEpsilon
     }
+
+  // The mesh scales linearly with `size`, so the circumradius of a unit-size mesh is cached by
+  // the other things that shape it.
+  private val unitCircumradii =
+    new java.util.concurrent.ConcurrentHashMap[(String, IndexedSeq[Float]), Float]()
+
+  private def circumradius(spec: ObjectSpec): Float =
+    val scales = spec.axisScales(ObjectSpec.LegacyDimension)
+    val levelZero = spec.copy(size = 1f, level = spec.level.map(_ => 0f))
+    spec.size * unitCircumradii.computeIfAbsent(
+      (spec.objectType, scales), _ => unitCircumradiusOf(levelZero)
+    )
+
+  private def unitCircumradiusOf(levelZero: ObjectSpec): Float =
+    renderMesh4D(levelZero).fold(0f) { mesh =>
+      mesh.vertices.foldLeft(0f)((largest, vertex) => math.max(largest, norm(vertex)))
+    }
+
+  private def norm(vertex: Vector[4]): Float =
+    math.sqrt(vertex.toIndexedSeq.foldLeft(0.0)((sum, x) => sum + x.toDouble * x)).toFloat
 
   private def clippedMesh4D(spec: ObjectSpec, holeCaps: Boolean): TriangleMeshData =
     mesh4DProjection(spec, holeCaps).fold(TriangleMeshData.empty)(_.toTriangleMesh)
 
   private def gpu4DPlan(spec: ObjectSpec, holeCaps: Boolean): Option[MeshUploadPlan.Gpu4D] =
-    Gpu4DBufferCache.entry(spec, holeCaps).map { entry =>
+    Gpu4DBufferCache.buffer(spec, holeCaps).map { (buffer, vpf) =>
       MeshUploadPlan.Gpu4D(
-        quads4D = entry.buffer,
-        vertsPerFace = entry.vertsPerFace,
+        quads4D = buffer,
+        vertsPerFace = vpf,
         proj = spec.projection4D.getOrElse(Projection4DSpec.default)
       )
     }
@@ -173,36 +192,24 @@ object MeshFactory:
     private val MaxEntries = 4
     private type Key = (String, Option[Float], Float, IndexedSeq[Float], Boolean)
 
-    /** `maxNorm`: the largest distance of a vertex from the origin. */
-    final case class Entry(buffer: Array[Float], vertsPerFace: Int, maxNorm: Float)
-
-    private val FloatsPerVertex = 4
-
-    private def maxNormOf(buffer: Array[Float]): Float =
-      (0 until buffer.length by FloatsPerVertex).foldLeft(0f) { (largest, at) =>
-        val squares = (0 until FloatsPerVertex).map(axis => buffer(at + axis) * buffer(at + axis))
-        math.max(largest, math.sqrt(squares.sum.toDouble).toFloat)
-      }
-
     @SuppressWarnings(Array("org.wartremover.warts.Null"))
-    private val entries = new java.util.LinkedHashMap[Key, Entry](
+    private val entries = new java.util.LinkedHashMap[Key, (Array[Float], Int)](
       MaxEntries + 1, 0.75f, true
     ):
       override def removeEldestEntry(
-        eldest: java.util.Map.Entry[Key, Entry]
+        eldest: java.util.Map.Entry[Key, (Array[Float], Int)]
       ): Boolean = size() > MaxEntries
 
-    def entry(spec: ObjectSpec, holeCaps: Boolean): Option[Entry] =
+    def buffer(spec: ObjectSpec, holeCaps: Boolean): Option[(Array[Float], Int)] =
       if !spec.isLegacyView then
         Fail.internal(s"no GPU 4D buffer for ${spec.objectType}: it has a ProjectionSpec")
       val scales = spec.axisScales(ObjectSpec.LegacyDimension)
       val key: Key = (spec.objectType, spec.level, spec.size, scales, holeCaps)
       entries.synchronized(Option(entries.get(key))).orElse {
         renderMesh4D(spec).map { m =>
-          val (buffer, vertsPerFace) =
+          val built =
             if holeCaps then (Mesh4DGpuFlatten.holeCapsBuffer(m), m.vertsPerFace)
             else Mesh4DGpuFlatten.facesBuffer(m)
-          val built = Entry(buffer, vertsPerFace, maxNormOf(buffer))
           entries.synchronized(entries.put(key, built))
           built
         }

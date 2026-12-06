@@ -92,3 +92,13 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
   it should "not take the fast path when the id lists do not match the specs" in:
     val turned = base4D.copy(projection = Some(Projection4DSpec.default.copy(rotXW = 10f)))
     attempt(base4D, turned, ids = Vector.empty) shouldBe (false, 0)
+
+  // menger#176: an object that reaches its eye is a clipped CPU mesh with no slot to update.
+  it should "not take the fast path to a frame whose eyeW the object reaches" in:
+    val tesseract = ObjectSpec(objectType = "tesseract", size = 2f)
+    val safe = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 3f)))
+    val reaching = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 1.5f, screenW = 0.5f)))
+    attempt(safe, safe.copy(projection = Some(Projection4DSpec(eyeW = 3f, rotXW = 20f)))) shouldBe
+      (true, 1)
+    attempt(safe, reaching) shouldBe (false, 0)
+    attempt(reaching, safe) shouldBe (false, 0)

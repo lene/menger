@@ -4,7 +4,8 @@ import menger.common.Vector
 
 /** The hole caps of a fractional 4D sponge's lower level: each face of `mesh` shrunk to its
   * centre third about its own centroid, which is exactly the opening the next level leaves in
-  * that face. */
+  * that face. `faces` is lazy: do not force it for a high-level sponge unless the caps are
+  * needed. */
 final case class HoleCaps4D(mesh: Mesh4D) extends Mesh4D:
   type V = mesh.V
 

@@ -58,7 +58,6 @@ class TesseractEdgeSceneBuilder(
   // Default edge material if none specified
   private val defaultEdgeMaterial = Material.Film
 
-  // The epsilon is the one the 4D CUDA shaders use for the same eye_w clip (e.g. hit_menger4d.cu).
   private[scene] def isClippedByEyeW(rotated: Vector[4], eyeW: Float): Boolean =
     TesseractEdgeSceneBuilder.isClippedByEyeW(rotated, eyeW)
 

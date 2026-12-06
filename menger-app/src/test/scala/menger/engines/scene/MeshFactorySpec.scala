@@ -74,6 +74,21 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     data.numTriangles should be > 0
     data.vertices.forall(_.isFinite) shouldBe true
 
+  it should "not depend on the level, so a fractional level agrees with its integer neighbours" in:
+    val view = Some(Projection4DSpec(eyeW = 1.3f, screenW = 0.5f))
+    // the circumradius is 2 at size 2 on every level, beyond an eye at 1.3
+    val sponges = Seq(0f, 1f, 1.5f, 2f).map(level =>
+      ObjectSpec("tesseract-sponge", size = 2f, level = Some(level), projection = view)
+    )
+    sponges.map(MeshFactory.mayReachEye).distinct shouldBe Seq(true)
+    sponges.map(_.copy(projection = Some(Projection4DSpec(eyeW = 3f)))).map(MeshFactory.mayReachEye)
+      .distinct shouldBe Seq(false)
+
+  it should "scale with the size" in:
+    val view = Some(Projection4DSpec(eyeW = 1.3f, screenW = 0.5f))
+    MeshFactory.mayReachEye(ObjectSpec("pentachoron", size = 0.5f, projection = view)) shouldBe false
+    MeshFactory.mayReachEye(ObjectSpec("pentachoron", size = 4f, projection = view)) shouldBe true
+
   it should "keep the Gpu4D plan for the default view" in:
     MeshFactory.mayReachEye(ObjectSpec("tesseract")) shouldBe false
     MeshFactory.createUpload(ObjectSpec("tesseract")) shouldBe a[MeshUploadPlan.Gpu4D]
