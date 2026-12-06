@@ -28,7 +28,8 @@ class ManifestContentSuite extends AnyFlatSpec with Matchers:
   // The agent's hand list had the first six; Parchment (40% opaque) lets light through too.
   "materials" should "mark the presets that let light through" in:
     manifest.materials.filter(_.transparent).map(_.name).toSet shouldBe
-      Set("Glass", "Water", "Diamond", "GlassDispersive", "DiamondDispersive", "Film", "Parchment")
+      Set("Glass", "Water", "Diamond", "GlassDispersive", "DiamondDispersive", "Ruby", "Film",
+        "Parchment")
 
   "traits" should "mark holed objects and positioned lights" in:
     manifest.objects.filter(_.traits.contains("holed")).map(_.name).toSet shouldBe

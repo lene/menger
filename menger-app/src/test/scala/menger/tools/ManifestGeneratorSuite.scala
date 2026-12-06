@@ -230,13 +230,13 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     val manifest = manifestFor(freshTempPath())
     manifest.sceneComposition.map(_.name) should contain allOf ("Camera", "Scene", "Caustics")
 
-  it should "list exactly the 12 Material presets" in:
+  it should "list exactly the 14 Material presets" in:
     val manifest = manifestFor(freshTempPath())
     manifest.materials.map(_.name).toSet shouldBe Set(
       "Glass", "Water", "Diamond", "GlassDispersive", "DiamondDispersive",
-      "Chrome", "Gold", "Copper", "Film", "Parchment", "Plastic", "Matte"
+      "Ruby", "Chrome", "Gold", "Copper", "Steel", "Film", "Parchment", "Plastic", "Matte"
     )
-    manifest.materials should have size 12
+    manifest.materials should have size 14
 
   it should "list exactly the 4 Light case classes" in:
     val manifest = manifestFor(freshTempPath())

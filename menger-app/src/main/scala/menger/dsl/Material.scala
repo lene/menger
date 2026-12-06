@@ -57,10 +57,21 @@ object Material:
   val GlassDispersive   = fromOptix(CoreMaterial.GlassDispersive)
   val DiamondDispersive = fromOptix(CoreMaterial.DiamondDispersive)
 
+  /** Ruby (menger#67): a deep red, strongly absorbing, dispersive gem. IOR 1.77 (corundum); the
+    * Abbe number 43 gives corundum's blue-to-green index interval of about 0.018, scaled from the
+    * diamond preset's 33 for 0.044 (interval = (n_d - 1) / V_d). The colour's alpha is the
+    * absorption of a refractive material, so it is low: alpha 1 would render the ruby opaque. */
+  val Ruby =
+    Glass.copy(color = Color(0.85f, 0.04f, 0.10f, 0.10f), ior = 1.77f, dispersion = 43f)
+
   // Metal presets — delegate to CoreMaterial
   val Chrome = fromOptix(CoreMaterial.Chrome)
   val Gold   = fromOptix(CoreMaterial.Gold)
   val Copper = fromOptix(CoreMaterial.Copper)
+
+  /** Steel (menger#67): a darker, less mirror-like, satin grey metal than Chrome. The look the
+    * dimension ladder decided (menger#169, #172). */
+  val Steel = metal(Color(0.62f, 0.64f, 0.67f)).copy(roughness = 0.25f)
 
   // Semi-transparent presets — delegate to CoreMaterial
   val Film      = fromOptix(CoreMaterial.Film)

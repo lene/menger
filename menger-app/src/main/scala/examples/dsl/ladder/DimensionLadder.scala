@@ -106,8 +106,7 @@ object Look:
   // How far from the steel to the gold the full tint mixes.
   private val tintStrength = 0.5f
 
-  // Session 2's look (menger#169, #172): steel for the metal, gold for the tint's hue.
-  val steel: Material = Material.metal(Color(0.62f, 0.64f, 0.67f)).copy(roughness = 0.25f)
+  // Session 2's look (menger#169, #172): `Material.Steel` for the metal, gold for the tint's hue.
   val gold: Color = Color(1.00f, 0.86f, 0.57f)
 
   // The 8K map behind a 1080p render (decided by user 2026-11-21, menger#173: "8k/1080p").
@@ -134,7 +133,7 @@ object Look:
     val sun = Sun.fromEnvMap(envMapPath)
     val tint = Tint(gold, tintStrength, Tint.deepens)
     Look(
-      metal = steel,
+      metal = Material.Steel,
       film = Material.Film.copy(ior = 1.0f),
       glass = Material.GlassDispersive,
       edgeRadius = 0.012f,

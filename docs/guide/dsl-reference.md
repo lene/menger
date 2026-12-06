@@ -137,7 +137,9 @@ stays the material's own (a `color` on `Material.Glass` keeps it transparent). W
 Material.Glass      // Transparent glass (IOR 1.5)
 Material.Water      // Clear water (IOR 1.33)
 Material.Diamond    // Crystal (IOR 2.42)
+Material.Ruby       // Deep red, absorbing, dispersive gem (IOR 1.77)
 Material.Chrome     // Shiny metal
+Material.Steel      // Satin grey metal, less mirror-like than Chrome
 Material.Gold       // Metallic gold
 Material.Copper     // Metallic copper
 

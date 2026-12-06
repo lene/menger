@@ -60,7 +60,10 @@ object DslSemantics:
       "explicit `color` tints only the material's RGB; the material's own alpha (its " +
       "transparency) is preserved, so an opaque `color` on `Glass` or `Film` stays " +
       "transparent (usability review 2026-09, F14).",
-    "Refractive materials (Glass, Diamond, Water, Film): `Material.Glass.copy(color = " +
+    "`Material.Ruby` is the deep red, absorbing, dispersive gem (IOR 1.77) and `Material.Steel` " +
+      "the satin grey metal, less mirror-like than `Chrome` (menger#67): use them instead of a " +
+      "tinted Glass or a Chrome.",
+    "Refractive materials (Glass, Diamond, Water, Film, Ruby): `Material.Glass.copy(color = " +
       "Color(r, g, b))` REPLACES the preset's colour including its alpha, and `Color(r, g, b)` " +
       "has alpha 1, which for a refractive material means fully absorbing -- an opaque look. " +
       "Tint a refractive material with a low alpha, e.g. `Color(0.8f, 0.06f, 0.12f, 0.05f)` " +
