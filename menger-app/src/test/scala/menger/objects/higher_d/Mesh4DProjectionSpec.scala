@@ -201,11 +201,24 @@ class Mesh4DProjectionSpec extends AnyFlatSpec with Matchers:
     clipped.numTriangles should be < unclipped.numTriangles
 
   it should "keep only finite vertices when the rotation turns vertices to the eye" in:
+    val (eyeW, screenW) = (1.2f, 0.5f)
+    val tesseract = Tesseract(size = 2f)
+    val rotation = Rotation(30f, 20f, 10f, Vector[4](0f, 0f, 0f, 0f))
+    val rotated = tesseract.vertices.map(rotation(_))
+    rotated.exists(_(3) >= eyeW) shouldBe true
     val mesh = Mesh4DProjection(
-      Tesseract(size = 2f), eyeW = 1.2f, screenW = 0.5f, rotXW = 30f, rotYW = 20f, rotZW = 10f
+      tesseract, eyeW = eyeW, screenW = screenW, rotXW = 30f, rotYW = 20f, rotZW = 10f
     ).toTriangleMesh
     allFinite(mesh) shouldBe true
+    mesh.numTriangles should be > 0
     mesh.numTriangles should be < 48
+    val survivors = rotated.filter(_(3) < eyeW - PerspectiveChain.clipEpsilon)
+      .map(Projection(eyeW, screenW)(_))
+    mesh.vertices.grouped(mesh.vertexStride).foreach { vertex =>
+      survivors.exists { projected =>
+        (0 until 3).forall(axis => math.abs(vertex(axis) - projected(axis)) < 1e-4f)
+      } shouldBe true
+    }
 
   "A LiftedMesh4DProjection with stages that reach the object" should
     "leave out the faces with a vertex at or behind a stage's eye" in:

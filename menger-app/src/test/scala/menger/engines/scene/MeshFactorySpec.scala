@@ -48,6 +48,46 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
       coordinate(scaledBuffer, axis) shouldBe coordinate(plainBuffer, axis)
     }
 
+  // --- a 4D view whose eye the object may reach takes the clipped CPU path (menger#176) ---
+
+  private val eyeInsideTesseract =
+    ObjectSpec(
+      "tesseract", size = 2f,
+      projection = Some(Projection4DSpec(eyeW = 1.2f, screenW = 0.5f))
+    )
+
+  private def cpuData(plan: MeshUploadPlan) = plan match
+    case MeshUploadPlan.Cpu(data) => data
+    case other => fail(s"expected a Cpu plan, got $other")
+
+  "MeshFactory.createUpload for a view whose eye the object may reach" should
+    "return a Cpu plan with a finite mesh" in:
+    MeshFactory.mayReachEye(eyeInsideTesseract) shouldBe true
+    val data = cpuData(MeshFactory.createUpload(eyeInsideTesseract))
+    data.numTriangles should be > 0
+    data.numTriangles should be < 48
+    data.vertices.forall(_.isFinite) shouldBe true
+
+  it should "return a Cpu plan with a finite mesh for the hole caps" in:
+    val sponge = eyeInsideTesseract.copy(objectType = "tesseract-sponge", level = Some(1f))
+    val data = cpuData(MeshFactory.createUpload(sponge, holeCaps = true))
+    data.numTriangles should be > 0
+    data.vertices.forall(_.isFinite) shouldBe true
+
+  it should "keep the Gpu4D plan for the default view" in:
+    MeshFactory.mayReachEye(ObjectSpec("tesseract")) shouldBe false
+    MeshFactory.createUpload(ObjectSpec("tesseract")) shouldBe a[MeshUploadPlan.Gpu4D]
+
+  it should "not be updated in place by TrackedMesh4D" in:
+    val farEye = eyeInsideTesseract.copy(projection = Some(Projection4DSpec(eyeW = 3f)))
+    TrackedMesh4D.canUpdateInPlace(List(eyeInsideTesseract), List(eyeInsideTesseract)) shouldBe
+      false
+    // the routing flips between the frames: the object reaches the eye in one of them
+    TrackedMesh4D.canUpdateInPlace(List(farEye), List(eyeInsideTesseract)) shouldBe false
+    TrackedMesh4D.canUpdateInPlace(
+      List(farEye), List(farEye.copy(projection = Some(Projection4DSpec(rotXW = 40f))))
+    ) shouldBe true
+
   // --- 4D types → Gpu4D plan ---
 
   "MeshFactory.createUpload" should "return Gpu4D plan for tesseract" in:

@@ -17,6 +17,7 @@ import menger.failure.Fail
 import menger.objects.higher_d.LiftedProjection
 import menger.objects.higher_d.Mesh4D
 import menger.objects.higher_d.NdSponge
+import menger.objects.higher_d.PerspectiveChain
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.Rotation
 import menger.spec.Degrees
@@ -57,6 +58,7 @@ class TesseractEdgeSceneBuilder(
   // Default edge material if none specified
   private val defaultEdgeMaterial = Material.Film
 
+  // The epsilon is the one the 4D CUDA shaders use for the same eye_w clip (e.g. hit_menger4d.cu).
   private[scene] def isClippedByEyeW(rotated: Vector[4], eyeW: Float): Boolean =
     TesseractEdgeSceneBuilder.isClippedByEyeW(rotated, eyeW)
 
@@ -410,11 +412,8 @@ object TesseractEdgeSceneBuilder:
         ior = if material.ior > 1f then 1f + (material.ior - 1f) * keep else material.ior
       )
 
-  // Matches the epsilon the 4D CUDA shaders use for the same eye_w clip (e.g. hit_menger4d.cu).
-  private val EyeWClipEpsilon = 1e-6f
-
   private[scene] def isClippedByEyeW(rotated: Vector[4], eyeW: Float): Boolean =
-    rotated(3) >= eyeW - EyeWClipEpsilon
+    rotated(3) >= eyeW - PerspectiveChain.clipEpsilon
 
   /** How a spec's faces were uploaded: re-projectable in place on the GPU, CPU-projected
     * (a rotation has to rebuild), or none (edges only). */
@@ -513,7 +512,7 @@ object TesseractEdgeSceneBuilder:
         (spec, track, edgeEndpoints(spec, track.edges))
       }
       val movable = planned.forall { case (spec, track, endpoints) =>
-        spec.isLegacyView && track.faces != FaceTrack.Cpu &&
+        spec.isLegacyView && track.faces != FaceTrack.Cpu && !MeshFactory.mayReachEye(spec) &&
           endpoints.map(_.isDefined) == track.cylinderIds.map(_.isDefined)
       }
       if !movable then false

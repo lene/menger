@@ -13,12 +13,14 @@ import menger.objects.higher_d.AxisScaledMesh
 import menger.objects.higher_d.Hecatonicosachoron
 import menger.objects.higher_d.Hexacosichoron
 import menger.objects.higher_d.Hexadecachoron
+import menger.objects.higher_d.HoleCaps4D
 import menger.objects.higher_d.Icositetrachoron
 import menger.objects.higher_d.LiftedMesh4DProjection
 import menger.objects.higher_d.Mesh4D
 import menger.objects.higher_d.Mesh4DGpuFlatten
 import menger.objects.higher_d.Mesh4DProjection
 import menger.objects.higher_d.Pentachoron
+import menger.objects.higher_d.PerspectiveChain
 import menger.objects.higher_d.ProjectedMesh4D
 import menger.objects.higher_d.Tesseract
 import menger.objects.higher_d.TesseractSponge
@@ -113,11 +115,12 @@ object MeshFactory:
       case other =>
         Fail.unknownGeometry(other, ObjectType.VALID_TYPES.toSeq.sorted)
 
-  /** Build a `MeshUploadPlan` for the given spec. 4D-projected types with a 4D view use
-    * the GPU path: a `Gpu4D` plan carrying the flat 4D-quad buffer + projection
-    * params, projected on the GPU. All other (3D) types, and a 4D type with a
-    * `ProjectionSpec`, which only the CPU chain projects, use the CPU `create(spec)`
-    * triangle mesh.
+  /** Build a `MeshUploadPlan` for the given spec. 4D-projected types with a 4D view that cannot
+    * reach its eye use the GPU path: a `Gpu4D` plan carrying the flat 4D-quad buffer +
+    * projection params, projected on the GPU. All other (3D) types, a 4D type with a
+    * `ProjectionSpec`, which only the CPU chain projects, and a 4D view whose eye the object may
+    * reach (the GPU divides by `eye_w - w` unclipped, menger#176) use the CPU triangle mesh,
+    * which leaves out the faces at or behind the eye.
     *
     * `holeCaps` uploads only the hole caps of the mesh (`Mesh4DGpuFlatten.holeCapsBuffer`):
     * the lower level of a fractional 4D sponge pair. */
@@ -126,7 +129,8 @@ object MeshFactory:
     holeCaps: Boolean = false
   ): MeshUploadPlan =
     if ObjectType.isProjected4D(spec.objectType) && spec.isLegacyView then
-      gpu4DPlan(spec, holeCaps).getOrElse(
+      if mayReachEye(spec) then MeshUploadPlan.Cpu(clippedMesh4D(spec, holeCaps))
+      else gpu4DPlan(spec, holeCaps).getOrElse(
         Fail.internal(s"No GPU 4D projection available for type: ${spec.objectType}")
       )
     else if ObjectType.isNdSponge(spec.objectType) then
@@ -134,11 +138,28 @@ object MeshFactory:
     else
       MeshUploadPlan.Cpu(create(spec))
 
+  /** True for a legacy-view 4D object with a vertex that may be at or behind its eye. The object
+    * is rotated about the origin, which keeps every vertex's norm, so the largest norm bounds
+    * every vertex's w whatever the rotation: a conservative bound that sends some safe near-eye
+    * cases to the slower CPU path. Every level of a sponge has the corners of level 0, so the
+    * answer is the same for both meshes of a fractional pair. */
+  // ponytail: circumradius bound, not a per-vertex scan of the rotated mesh
+  def mayReachEye(spec: ObjectSpec): Boolean =
+    ObjectType.isProjected4D(spec.objectType) && spec.isLegacyView && {
+      val wholeLevel = spec.copy(level = spec.level.map(_.floor))
+      val eyeW = spec.projection4D.getOrElse(Projection4DSpec.default).eyeW
+      Gpu4DBufferCache.entry(wholeLevel, holeCaps = false)
+        .exists(_.maxNorm >= eyeW - PerspectiveChain.clipEpsilon)
+    }
+
+  private def clippedMesh4D(spec: ObjectSpec, holeCaps: Boolean): TriangleMeshData =
+    mesh4DProjection(spec, holeCaps).fold(TriangleMeshData.empty)(_.toTriangleMesh)
+
   private def gpu4DPlan(spec: ObjectSpec, holeCaps: Boolean): Option[MeshUploadPlan.Gpu4D] =
-    Gpu4DBufferCache.buffer(spec, holeCaps).map { (buffer, vpf) =>
+    Gpu4DBufferCache.entry(spec, holeCaps).map { entry =>
       MeshUploadPlan.Gpu4D(
-        quads4D = buffer,
-        vertsPerFace = vpf,
+        quads4D = entry.buffer,
+        vertsPerFace = entry.vertsPerFace,
         proj = spec.projection4D.getOrElse(Projection4DSpec.default)
       )
     }
@@ -152,24 +173,36 @@ object MeshFactory:
     private val MaxEntries = 4
     private type Key = (String, Option[Float], Float, IndexedSeq[Float], Boolean)
 
+    /** `maxNorm`: the largest distance of a vertex from the origin. */
+    final case class Entry(buffer: Array[Float], vertsPerFace: Int, maxNorm: Float)
+
+    private val FloatsPerVertex = 4
+
+    private def maxNormOf(buffer: Array[Float]): Float =
+      (0 until buffer.length by FloatsPerVertex).foldLeft(0f) { (largest, at) =>
+        val squares = (0 until FloatsPerVertex).map(axis => buffer(at + axis) * buffer(at + axis))
+        math.max(largest, math.sqrt(squares.sum.toDouble).toFloat)
+      }
+
     @SuppressWarnings(Array("org.wartremover.warts.Null"))
-    private val entries = new java.util.LinkedHashMap[Key, (Array[Float], Int)](
+    private val entries = new java.util.LinkedHashMap[Key, Entry](
       MaxEntries + 1, 0.75f, true
     ):
       override def removeEldestEntry(
-        eldest: java.util.Map.Entry[Key, (Array[Float], Int)]
+        eldest: java.util.Map.Entry[Key, Entry]
       ): Boolean = size() > MaxEntries
 
-    def buffer(spec: ObjectSpec, holeCaps: Boolean): Option[(Array[Float], Int)] =
+    def entry(spec: ObjectSpec, holeCaps: Boolean): Option[Entry] =
       if !spec.isLegacyView then
         Fail.internal(s"no GPU 4D buffer for ${spec.objectType}: it has a ProjectionSpec")
       val scales = spec.axisScales(ObjectSpec.LegacyDimension)
       val key: Key = (spec.objectType, spec.level, spec.size, scales, holeCaps)
       entries.synchronized(Option(entries.get(key))).orElse {
         renderMesh4D(spec).map { m =>
-          val built =
+          val (buffer, vertsPerFace) =
             if holeCaps then (Mesh4DGpuFlatten.holeCapsBuffer(m), m.vertsPerFace)
             else Mesh4DGpuFlatten.facesBuffer(m)
+          val built = Entry(buffer, vertsPerFace, maxNormOf(buffer))
           entries.synchronized(entries.put(key, built))
           built
         }
@@ -205,8 +238,10 @@ object MeshFactory:
   def renderMesh4D(spec: ObjectSpec): Option[Mesh4D] =
     mesh4D(spec).map(AxisScaledMesh.of(_, spec.axisScales(ObjectSpec.LegacyDimension)))
 
-  private def mesh4DProjection(spec: ObjectSpec): Option[ProjectedMesh4D] =
-    renderMesh4D(spec).map { mesh =>
+  private def mesh4DProjection(
+    spec: ObjectSpec, holeCaps: Boolean = false
+  ): Option[ProjectedMesh4D] =
+    renderMesh4D(spec).map(mesh => if holeCaps then HoleCaps4D(mesh) else mesh).map { mesh =>
       spec.projectionN match
         case Some(view) =>
           LiftedMesh4DProjection(mesh, ProjectionConversion.liftedProjection(view))
