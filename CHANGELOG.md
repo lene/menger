@@ -247,6 +247,10 @@
 
 ### Changed
 
+- menger-common 0.4.2 and optix-jni 0.5.10 (published 2026-12-07): no rendered change in any
+  existing scene. They bring a caustics intensity setting (lene/menger#66), sub-IAS nesting
+  (lene/menger#210) and per-vertex colours (lene/menger#192), which menger does not use yet, and
+  fix caustics with the denoiser on (lene/optix-jni#140).
 - **Visible change of existing 4D scenes:** the size of a 4D object is normalised (lene/menger#66,
   F72b; decided by the user 2026-12-06):
   - `size` is the circumradius of every regular 4D polytope. `Hexacosichoron`, `Hecatonicosachoron`

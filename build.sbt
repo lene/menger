@@ -7,8 +7,8 @@ inThisBuild(List(
   Test / parallelExecution := true,
 ))
 
-lazy val mengerCommonDependency = "io.github.lene" %% "menger-common" % "0.4.1"
-lazy val optixJniDependency = "io.github.lene" % "optix-jni" % "0.5.9"
+lazy val mengerCommonDependency = "io.github.lene" %% "menger-common" % "0.4.2"
+lazy val optixJniDependency = "io.github.lene" % "optix-jni" % "0.5.10"
 
 // Root project - aggregator only, no source code
 lazy val root = project
