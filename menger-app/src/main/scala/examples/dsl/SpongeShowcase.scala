@@ -9,7 +9,8 @@ import menger.dsl._
  *
  * This demonstrates the two sponge types:
  * - Mesh: Standard Menger sponge (removes cube volumes), here in chrome and glass
- * - RecursiveIAS: the same sponge built from nested instances of one cube, up to level 13
+ * - RecursiveIAS: the same sponge (the same faces) built from nested instances of cubes without
+ *   the faces where they touch, up to level 13
  *
  * Each sponge is shown with a different material to highlight how the
  * materials look on the same geometry.

@@ -3,6 +3,7 @@ package menger.engines.scene
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.NestedChild
 import io.github.lene.optix.NestedNode
+import menger.common.TransformUtil
 import menger.common.TriangleMeshData
 import menger.objects.Cube
 import menger.objects.Direction
@@ -116,8 +117,6 @@ object RecursiveSpongeDag:
 
   /** The generator of one of the 20 kept sub-cubes: scale a third, move to its cell. */
   private def generatorTransform(subCube: SpongeMesh.SubCube): Vector[Float] =
-    Vector(
-      ChildScale, 0f, 0f, subCube.x * ChildScale,
-      0f, ChildScale, 0f, subCube.y * ChildScale,
-      0f, 0f, ChildScale, subCube.z * ChildScale
-    )
+    TransformUtil.createScaleTranslation(
+      ChildScale, subCube.x * ChildScale, subCube.y * ChildScale, subCube.z * ChildScale
+    ).toVector

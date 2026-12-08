@@ -1,10 +1,13 @@
 package menger.engines.scene
 
 import io.github.lene.optix.OptiXRenderer
+import io.github.lene.optix.TextureIndex
 import menger.cli.ObjectSpecParser
 import menger.common.ImageSize
 import menger.common.ProfilingConfig
+import menger.common.TransformUtil
 import menger.common.Vector
+import menger.objects.Cube
 import menger.spec.ObjectSpec
 import org.scalatest.BeforeAndAfterEach
 import org.scalatest.Outcome
@@ -69,19 +72,56 @@ class RecursiveSpongeRenderSuite extends AnyFlatSpec with Matchers with BeforeAn
     image.grouped(ChannelsPerPixel).map(_.toSeq).toSet.size
 
   private val matteSponge = "material=matte:size=2:color=#C0C0C0"
+  private val glassSponge = "material=glass:size=2"
+
+  /** The sponge as it was drawn before AD-39: one cube under `level` IAS layers, every face of
+    * every cube. */
+  private def renderWholeCubes(definition: String): Array[Byte] =
+    val sponge = spec(definition)
+    renderer.clearAllInstances()
+    renderer.addTriangleMesh(Cube(menger.common.Vector.Zero[3], 1f).toTriangleMesh)
+    renderer.addRecursiveIASSpongeInstance(
+      sponge.level.fold(fail("no level"))(_.toInt),
+      TransformUtil.createEulerRotationScaleTranslation(
+        sponge.rotX, sponge.rotY, sponge.rotZ, sponge.size, sponge.x, sponge.y, sponge.z
+      ),
+      MaterialExtractor.extract(sponge), TextureIndex.NoTexture
+    )
+    renderer.render(Size)
 
   "A recursive-IAS sponge" should "render through a nested instance, not as a blank image" in:
     val image = renderAlone(s"type=sponge-recursive-ias:level=2:$matteSponge")
     image.length shouldBe Size.width * Size.height * ChannelsPerPixel
     distinctPixels(image) should be > 10
 
-  it should "render like the mesh sponge, which has the same faces" in:
+  it should "place the DAG like the mesh sponge, in matte" in:
     val nested = renderAlone(s"type=sponge-recursive-ias:level=2:$matteSponge")
     val mesh = renderAlone(s"type=sponge:level=2:$matteSponge")
     val difference = meanChannelDifference(nested, mesh)
     info(f"mean difference per channel: $difference%.4f of $ChannelMax%d")
     difference should be < MaxMeanChannelDifference
 
-  it should "render a fractional level, with the hole caps of the coarse level" in:
-    val image = renderAlone(s"type=sponge-recursive-ias:level=1.5:$matteSponge")
-    distinctPixels(image) should be > 10
+  it should "render like the mesh sponge in glass, where the whole-cube sponge showed its walls" in:
+    val nested = renderAlone(s"type=sponge-recursive-ias:level=2:$glassSponge")
+    val mesh = renderAlone(s"type=sponge:level=2:$glassSponge")
+    val wholeCubes = renderWholeCubes(s"type=sponge-recursive-ias:level=2:$glassSponge")
+    val difference = meanChannelDifference(nested, mesh)
+    val before = meanChannelDifference(wholeCubes, mesh)
+    info(f"glass: DAG $difference%.4f, whole cubes $before%.4f from the mesh sponge, of " +
+      f"$ChannelMax%d")
+    difference should be < MaxMeanChannelDifference
+    // the render is sensitive to the walls: with them it is far off
+    before should be > 10 * MaxMeanChannelDifference
+
+  it should "render a fractional level between its two whole levels" in:
+    val coarse = renderAlone(s"type=sponge-recursive-ias:level=1:$matteSponge")
+    val fine = renderAlone(s"type=sponge-recursive-ias:level=2:$matteSponge")
+    val between = renderAlone(s"type=sponge-recursive-ias:level=1.5:$matteSponge")
+    val levels = meanChannelDifference(coarse, fine)
+    val fromCoarse = meanChannelDifference(between, coarse)
+    val fromFine = meanChannelDifference(between, fine)
+    info(f"level 1 to 2: $levels%.4f, 1.5 from 1: $fromCoarse%.4f, 1.5 from 2: $fromFine%.4f")
+    fromCoarse should be > 0.0
+    fromFine should be > 0.0
+    fromCoarse should be < levels
+    fromFine should be < levels

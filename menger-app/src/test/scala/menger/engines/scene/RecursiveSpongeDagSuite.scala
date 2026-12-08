@@ -6,6 +6,7 @@ import menger.common.TriangleMeshData
 import menger.dsl.ResourceLimits
 import menger.engines.scene.RecursiveSpongeDag.Node
 import menger.objects.Cube
+import menger.objects.HoleCaps
 import menger.objects.SpongeMesh
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -18,6 +19,12 @@ class RecursiveSpongeDagSuite extends AnyFlatSpec with Matchers:
 
   // optix-jni's limit on the IAS layers of a nested instance (FlatNestedDag.MaxHeight)
   private val MaxNestedHeight = 14
+
+  // Offsets in a row-major 4x3 transform: the scale of x, and the translation of x, y and z
+  private val ScaleXOffset = 0
+  private val TranslateXOffset = 3
+  private val TranslateYOffset = 7
+  private val TranslateZOffset = 11
 
   private val Precision = 10000.0
   private def lattice(value: Double): Long = Math.round(value * Precision)
@@ -42,25 +49,30 @@ class RecursiveSpongeDagSuite extends AnyFlatSpec with Matchers:
   /** The faces of the DAG, expanded: every path from the root a cube, its faces placed by the
     * product of the transforms on the path. */
   private def expand(
-    dag: RecursiveSpongeDag, node: Int, scale: Double, shift: (Double, Double, Double)
+    dag: RecursiveSpongeDag, node: Int, scale: Double, shift: (Double, Double, Double),
+    holeCaps: Boolean
   ): Seq[Face] =
     dag.nodes(node) match
       case Node.Leaf(hiddenSides) =>
-        facesOf(RecursiveSpongeDag.leafMesh(hiddenSides, holeCaps = false), scale, shift)
+        facesOf(RecursiveSpongeDag.leafMesh(hiddenSides, holeCaps), scale, shift)
       case Node.Inner(children) =>
         children.flatMap: child =>
           val t = child.transform
-          val childScale = scale * t(0)
+          val childScale = scale * t(ScaleXOffset)
           expand(dag, child.node, childScale,
-            (shift._1 + scale * t(3), shift._2 + scale * t(7), shift._3 + scale * t(11)))
+            (shift._1 + scale * t(TranslateXOffset), shift._2 + scale * t(TranslateYOffset),
+              shift._3 + scale * t(TranslateZOffset)),
+            holeCaps)
 
-  private def dagFaces(level: Int): Seq[Face] =
+  private def dagFaces(level: Int, holeCaps: Boolean = false): Seq[Face] =
     val dag = RecursiveSpongeDag(level)
-    expand(dag, dag.root, 1.0, (0.0, 0.0, 0.0))
+    expand(dag, dag.root, 1.0, (0.0, 0.0, 0.0), holeCaps)
+
+  private def meshSpongeMesh(level: Int): TriangleMeshData =
+    SpongeMesh(menger.common.Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
 
   private def meshSpongeFaces(level: Int): Seq[Face] =
-    val sponge = SpongeMesh(menger.common.Vector.Zero[3], 1f, level.toFloat)
-    facesOf(sponge.toTriangleMesh, 1.0, (0.0, 0.0, 0.0))
+    facesOf(meshSpongeMesh(level), 1.0, (0.0, 0.0, 0.0))
 
   /** The sponge of whole cubes, as `addRecursiveIASSpongeInstance` drew it. */
   private def wholeCubeFaces(level: Int): Seq[Face] =
@@ -105,6 +117,13 @@ class RecursiveSpongeDagSuite extends AnyFlatSpec with Matchers:
         dagFaces(level).toSet shouldBe meshSpongeFaces(level).toSet
         dagFaces(level).size shouldBe meshSpongeFaces(level).size
 
+  it should "draw the hole caps of the mesh sponge's faces, as caps of the leaf variants" in:
+    List(1, 2).foreach: level =>
+      withClue(s"level $level: "):
+        val caps = facesOf(HoleCaps.of(meshSpongeMesh(level)), 1.0, (0.0, 0.0, 0.0))
+        dagFaces(level, holeCaps = true).toSet shouldBe caps.toSet
+        dagFaces(level, holeCaps = true).size shouldBe caps.size
+
   it should "have the leaves first and every child before its parent" in:
     val dag = RecursiveSpongeDag(4)
     dag.nodes.zipWithIndex.foreach:
@@ -124,18 +143,25 @@ class RecursiveSpongeDagSuite extends AnyFlatSpec with Matchers:
       case Node.Inner(children) => children should have size 20
       case _ => fail("root is not an inner node")
 
-  it should "stay within the 14 layers of a nested instance at the deepest level" in:
-    val level = ResourceLimits.recursiveIasMaxLevel
+  // Level 13.5 is valid and draws level 14 beside the hole caps of level 13: 14 IAS layers
+  it should "stay within the 14 layers of a nested instance up to the level of 13.5" in:
+    List(ResourceLimits.recursiveIasMaxLevel, ResourceLimits.recursiveIasMaxLevel + 1)
+      .foreach(checkHeight)
+
+  private def checkHeight(level: Int): Unit =
     val dag = RecursiveSpongeDag(level)
     // IAS layers between the root and a leaf: one per level
     val heights = dag.nodes.foldLeft(Vector.empty[Int]): (done, node) =>
       done :+ (node match
         case Node.Leaf(_) => 0
         case Node.Inner(children) => 1 + children.map(child => done(child.node)).max)
-    heights(dag.root) shouldBe level
-    heights(dag.root) should be <= MaxNestedHeight
-    // 41 leaves, then the root, 11 below it, and 42 for every layer under those
-    dag.nodes.length shouldBe 41 + 1 + 11 + 42 * (level - 2)
+    withClue(s"level $level: "):
+      heights(dag.root) shouldBe level
+      heights(dag.root) should be <= MaxNestedHeight
+      // 41 leaves, then the root, 11 below it, and 42 for every layer under those
+      dag.nodes.length shouldBe 41 + 1 + 11 + 42 * (level - 2)
+      dag.faceCount should be > 0L
+
 
   it should "convert to optix-jni nodes with the leaf slots in order" in:
     val dag = RecursiveSpongeDag(2)
@@ -158,7 +184,9 @@ class RecursiveSpongeDagSuite extends AnyFlatSpec with Matchers:
     RecursiveSpongeDag.leafMesh(0, holeCaps = false).numVertices shouldBe 24
     RecursiveSpongeDag.leafMesh(0b000111, holeCaps = false).numVertices shouldBe 12
 
-  it should "give a third of each of the faces as hole caps" in:
-    val caps = RecursiveSpongeDag.leafMesh(0, holeCaps = true)
-    caps.numVertices shouldBe 24
-    facesOf(caps, 1.0, (0.0, 0.0, 0.0)).map(_.edge).distinct shouldBe List(lattice(1.0 / 3))
+  it should "give a third of each face as hole caps, about the face's own centre" in:
+    val cube = facesOf(RecursiveSpongeDag.leafMesh(0, holeCaps = false), 1.0, (0.0, 0.0, 0.0))
+    val caps = facesOf(RecursiveSpongeDag.leafMesh(0, holeCaps = true), 1.0, (0.0, 0.0, 0.0))
+    caps.map(_.edge).distinct shouldBe List(lattice(1.0 / 3))
+    caps.map(cap => (cap.centre, cap.normal)).toSet shouldBe
+      cube.map(face => (face.centre, face.normal)).toSet

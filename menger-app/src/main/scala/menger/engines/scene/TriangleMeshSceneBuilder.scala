@@ -5,6 +5,7 @@ import scala.util.Try
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
+import menger.common.Material
 import menger.common.ProfilingConfig
 import menger.common.TransformUtil
 import menger.common.Vector
@@ -122,9 +123,9 @@ class TriangleMeshSceneBuilder(
             val level = spec.level.get
             val placements: List[(RecursiveIASInstance, Option[LevelRole])] =
               if mixer.isDefined then List(
-                (RecursiveIASInstance(level.floor.toInt + 1, false, op.material, 1f),
+                (RecursiveIASInstance.faces(level.floor.toInt + 1, op.material),
                   Some(LevelRole.Upper)),
-                (RecursiveIASInstance(level.floor.toInt, false, op.material, 1f),
+                (RecursiveIASInstance.faces(level.floor.toInt, op.material),
                   Some(LevelRole.Lower))
               )
               else TriangleMeshSceneBuilder.recursiveIASInstances(level, op.material)
@@ -160,7 +161,7 @@ class TriangleMeshSceneBuilder(
   /** The meshes and materials a spec is drawn with: its alternatives if the renderer mixes it
     * (LevelMixing), else one mesh, or the two of a fractional projected sponge. */
   private[scene] def drawingsOf(
-    spec: ObjectSpec, baseMaterial: menger.common.Material, mixed: Boolean
+    spec: ObjectSpec, baseMaterial: Material, mixed: Boolean
   )(using ProfilingConfig): List[FractionalOp] =
     if mixed && LevelMixing.blendsAcrossSwitch(spec) then buildBlendedOps(spec, baseMaterial)
     else if mixed && LevelMixing.appliesTo(spec.level, baseMaterial) &&
@@ -197,7 +198,7 @@ class TriangleMeshSceneBuilder(
     * the GPU projection path, so an animation can still re-project them in place. */
   private def buildTwoLevelOps(
     spec: ObjectSpec,
-    baseMaterial: menger.common.Material
+    baseMaterial: Material
   )(using profilingConfig: ProfilingConfig): List[FractionalOp] =
     val level = spec.level.get
     List(
@@ -217,7 +218,7 @@ class TriangleMeshSceneBuilder(
     * fractional. */
   private def buildBlendedOps(
     spec: ObjectSpec,
-    baseMaterial: menger.common.Material
+    baseMaterial: Material
   )(using profilingConfig: ProfilingConfig): List[FractionalOp] =
     val plainMaterial = LevelMixing.plainSide(baseMaterial)
     val refractiveMaterial = LevelMixing.refractiveSide(baseMaterial)
@@ -239,7 +240,7 @@ class TriangleMeshSceneBuilder(
     * review 2026-09, session 2, F35). */
   private def buildFractionalGpuOps(
     spec: ObjectSpec,
-    baseMaterial: menger.common.Material
+    baseMaterial: Material
   )(using profilingConfig: ProfilingConfig): List[FractionalOp] =
     val level = spec.level.get
     val coverage = TriangleMeshSceneBuilder.holeCapsCoverage(level)
@@ -261,7 +262,7 @@ class TriangleMeshSceneBuilder(
 
   private[scene] final case class FractionalOp(
     plan: MeshUploadPlan,
-    material: menger.common.Material,
+    material: Material,
     isHoleCaps: Boolean = false,
     coverage: Float = 1f,
     role: Option[LevelRole] = None
@@ -362,8 +363,15 @@ object TriangleMeshSceneBuilder:
   /** One drawing of a recursive-IAS sponge: its recursion level, whether it draws the hole caps of
     * the faces instead of the faces, its material and coverage. */
   private[scene] final case class RecursiveIASInstance(
-    level: Int, holeCaps: Boolean, material: menger.common.Material, coverage: Float
+    level: Int, holeCaps: Boolean, material: Material, coverage: Float
   )
+
+  private[scene] object RecursiveIASInstance:
+    def faces(level: Int, material: Material): RecursiveIASInstance =
+      RecursiveIASInstance(level = level, holeCaps = false, material = material, coverage = 1f)
+
+    def holeCaps(level: Int, material: Material, coverage: Float): RecursiveIASInstance =
+      RecursiveIASInstance(level = level, holeCaps = true, material = material, coverage = coverage)
 
   /** The drawings of a recursive-IAS sponge, in the order they are added. A fractional level n.f
     * adds level n+1 and level n's hole caps at coverage 1 - f, so only the new holes fade in
@@ -371,12 +379,12 @@ object TriangleMeshSceneBuilder:
     * menger#55). Caps sit on the faces the level-n sponge shows; they show, fading, inside the
     * new tunnels. */
   def recursiveIASInstances(
-    level: Float, material: menger.common.Material
+    level: Float, material: Material
   ): List[RecursiveIASInstance] =
-    if level == level.floor then List(RecursiveIASInstance(level.toInt, false, material, 1f))
+    if level == level.floor then List(RecursiveIASInstance.faces(level.toInt, material))
     else List(
-      RecursiveIASInstance(level.floor.toInt + 1, false, material, 1f),
-      RecursiveIASInstance(level.floor.toInt, true, material, holeCapsCoverage(level))
+      RecursiveIASInstance.faces(level.floor.toInt + 1, material),
+      RecursiveIASInstance.holeCaps(level.floor.toInt, material, holeCapsCoverage(level))
     )
 
   /** Instance transform of a (non-recursive-IAS) triangle mesh: rotation + position; size is

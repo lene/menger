@@ -376,7 +376,8 @@ alias: using the old name fails with a message naming `sponge`).
   (before 0.10.0 it drew them; in glass they showed as pale lines)
 - Memory cost is O(level × 20 × 42) instead of O(20^level), so deep sponges that
   would otherwise exceed VRAM remain practical
-- Integer levels 1..14 (capped by OptiX's MAX_TRAVERSABLE_GRAPH_DEPTH=16)
+- Levels 1..13, fractional levels included (level 13.5 is 14 nested layers, the most OptiX's
+  MAX_TRAVERSABLE_GRAPH_DEPTH=16 allows here)
 - Example: `sbt "run --objects 'type=sponge-recursive-ias:level=6'"`
 
 **Which to use?**

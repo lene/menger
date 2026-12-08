@@ -194,7 +194,7 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     "add the fine level and fade only the coarse level's hole caps" in:
       val instances = TriangleMeshSceneBuilder.recursiveIASInstances(1.25f, Material.Film)
       instances should have size 2
-      instances.head shouldBe RecursiveIASInstance(2, false, Material.Film, 1f)
+      instances.head shouldBe RecursiveIASInstance.faces(2, Material.Film)
       val caps = instances(1)
       caps.level shouldBe 1
       caps.holeCaps shouldBe true
@@ -205,7 +205,7 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
 
   it should "add only the faces for an integer level" in:
     TriangleMeshSceneBuilder.recursiveIASInstances(2f, Material.Film) shouldBe
-      List(RecursiveIASInstance(2, false, Material.Film, 1f))
+      List(RecursiveIASInstance.faces(2, Material.Film))
 
   "TriangleMeshSceneBuilder.holeCapsCoverage" should "be 1 minus the fractional part" in:
     TriangleMeshSceneBuilder.holeCapsCoverage(1.25f) shouldBe (0.75f +- 1e-6f)

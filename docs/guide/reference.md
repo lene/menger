@@ -162,7 +162,7 @@ keys (`level=`, `color=`, `eye-w=`, `screen-w=`) instead.
 | Analytic primitives | `sphere`, `cone`, `cylinder`, `plane` |
 | Meshes | `cube`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `parametric` |
 | Curves & L-systems | `curve`, `lsystem` |
-| 3D Menger sponges | `sponge` (O(20ⁿ) cubes), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
+| 3D Menger sponges | `sponge` (O(20ⁿ) cubes), `sponge-recursive-ias` (O(n·20·42) VRAM, levels 1-13, fractional levels supported, the mesh sponge's faces) |
 | 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge` |
 | 4D IFS fractals | `menger4d`, `sierpinski4d`, `hexadecachoron4d` |
 
