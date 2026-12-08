@@ -786,14 +786,16 @@ test_frosted_glass_caustics() {
 }
 
 test_caustics_intensity() {
-    echo "Caustics intensity (caustic radiance multiplied by 5):"
+    echo "Caustics intensity (caustic radiance multiplied by 2):"
     # The caustic must be in view and below white: on the default checker floor under a 500 light
     # it showed only through the sphere, on squares already clamped, and intensity 5 rendered
-    # identical to 1. Grey floor, dimmer light, camera looking down past a smaller sphere:
-    # intensity 5 changes ~10,000 of 30,000 pixels against 1 (2026-12-08).
+    # identical to 1. Grey floor, dimmer light, camera looking down past a smaller sphere. At
+    # intensity 1 this caustic matches an analytic trace of the ball (peak 2.5x the unshadowed
+    # floor); 500k photons x 10 iterations keep it smooth instead of a field of photon disks, and
+    # intensity 2 changes ~17,000 of 30,000 pixels against 1 (2026-12-08).
     TIMEOUT=$CAUSTICS_TIMEOUT run_test "caustics intensity" \
         --objects type=sphere:material=glass:size=0.7 --caustics \
-        --caustics-photons 20000 --caustics-iterations 1 --caustics-intensity 5 \
+        --caustics-photons 500000 --caustics-iterations 10 --caustics-intensity 2 \
         --camera-pos 0,3.5,5 --camera-lookat 0,-1.6,0 \
         --plane y:-2 --plane-color 666666 --light point:0,10,0:150
 }
