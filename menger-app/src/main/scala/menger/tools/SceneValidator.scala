@@ -16,6 +16,7 @@ import menger.engines.scene.LevelMixing
 import menger.engines.scene.MaterialExtractor
 import menger.engines.scene.MeshFactory
 import menger.engines.scene.SceneCost
+import menger.engines.scene.VertexColouring
 import menger.failure.Fail
 import menger.objects.higher_d.InvariantFinding
 import menger.objects.higher_d.PolytopeInvariants
@@ -297,16 +298,20 @@ object SceneValidator extends LazyLogging:
             InvariantFinding("scene-evaluation", s"scene($t) threw: ${cause.getMessage}")
           }
         }
-    val findings = evaluated.flatMap {
-      case (_, Left(failure)) => List(failure)
+    // An over-budget scene is not checked further: the other checks build its geometry.
+    val checked: List[(List[InvariantFinding], Option[Scene])] = evaluated.map {
+      case (_, Left(failure)) => (List(failure), None)
       case (_, Right(scene))  =>
-        // An over-budget scene is not checked further: the other checks build its geometry.
         val overBudget = costFindings(scene)
-        if overBudget.nonEmpty then overBudget
-        else geometricFindings(scene) ++ buildFindings(scene) ++ assetPathFindings(scene) ++
-          parametricSurfaceFindings(scene) ++ opaqueOnlyFindings(scene) ++
-          colouringFindings(scene)
-    }.distinct
+        if overBudget.nonEmpty then (overBudget, None)
+        else (
+          geometricFindings(scene) ++ buildFindings(scene) ++ assetPathFindings(scene) ++
+            parametricSurfaceFindings(scene) ++ opaqueOnlyFindings(scene),
+          Some(scene)
+        )
+    }
+    val findings =
+      (checked.flatMap(_._1) ++ colouringFindings(checked.flatMap(_._2))).distinct
     val snapshots = evaluated.flatMap {
       case (t, Right(scene)) => SceneSnapshot.of(t, scene)
       case _                 => None
@@ -428,24 +433,22 @@ object SceneValidator extends LazyLogging:
 
   private[tools] val ColouringInvariant = "colouring"
 
-  /** The highest level a coloured sponge is probed at: level 1 has every kind of vertex a
-    * sponge has (the corners and the third points of each edge), and a probe must stay cheap at
-    * every sampled t of an animation. */
-  private val ColouringProbeMaxLevel = 1f
-
   /** A colouring that throws (a component outside [0, 1] or not a number, an index past the end
     * of its argument) is found here, not when the render window builds the mesh: the colouring
-    * of every coloured object is evaluated over the vertices of its mesh, at level 0 or 1 for a
-    * sponge. The mesh is built by the code the renderer uses, so the error is the one it would
-    * report (menger#192). */
-  private[tools] def colouringFindings(scene: Scene): List[InvariantFinding] =
+    * of every coloured object is evaluated over the vertices of its mesh, built by the code the
+    * renderer uses, so the error is the one it would report (menger#192). Each distinct probe
+    * (`VertexColouring.probeOf`: a sponge at a low level, an object-frame colouring without its
+    * view) is built once for all the sampled times; a failure of the build that is not the
+    * colouring's is `buildFindings`' business. */
+  private[tools] def colouringFindings(scenes: Seq[Scene]): List[InvariantFinding] =
     given ProfilingConfig = ProfilingConfig.disabled
-    sceneObjectSpecs(scene).filter(_.colouring.isDefined).flatMap { spec =>
-      val probe = spec.copy(level = spec.level.map(l => math.min(l.floor, ColouringProbeMaxLevel)))
-      Try(MeshFactory.create(probe)).failed.toOption.map(error =>
-        InvariantFinding(ColouringInvariant, Option(error.getMessage).getOrElse(error.toString))
-      )
-    }
+    scenes.flatMap(sceneObjectSpecs).filter(_.colouring.isDefined).map(VertexColouring.probeOf)
+      .distinct.toList.flatMap { probe =>
+        Try(MeshFactory.create(probe)).failed.toOption.collect {
+          case VertexColouring.ColouringFailure(message) =>
+            InvariantFinding(ColouringInvariant, message)
+        }
+      }
 
   private val BuildInvariant = "scene-build"
 

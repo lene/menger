@@ -147,6 +147,44 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
     intercept[menger.common.ConfigurationException](MeshFactory.create(spec)).getMessage should
       include("colouring of tesseract")
 
+  "A colouring failure" should "be told from any other failure of the build by VertexColouring.ColouringFailure" in:
+    val failing = ObjectSpec("tesseract", colouring = byViewCoordinates(p => Color(p(3) * 9f, 0f, 0f, 1f)))
+    val thrown = intercept[menger.common.ConfigurationException](MeshFactory.create(failing))
+    VertexColouring.ColouringFailure.unapply(thrown).map(_.startsWith("colouring of tesseract")) shouldBe
+      Some(true)
+    VertexColouring.ColouringFailure.unapply(menger.common.ConfigurationException("other")) shouldBe None
+    VertexColouring.ColouringFailure.unapply(new IllegalArgumentException("colouring of x")) shouldBe None
+
+  "A validation probe" should "probe a sponge at level 1 at most, and lower where its faces would be too many" in:
+    def sponge(dimension: Int, level: Float) = ObjectSpec(
+      "n-sponge", level = Some(level), dimension = Some(dimension),
+      colouring = byViewCoordinates(_ => Color(0.5f, 0.5f, 0.5f, 1f))
+    )
+    VertexColouring.probeOf(sponge(5, 3f)).level shouldBe Some(1f)
+    VertexColouring.probeOf(sponge(5, 0.5f)).level shouldBe Some(0f)
+    // 8D at level 1 has about 2.3 million faces
+    VertexColouring.probeOf(sponge(8, 3f)).level shouldBe Some(0f)
+
+  it should "be the same for specs that differ only in what an object-frame colouring cannot see" in:
+    val colouring = byObjectCoordinates(_ => Color(0.5f, 0.5f, 0.5f, 1f))
+    val a = ObjectSpec("tesseract", colouring = colouring)
+    val b = a.copy(
+      x = 2f, color = Some(Color(1f, 0f, 0f, 1f)),
+      projection = Some(Projection4DSpec(rotXW = 30f))
+    )
+    VertexColouring.probeOf(a) shouldBe VertexColouring.probeOf(b)
+
+  it should "keep the view of a view-frame or eye distance colouring" in:
+    val viewColouring = byViewCoordinates(_ => Color(0.5f, 0.5f, 0.5f, 1f))
+    val a = ObjectSpec("tesseract", colouring = viewColouring)
+    val b = a.copy(projection = Some(Projection4DSpec(rotXW = 30f)))
+    VertexColouring.probeOf(a) should not be VertexColouring.probeOf(b)
+    val distanceColouring = byEyeDistances(_ => Color(0.5f, 0.5f, 0.5f, 1f))
+    val c = a.copy(colouring = distanceColouring)
+    VertexColouring.probeOf(c) should not be VertexColouring.probeOf(
+      c.copy(projection = Some(Projection4DSpec(rotXW = 30f)))
+    )
+
   "A coloured n-sponge" should "be given the eye distance of every stage, the highest dimension first" in:
     val view = ProjectionSpec(SixDimensions, eye = 4f, screen = 1f)
     val spec = ObjectSpec(

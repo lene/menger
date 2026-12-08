@@ -276,6 +276,29 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
       include("colouring of tesseract (viewCoordinates)") and include("p=(")
     )
 
+  // menger#192: the probe is built once, at a low level, however many times the scene is sampled
+  it should "probe an animated 8D coloured sponge once, at a low level" in:
+    val calls = java.util.concurrent.atomic.AtomicInteger(0)
+    val colouring = menger.dsl.Colouring.viewCoordinates { _ =>
+      calls.incrementAndGet()
+      menger.dsl.Color(0.5f, 0.5f, 0.5f)
+    }
+    val scenes = SceneValidator.sampleTimes(Some(12f)).map { t =>
+      menger.dsl.Scene(
+        camera = menger.dsl.Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        objects = List(menger.dsl.HypercubeSponge(
+          8, level = t / 12f, colouring = Some(colouring)
+        )),
+        lights = List()
+      )
+    }
+    val started = System.nanoTime()
+    SceneValidator.colouringFindings(scenes) shouldBe Nil
+    val seconds = (System.nanoTime() - started) / 1e9
+    // the level-0 cube of 8 dimensions has 256 vertices; one probe colours each at most once
+    calls.get should (be > 0 and be <= 256)
+    seconds should be < 20.0
+
   it should "find a colouring that indexes past the end of the coordinates of a sponge" in:
     val file = writeTempScene(
       """import menger.dsl._

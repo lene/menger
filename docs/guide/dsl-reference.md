@@ -484,7 +484,7 @@ HypercubeSponge(5, 1f, material = Some(Material.Matte),
   the build of the mesh with the object, the constructor and the argument in the message, for
   example `colouring of tesseract (objectCoordinates): ... at p=(0.5, 0.5, -0.5, 0.5) (4
   values)`. The scene validator builds a coloured object at the sampled times and reports the
-  same message as a `colouring` finding (level 1 at most for a sponge). Clamp what the function
+  same message as a `colouring` finding (each distinct object is built once for all sampled times, a sponge at level 1 at most and lower where its faces would pass 100000: what that does not reach is caught when the render builds the mesh). Clamp what the function
   computes.
 - **Cost:** a colouring needs the CPU projection. An object with one is rebuilt, never moved in
   place, whenever its view changes, so a rotating object is recoloured every frame, as a
