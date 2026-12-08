@@ -133,14 +133,12 @@ class CausticsCLIOptionsSuite extends AnyFlatSpec with Matchers:
       Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", "100"))
     opts.causticsIntensity() shouldBe 100.0f
 
-  it should "reject intensity exceeding 100" in:
-    an[ScallopException] should be thrownBy SafeMengerCLIOptions(
-      Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", "100.1"))
-
-  it should "reject zero and negative intensity" in:
-    Seq("0", "-1").foreach: bad =>
-      an[ScallopException] should be thrownBy SafeMengerCLIOptions(
-        Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", bad))
+  it should "reject an intensity outside (0, 100], naming the range and the value" in:
+    Seq("100.1" -> "100.1", "0" -> "0.0", "-1" -> "-1.0", "NaN" -> "NaN",
+      "Infinity" -> "Infinity").foreach: (argument, shown) =>
+      val e = the[ScallopException] thrownBy SafeMengerCLIOptions(
+        Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", argument))
+      e.getMessage should include (s"--caustics-intensity must be in (0, 100], got $shown")
 
   it should "require --caustics flag" in:
     an[ScallopException] should be thrownBy

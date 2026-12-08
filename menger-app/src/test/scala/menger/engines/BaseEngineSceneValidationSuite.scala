@@ -9,6 +9,7 @@ import menger.common.RenderConfig
 import menger.common.ValidationException
 import menger.common.Vector
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.SceneConfig
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
@@ -53,7 +54,7 @@ class BaseEngineSceneValidationSuite extends AnyFlatSpec with Matchers with Mock
       scene = SceneConfig.multiObject(specs),
       camera = CameraConfig.Default,
       lights = List.empty,
-      caustics = CausticsConfig()
+      caustics = CausticsSettings(CausticsConfig())
     )
 
   private final class TestEngine(maxInstances: Int) extends BaseEngine(maxInstances):

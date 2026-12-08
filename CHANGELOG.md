@@ -41,7 +41,8 @@
 
 - `Caustics.intensity` and `--caustics-intensity` (lene/menger#66; usability finding F69: "make
   the caustics 5 times more intense" was answered with the photon count). The factor, default
-  1.0 (today's look) and in (0, 100], scales the caustic radiance before tone mapping, through
+  1.0 (today's look) and in (0, 100], multiplies the caustic radiance before tone mapping (the
+  display clamps afterwards, so the shown brightness does not scale with it), through
   optix-jni 0.5.10's `setCausticsIntensity`; a value outside the range fails the scene (or the
   command line) naming it. It is set again, with the caustics configuration, wherever a
   reinitialized renderer gets it back (`CausticsSetup`). The manifest lists the field and the

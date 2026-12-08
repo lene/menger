@@ -4,6 +4,7 @@ import com.typesafe.scalalogging.Logger
 import menger.cli.converters.ConverterUtils
 import menger.common.Const
 import menger.config.AnimationSpecificationSequence
+import menger.dsl.Caustics
 import menger.spec.ObjectSpec
 import org.rogach.scallop.ScallopConf
 import org.rogach.scallop.ScallopOption
@@ -126,6 +127,10 @@ trait CliValidation:
     requiresCausticsFlag("caustics-radius", causticsRadius)
     requiresCausticsFlag("caustics-alpha", causticsAlpha)
     requiresCausticsFlag("caustics-intensity", causticsIntensity)
+    validateOpt(causticsIntensity) { intensity =>
+      intensity.filterNot(Caustics.isValidIntensity).fold(Right(()))(bad =>
+        Left(s"--caustics-intensity must be in (0, ${Caustics.MaxIntensity.toInt}], got $bad"))
+    }
 
   private def validateAnimationSpecification(
     spec: AnimationSpecificationSequence, spongeTypes: Set[String]

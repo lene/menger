@@ -9,11 +9,10 @@ import scala.util.Try
 
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
-import menger.common.CausticsConfig
 import menger.common.ImageSize
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.TAnimationConfig
-import menger.dsl.Caustics
 import menger.dsl.Scene
 import menger.input.GdxRuntime
 
@@ -23,8 +22,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
   protected def sceneFunction: Float => Scene
   protected def previewConfig: TAnimationConfig
   protected def renderConfig: RenderConfig
-  protected def causticsConfig: CausticsConfig
-  protected def causticsIntensity: Float = Caustics.DefaultIntensity
+  protected def causticsSettings: CausticsSettings
   protected def firstFrameConfigs: SceneConverter.SceneConfigs
   protected def windowTitle: String = GdxRuntime.DefaultWindowTitle
 
@@ -240,7 +238,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
       scala.util.Failure(e)
     }.get
     renderer.setRenderConfig(renderConfig)
-    CausticsSetup(renderer, firstFrameConfigs.caustics, firstFrameConfigs.causticsIntensity)
+    CausticsSetup(renderer, firstFrameConfigs.caustics)
     configureOutputMode(renderer)
     PlaneConfigurer.configurePlanes(renderer, firstFrameConfigs.planes.toArray)
     // The sky and its lighting as the export renders them (menger#139); an env-map video is
@@ -306,8 +304,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
         case Failure(e) =>
           reportFailedFrame(t, e)
         case scala.util.Success(dslScene) =>
-          val converted = SceneConverter.convert(
-            dslScene, causticsConfig, fallbackCausticsIntensity = causticsIntensity)
+          val converted = SceneConverter.convert(dslScene, causticsSettings)
           // The rotation added in the window (Shift+drag) rides on every frame (session 4, F96).
           val configs =
             if interactive4D.isZero then converted

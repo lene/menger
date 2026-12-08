@@ -179,7 +179,7 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
 - `--caustics-iterations <int>` - Number of PPM iterations (default: 10)
 - `--caustics-radius <float>` - Initial photon gather radius (default: derived from scene geometry)
 - `--caustics-alpha <float>` - PPM radius reduction factor (0.0-1.0, default: 0.7)
-- `--caustics-intensity <float>` - Factor the caustic radiance is scaled by (above 0 up to 100, default: 1.0)
+- `--caustics-intensity <float>` - Factor the caustic radiance is multiplied by before tone mapping (above 0 up to 100, default: 1.0)
 
 #### Animation
 

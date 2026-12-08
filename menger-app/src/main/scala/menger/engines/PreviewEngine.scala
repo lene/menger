@@ -2,14 +2,13 @@ package menger.engines
 
 import java.util.concurrent.atomic.AtomicReference
 
-import menger.common.CausticsConfig
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.ExecutionConfig
 import menger.config.TAnimationConfig
 import menger.dsl.Ambient
-import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.dsl.Scene
@@ -32,8 +31,7 @@ class PreviewEngine(
   initialPreviewConfig: TAnimationConfig,
   executionConfig: ExecutionConfig,
   override val renderConfig: RenderConfig,
-  val causticsConfig: CausticsConfig,
-  override val causticsIntensity: Float = Caustics.DefaultIntensity,
+  val causticsSettings: CausticsSettings,
   denoiseModeOverride: Option[DenoiseMode] = None,
   ambientOverride: Option[Ambient] = None,
   override val realtime: Boolean = false,
@@ -62,8 +60,7 @@ class PreviewEngine(
   )
 
   private def stateFor(fn: Float => Scene, config: TAnimationConfig): PreviewState =
-    val firstFrame = SceneConverter.convert(
-      fn(config.startT), causticsConfig, fallbackCausticsIntensity = causticsIntensity)
+    val firstFrame = SceneConverter.convert(fn(config.startT), causticsSettings)
     PreviewState(
       fn,
       config,

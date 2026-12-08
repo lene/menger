@@ -133,6 +133,8 @@ class ManifestContentSuite extends AnyFlatSpec with Matchers:
   it should "tell the agent that intensity, not photons, brightens the caustics" in:
     val text = manifest.conventions.mkString(" ")
     text should include ("Caustics.intensity")
+    text should include ("multiplies the caustic radiance before tone mapping")
+    text should include ("saturates to white")
     text should include ("do NOT make the caustics brighter")
 
   "contentRevision" should "ignore version pins and follow content" in:

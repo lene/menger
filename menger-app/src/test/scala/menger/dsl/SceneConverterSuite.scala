@@ -4,11 +4,12 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 
 class SceneConverterSuite extends AnyFlatSpec with Matchers:
 
-  private val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+  private val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
 
   "SceneConverter.convert" should "convert a basic sphere scene" in:
     val scene = Scene(Camera.Default, Sphere(Material.Glass))
@@ -26,19 +27,19 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
   it should "carry the intensity of the scene's caustics" in:
     val scene = Scene(
       Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics(intensity = 5f))
-    SceneConverter.convert(scene, fallbackCaustics).causticsIntensity shouldBe 5f
+    SceneConverter.convert(scene, fallbackCaustics).caustics.intensity shouldBe 5f
 
   it should "use the fallback intensity for a scene without caustics" in:
     val scene = Scene(Camera.Default, Sphere(Material.Glass))
-    SceneConverter.convert(scene, fallbackCaustics).causticsIntensity shouldBe 1f
-    SceneConverter.convert(scene, fallbackCaustics, fallbackCausticsIntensity = 3f)
-      .causticsIntensity shouldBe 3f
+    SceneConverter.convert(scene, fallbackCaustics).caustics.intensity shouldBe 1f
+    SceneConverter.convert(scene, fallbackCaustics.copy(intensity = 3f))
+      .caustics.intensity shouldBe 3f
 
   it should "prefer the scene's intensity over the fallback" in:
     val scene = Scene(
       Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics(intensity = 5f))
-    SceneConverter.convert(scene, fallbackCaustics, fallbackCausticsIntensity = 3f)
-      .causticsIntensity shouldBe 5f
+    SceneConverter.convert(scene, fallbackCaustics.copy(intensity = 3f))
+      .caustics.intensity shouldBe 5f
 
   it should "include lights from the scene" in:
     val light = Directional(Vec3(1f, -1f, -1f))

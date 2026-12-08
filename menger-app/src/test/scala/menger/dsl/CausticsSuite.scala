@@ -59,6 +59,7 @@ class CausticsSuite extends AnyFlatSpec with Matchers:
       val e = the[IllegalArgumentException] thrownBy Caustics(intensity = bad)
       e.getMessage should include ("Caustics.intensity must be in (0, 100]")
 
+  // Reflection: OptiXRenderer.MaxCausticsIntensity is private[optix], not visible from Scala.
   it should "limit the intensity exactly as the renderer does" in:
     val rendererMax = classOf[io.github.lene.optix.OptiXRenderer]
       .getMethod("MaxCausticsIntensity").invoke(null)

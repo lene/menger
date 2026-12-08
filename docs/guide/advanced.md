@@ -278,7 +278,7 @@ Caustics are the patterns of light focused through transparent refractive object
 --caustics-iterations <int>       # PPM iterations (default: 10)
 --caustics-radius <float>         # Initial gather radius (default: 0.1)
 --caustics-alpha <float>          # Radius reduction factor (default: 0.7)
---caustics-intensity <float>      # Caustic brightness factor, (0, 100] (default: 1.0)
+--caustics-intensity <float>      # Caustic radiance factor before tone mapping, (0, 100] (default: 1.0)
 ```
 
 #### Caustics Examples

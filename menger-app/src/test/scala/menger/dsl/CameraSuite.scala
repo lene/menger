@@ -5,12 +5,13 @@ import scala.language.implicitConversions
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import menger.common.Const
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 import menger.spec.Degrees
 
 class CameraSuite extends AnyFlatSpec with Matchers:
 
-  private val fallback = Caustics.Disabled.toCausticsConfig
+  private val fallback = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private def camConf(camera: Camera) =
     SceneConverter.convert(Scene(camera, Sphere(Material.Glass)), fallback).camera
 

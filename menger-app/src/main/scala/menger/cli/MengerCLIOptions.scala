@@ -19,6 +19,7 @@ import menger.common.RenderConfig
 import menger.common.RenderLimits
 import menger.common.Vector
 import menger.config.AnimationSpecificationSequence
+import menger.config.CausticsSettings
 import menger.config.CrossConfig
 import menger.dsl.Ambient
 import menger.dsl.Caustics
@@ -449,8 +450,8 @@ class MengerCLIOptions(arguments: Seq[String])
   )
   val causticsIntensity: ScallopOption[Float] = opt[Float](
     required = false, default = Some(Caustics.DefaultIntensity), group = optixCausticsGroup,
-    validate = Caustics.isValidIntensity,
-    descr = s"Factor the caustic radiance is scaled by, in (0, ${Caustics.MaxIntensity.toInt}] " +
+    descr = "Factor the caustic radiance is multiplied by before tone mapping, in " +
+      s"(0, ${Caustics.MaxIntensity.toInt}] " +
       s"(default: ${Caustics.DefaultIntensity})"
   )
 
@@ -495,6 +496,8 @@ class MengerCLIOptions(arguments: Seq[String])
     initialRadius = causticsRadius.toOption.getOrElse(CausticsConfig.AutoRadius),
     alpha = causticsAlpha()
   )
+
+  def causticsSettings: CausticsSettings = CausticsSettings(causticsConfig, causticsIntensity())
 
   def crossConfig: CrossConfig = CrossConfig(
     enabled = cross(),

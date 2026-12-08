@@ -1,5 +1,6 @@
 package menger.dsl
 
+import menger.config.CausticsSettings
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -106,18 +107,18 @@ class RenderSettingsSuite extends AnyFlatSpec with Matchers:
   // Decided by user 2026-10-23: "caustics should always imply transparent shadows".
   "SceneConverter" should "turn transparent shadows on whenever caustics are" in:
     import menger.engines.SceneConverter
-    val caustics = menger.common.CausticsConfig(enabled = true)
+    val caustics = CausticsSettings(menger.common.CausticsConfig(enabled = true))
     val scene = Scene(objects = List(Sphere()))
     SceneConverter.convert(scene, caustics).render.map(_.transparentShadows) shouldBe Some(true)
     val off = scene.copy(render = Some(RenderSettings(transparentShadows = false)))
     SceneConverter.convert(off, caustics).render.map(_.transparentShadows) shouldBe Some(true)
-    val noCaustics = menger.common.CausticsConfig()
+    val noCaustics = CausticsSettings(menger.common.CausticsConfig())
     SceneConverter.convert(off, noCaustics).render.map(_.transparentShadows) shouldBe Some(false)
 
   // Decided by user 2026-10-23: "yes" to Auto for a scene without render settings (menger#128).
   it should "turn transparent shadows on for coloured glass in a scene without render settings" in:
     import menger.engines.SceneConverter
-    val noCaustics = menger.common.CausticsConfig()
+    val noCaustics = CausticsSettings(menger.common.CausticsConfig())
     def shadowsOf(sphere: Sphere) =
       SceneConverter.convert(Scene(objects = List(sphere)), noCaustics).render
         .map(_.transparentShadows)

@@ -796,18 +796,21 @@ Some(Caustics(
   radiusReduction = 0.75f
 ))
 
-// Five times brighter caustics, same photon budget
+// Caustic radiance multiplied by 5, same photon budget
 Some(Caustics(intensity = 5f))
 
 // Disabled
 None
 ```
 
-`intensity` (default `1.0f`, range above 0 up to 100) scales the caustic radiance before tone
-mapping: `intensity = 5f` makes the caustics five times brighter, `0.5f` half as bright. A value
-outside the range fails the scene with `Caustics.intensity must be in (0, 100]`. More
-`photonsPerIteration` or `iterations` only reduce the noise of the caustics; they do not make them
-brighter. On the command line it is `--caustics-intensity` (a scene's own `Caustics` wins).
+`intensity` (default `1.0f`, range above 0 up to 100) multiplies the caustic radiance before tone
+mapping: `intensity = 5f` feeds the tone map five times the radiance, `0.5f` half of it. The shown
+brightness does not scale with it, because the colour is clamped after the tone map: without tone
+mapping a caustic that is already bright saturates to white and grows in area rather than in
+brightness, and Reinhard or ACES compress the result. A value outside the range fails the scene
+with `Caustics.intensity must be in (0, 100]`. More `photonsPerIteration` or `iterations` only
+reduce the noise of the caustics; they do not make them brighter. On the command line it is
+`--caustics-intensity` (a scene's own `Caustics` wins).
 
 ### Fog
 

@@ -7,6 +7,7 @@ import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
 import menger.common.CausticsConfig
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.IblSunExclusion
 import menger.dsl.Ambient
 import menger.dsl.Camera
@@ -29,7 +30,7 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
   private val StartCapacity = 64
   private val GrownCapacity = 512
 
-  private val caustics = CausticsConfig(enabled = true)
+  private val caustics = CausticsSettings(CausticsConfig(enabled = true))
   private val settings = ReinitRestore.FrameSettings(
     RenderConfig(), DenoiseMode.Final, accumulationFrames = 4, Some(Ambient.Constant)
   )
@@ -56,8 +57,8 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
       (renderer.setDenoisingEnabled _).expects(true).once()
       (renderer.setAccumulationFrames _).expects(4).once()
       (renderer.setAmbient _).expects(AmbientModel.Constant).once()
-      (renderer.setCausticsConfig _).expects(caustics).once()
-      (renderer.setCausticsIntensity _).expects(scene.causticsIntensity).once()
+      (renderer.setCausticsConfig _).expects(caustics.config).once()
+      (renderer.setCausticsIntensity _).expects(caustics.intensity).once()
       // the static map first: the env-map video, set next, replaces it as the background
       (renderer.uploadTextureFromFile _).expects(where((p: String) => p.endsWith(sky)))
         .returning(skyTexture).once()

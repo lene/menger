@@ -80,6 +80,7 @@ object FieldConstraints:
     ("Caustics", "photonsPerIteration") ->
       Bounds.between(1d, CausticsConfig.MaxPhotonsPerIteration.toDouble),
     ("Caustics", "iterations") -> Bounds.between(1d, CausticsConfig.MaxIterations.toDouble),
+    // exclusive 0: the smallest normal float
     ("Caustics", "intensity") -> Bounds.between(
       java.lang.Float.MIN_NORMAL.toString.toDouble, Caustics.MaxIntensity.toDouble)
   )

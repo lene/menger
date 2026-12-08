@@ -12,9 +12,11 @@ import menger.common.{CausticsConfig => OptiXCausticsConfig}
   * @param radiusReduction Factor by which the photon-gather radius shrinks between iterations
   *                        (0.0-1.0, exclusive); not a colour alpha. Named `alpha` before
   *                        manifest 2.0.0 (menger#95).
-  * @param intensity Factor the caustic radiance is scaled by before tone mapping, in
-  *                  (0, 100]; 1.0 is the unscaled look. More photons or iterations only lower
-  *                  the noise, they do not brighten the caustics (usability review F69).
+  * @param intensity Factor the caustic radiance is multiplied by before tone mapping, in
+  *                  (0, 100]; 1.0 is the unscaled look. The display clamps after the tone map,
+  *                  so the shown brightness does not scale with it. More photons or iterations
+  *                  only lower the noise, they do not brighten the caustics (usability review
+  *                  F69).
   */
 case class Caustics(
   enabled: Boolean = true,

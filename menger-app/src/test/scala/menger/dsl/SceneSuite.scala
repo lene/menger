@@ -4,11 +4,12 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 
 class SceneSuite extends AnyFlatSpec with Matchers:
 
-  private val fallback = Caustics.Disabled.toCausticsConfig
+  private val fallback = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private def sceneConf(scene: Scene) = SceneConverter.convert(scene, fallback).scene
   private def cameraConf(scene: Scene) = SceneConverter.convert(scene, fallback).camera
 

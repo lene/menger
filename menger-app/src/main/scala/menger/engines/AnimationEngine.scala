@@ -1,12 +1,11 @@
 package menger.engines
 
-import menger.common.CausticsConfig
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.ExecutionConfig
 import menger.config.TAnimationConfig
 import menger.dsl.Ambient
-import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 import menger.dsl.Scene
 import menger.engines.scene.SceneBuilder
@@ -19,8 +18,7 @@ class AnimationEngine(
   val animConfig: TAnimationConfig,
   executionConfig: ExecutionConfig,
   override val renderConfig: RenderConfig,
-  val causticsConfig: CausticsConfig,
-  override val causticsIntensity: Float = Caustics.DefaultIntensity,
+  val causticsSettings: CausticsSettings,
   denoiseModeOverride: Option[DenoiseMode] = None,
   ambientOverride: Option[Ambient] = None,
   userSetMaxInstances: Boolean = false
@@ -41,8 +39,7 @@ class AnimationEngine(
   private val _firstScene = sceneFunction(animConfig.tForFrame(0))
 
   override protected val firstFrameConfigs: SceneConverter.SceneConfigs =
-    SceneConverter.convert(
-      _firstScene, causticsConfig, fallbackCausticsIntensity = causticsIntensity)
+    SceneConverter.convert(_firstScene, causticsSettings)
 
   // The command line's --denoise/--no-denoise wins over the scene's, for every frame.
   override protected def denoiseModeFor(configs: SceneConverter.SceneConfigs): DenoiseMode =

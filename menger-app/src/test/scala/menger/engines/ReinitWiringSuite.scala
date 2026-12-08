@@ -9,6 +9,7 @@ import io.github.lene.optix.TextureIndex
 import menger.common.CausticsConfig
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.ExecutionConfig
 import menger.config.TAnimationConfig
 import menger.dsl.Camera
@@ -35,16 +36,15 @@ class ReinitWiringSuite extends AnyFlatSpec with Matchers with MockFactory:
   private val aScene = Scene(
     Camera.Default, List(Sphere(menger.dsl.Material.Glass)), envMap = Some(sky), ibl = Some(IBL())
   )
-  private val caustics = CausticsConfig.Disabled
-  private val configs =
-    SceneConverter.convert(aScene, caustics, _ => None, fallbackCausticsIntensity = 5f)
+  private val caustics = CausticsSettings(CausticsConfig.Disabled, intensity = 5f)
+  private val configs = SceneConverter.convert(aScene, caustics, _ => None)
 
   private class AnimationUnderTest extends AnimationEngine(
     sceneFunction = _ => aScene,
     animConfig = TAnimationConfig(startT = 0f, endT = 1f, frames = 2, savePattern = "f-%d.png"),
     executionConfig = ExecutionConfig(),
     renderConfig = RenderConfig.Default,
-    causticsConfig = caustics
+    causticsSettings = caustics
   )
 
   private class PreviewUnderTest extends BaseEngine(StartCapacity) with WithPreview:
@@ -52,7 +52,7 @@ class ReinitWiringSuite extends AnyFlatSpec with Matchers with MockFactory:
     override def previewConfig: TAnimationConfig =
       TAnimationConfig(startT = 0f, endT = 1f, frames = 2, savePattern = "f-%d.png")
     override protected def renderConfig: RenderConfig = RenderConfig.Default
-    override protected def causticsConfig: CausticsConfig = caustics
+    override protected def causticsSettings: CausticsSettings = caustics
     override protected def firstFrameConfigs: SceneConverter.SceneConfigs = configs
     override protected def textureDir: String = "."
     override protected val sceneConfigurator: SceneConfigurator =
@@ -75,8 +75,8 @@ class ReinitWiringSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.clearIBLSunExclusion _).expects().twice()
     (renderer.setRenderConfig _).expects(RenderConfig.Default).once()
     (renderer.setDenoisingEnabled _).expects(false).once()
-    (renderer.setCausticsConfig _).expects(caustics).once()
-    (renderer.setCausticsIntensity _).expects(configs.causticsIntensity).once()
+    (renderer.setCausticsConfig _).expects(caustics.config).once()
+    (renderer.setCausticsIntensity _).expects(5f).once()
 
   "WithAnimation.restoringAfter" should "set the sky and settings again after the renderer grew" in:
     val capacity = AtomicInteger(StartCapacity)

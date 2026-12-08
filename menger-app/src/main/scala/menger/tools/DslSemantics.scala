@@ -69,9 +69,12 @@ object DslSemantics:
       "instead of a red-tinted Glass.",
     "Metals: `Material.Steel` instead of `Chrome` for a satin grey metal, less mirror-like " +
       "(menger#67).",
-    "`Caustics.intensity` (default 1.0, range (0, 100]) scales the caustic radiance before " +
-      "tone mapping: use it, for example `intensity = 5f` for five times brighter, when the " +
-      "caustics should be stronger. More `photonsPerIteration` or `iterations` only reduce " +
+    "`Caustics.intensity` (default 1.0, range (0, 100]) multiplies the caustic radiance " +
+      "before tone mapping; the displayed brightness is not multiplied by it: the colour is " +
+      "clamped after the tone map, so without tone mapping an already bright caustic " +
+      "saturates to white and grows in area rather than in brightness, and Reinhard or ACES " +
+      "compress the result. Raise it to strengthen a dim caustic, and do not promise " +
+      "\"N times brighter\". More `photonsPerIteration` or `iterations` only reduce " +
       "noise, they do NOT make the caustics brighter (usability review 2026-10, session 3, " +
       "F69). Caustics are only " +
       "visible where a CURVED refracting surface (e.g. a glass Sphere) focuses light onto a " +

@@ -13,6 +13,7 @@ import io.github.lene.optix.MeshSlot
 import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.EnvironmentConfig
 import menger.config.LevelConfig
 import menger.config.OptiXEngineConfig
@@ -72,8 +73,7 @@ class InteractiveEngine(
   private case class ReloadableSceneState(
     environment: EnvironmentConfig,
     renderConfig: menger.common.RenderConfig,
-    caustics: menger.common.CausticsConfig,
-    causticsIntensity: Float,
+    caustics: CausticsSettings,
     sceneConfigurator: SceneConfigurator,
     denoiseMode: DenoiseMode,
     accumulationFrames: Int,
@@ -85,7 +85,6 @@ class InteractiveEngine(
       environment = config.environment,
       renderConfig = config.render,
       caustics = config.caustics,
-      causticsIntensity = config.causticsIntensity,
       sceneConfigurator = SceneConfigurator(
         camera.position, camera.lookAt, camera.up, config.environment.lights.toArray,
         camera.horizontalFov
@@ -378,7 +377,7 @@ class InteractiveEngine(
   private def applyRendererState(renderer: io.github.lene.optix.OptiXRenderer): Unit =
     sceneConfigurator.configureLights(renderer)
     renderer.setRenderConfig(renderConfig)
-    CausticsSetup(renderer, reloadable.get().caustics, reloadable.get().causticsIntensity)
+    CausticsSetup(renderer, reloadable.get().caustics)
     configureOutputMode(renderer)
     environment.background.foreach(sceneConfigurator.setBackgroundColor(renderer, _))
     environment.fog.foreach(sceneConfigurator.setFog(renderer, _))
@@ -489,6 +488,11 @@ class InteractiveEngine(
     lastFileProjections.set(point.fileProjections)
     interactive4DOffset.set(point.offset)
 
+  /** A reload converts the scene as a fresh start would: a scene without `Caustics` gets what the
+    * command line says, not what the scene loaded before had. */
+  private[engines] def convertForReload(dslScene: menger.dsl.Scene): SceneConverter.SceneConfigs =
+    SceneConverter.convert(dslScene, config.fallbackCaustics)
+
   /** Applies a freshly reloaded static scene: geometry, lights, planes, background, fog, IBL
     * and render/denoise/accumulation settings all update. The camera stays unless the file moved
     * it, and the 4D rotation added in the window is applied to the new specs again unless the
@@ -500,9 +504,7 @@ class InteractiveEngine(
     * the previous state is restored and rebuilt. It used to clear the instances first, so a
     * failed build left a black window whose state claimed the new scene. */
   private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene): Unit =
-    val converted = Try(SceneConverter.convert(
-      dslScene, reloadable.get().caustics,
-      fallbackCausticsIntensity = reloadable.get().causticsIntensity))
+    val converted = Try(convertForReload(dslScene))
     val checked = converted.flatMap { configs =>
       precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty))).map(_ => configs)
     }
@@ -547,7 +549,6 @@ class InteractiveEngine(
       ),
       renderConfig = configs.render.getOrElse(reloadable.get().renderConfig),
       caustics = configs.caustics,
-      causticsIntensity = configs.causticsIntensity,
       sceneConfigurator = SceneConfigurator(
         camera.position, camera.lookAt, camera.up, configs.lights.toArray,
         configs.camera.horizontalFov

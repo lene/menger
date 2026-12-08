@@ -1,9 +1,7 @@
 package menger.config
 
-import menger.common.CausticsConfig
 import menger.common.RenderConfig
 import menger.dsl.Ambient
-import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 
 /**
@@ -18,7 +16,8 @@ import menger.dsl.DenoiseMode
  * @param execution runtime behavior (timeout, logging, etc.)
  * @param render rendering quality settings (antialiasing, ray depth, etc.)
  * @param caustics caustics rendering settings (experimental)
- * @param causticsIntensity factor the caustic radiance is scaled by before tone mapping
+ * @param fallbackCaustics what the command line says about caustics: what a scene without
+ *                         `Caustics` has, also after a live reload
  * @param ambient the ambient model to set; `None` keeps the renderer's own default
  */
 case class OptiXEngineConfig(
@@ -27,8 +26,8 @@ case class OptiXEngineConfig(
   environment: EnvironmentConfig,
   execution: ExecutionConfig,
   render: RenderConfig = RenderConfig.Default,
-  caustics: CausticsConfig = CausticsConfig.Disabled,
-  causticsIntensity: Float = Caustics.DefaultIntensity,
+  caustics: CausticsSettings = CausticsSettings.Disabled,
+  fallbackCaustics: CausticsSettings = CausticsSettings.Disabled,
   cross: CrossConfig = CrossConfig.Disabled,
   denoiseMode: DenoiseMode = DenoiseMode.Off,
   accumulationFrames: Int = 1,
@@ -46,7 +45,7 @@ object OptiXEngineConfig:
     environment = EnvironmentConfig.Default,
     execution = ExecutionConfig.Default,
     render = RenderConfig.Default,
-    caustics = CausticsConfig.Disabled,
+    caustics = CausticsSettings.Disabled,
     cross = CrossConfig.Disabled,
     denoiseMode = DenoiseMode.Off,
     accumulationFrames = 1
@@ -61,7 +60,7 @@ object OptiXEngineConfig:
     environment = EnvironmentConfig.Default,
     execution = ExecutionConfig.Testing,
     render = RenderConfig.Default,
-    caustics = CausticsConfig.Disabled,
+    caustics = CausticsSettings.Disabled,
     cross = CrossConfig.Disabled,
     denoiseMode = DenoiseMode.Off,
     accumulationFrames = 1

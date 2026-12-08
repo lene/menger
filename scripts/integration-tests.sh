@@ -786,7 +786,7 @@ test_frosted_glass_caustics() {
 }
 
 test_caustics_intensity() {
-    echo "Caustics intensity (five times the unscaled caustic radiance):"
+    echo "Caustics intensity (caustic radiance multiplied by 5):"
     TIMEOUT=$CAUSTICS_TIMEOUT run_test "caustics intensity" \
         --objects type=sphere:material=glass --caustics \
         --caustics-photons 1000 --caustics-iterations 1 --caustics-intensity 5 \

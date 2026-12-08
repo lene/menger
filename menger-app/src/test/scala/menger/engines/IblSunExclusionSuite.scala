@@ -5,6 +5,7 @@ import scala.language.implicitConversions
 import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
 import menger.common.Vector
+import menger.config.CausticsSettings
 import menger.config.IblSunExclusion
 import menger.dsl.Camera
 import menger.dsl.Caustics
@@ -23,7 +24,7 @@ import org.scalatest.matchers.should.Matchers
 
 class IblSunExclusionSuite extends AnyFlatSpec with Matchers with MockFactory:
 
-  private val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+  private val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private val sky = "assets/hdri/sky.hdr"
   private val towardSun = Vector[3](0f, 0.6f, 0.8f)
   private val halfAngle = 2f

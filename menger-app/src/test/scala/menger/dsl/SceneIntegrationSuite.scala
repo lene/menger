@@ -4,12 +4,13 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 
 /** Integration tests demonstrating end-to-end scene creation and rendering preparation. */
 class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
 
-  private val fallback = Caustics.Disabled.toCausticsConfig
+  private val fallback = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private def convert(scene: Scene) = SceneConverter.convert(scene, fallback)
 
 
@@ -238,7 +239,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     }
 
   "DSL render settings" should "flow through SceneConverter when set" in:
-    val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+    val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
     val scene = Scene(
       camera = Camera.Default,
       objects = List(Sphere(Material.Chrome)),
@@ -250,7 +251,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     result.render.get.antialiasing shouldBe true
 
   it should "be None in SceneConfigs when not set" in:
-    val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+    val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
     val scene = Scene(
       camera = Camera.Default,
       objects = List(Sphere(Material.Chrome)),
@@ -260,7 +261,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     result.render shouldBe None
 
   it should "flow HighQuality preset through correctly" in:
-    val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+    val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
     val scene = Scene(
       camera = Camera.Default,
       objects = List(Sphere(Material.Chrome)),

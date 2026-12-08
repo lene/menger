@@ -7,7 +7,13 @@ import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.common.Vector
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
+import menger.config.OptiXEngineConfig
 import menger.config.SceneConfig
+import menger.dsl.Camera
+import menger.dsl.Caustics
+import menger.dsl.Scene
+import menger.dsl.Sphere
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
 import menger.spec.ObjectSpec
@@ -42,15 +48,39 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     val result = TestEngine().build(configsFor(List(sponge5, sponge5)), renderer)
     result.failed.get.getMessage should include("scene over budget")
 
+  // Reloading to a scene without `Caustics` is a fresh start: what the command line says, not
+  // what the scene loaded before had.
+  "InteractiveEngine.convertForReload" should "give a scene without caustics the command line's" in:
+    val cliCaustics = CausticsSettings(CausticsConfig(enabled = true, iterations = 3), 2f)
+    val loadedBefore = CausticsSettings(CausticsConfig(enabled = true, iterations = 9), 5f)
+    val engine = interactiveEngine(caustics = loadedBefore, fallbackCaustics = cliCaustics)
+
+    engine.convertForReload(Scene(Camera.Default, List(Sphere()))).caustics shouldBe cliCaustics
+
+  it should "give a scene with caustics its own, intensity included" in:
+    val engine = interactiveEngine(
+      CausticsSettings.Disabled, CausticsSettings(CausticsConfig(enabled = true), 2f))
+    val scene = Scene(Camera.Default, List(Sphere()), caustics = Some(Caustics(intensity = 7f)))
+
+    engine.convertForReload(scene).caustics shouldBe
+      CausticsSettings(Caustics(intensity = 7f).toCausticsConfig, 7f)
+
   "BuildPrecheck" should "find nothing in an empty scene" in:
     BuildPrecheck.problems(Nil) shouldBe empty
+
+  private def interactiveEngine(
+    caustics: CausticsSettings, fallbackCaustics: CausticsSettings
+  ): InteractiveEngine =
+    InteractiveEngine(OptiXEngineConfig.Testing.copy(
+      scene = SceneConfig.multiObject(List(ObjectSpec("sphere"))),
+      caustics = caustics, fallbackCaustics = fallbackCaustics))
 
   private def configsFor(specs: List[ObjectSpec]): SceneConverter.SceneConfigs =
     SceneConverter.SceneConfigs(
       scene = SceneConfig.multiObject(specs),
       camera = CameraConfig.Default,
       lights = List.empty,
-      caustics = CausticsConfig()
+      caustics = CausticsSettings(CausticsConfig())
     )
 
   private final class TestEngine extends BaseEngine(64) with LiveReload:

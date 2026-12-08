@@ -15,12 +15,11 @@ import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
 import menger.assets.AssetPaths
-import menger.common.CausticsConfig
 import menger.common.ImageSize
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.PlaneConfig
 import menger.config.TAnimationConfig
-import menger.dsl.Caustics
 import menger.dsl.Scene
 import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
@@ -42,8 +41,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   protected def sceneFunction: Float => Scene
   protected def animConfig: TAnimationConfig
   protected def renderConfig: RenderConfig
-  protected def causticsConfig: CausticsConfig
-  protected def causticsIntensity: Float = Caustics.DefaultIntensity
+  protected def causticsSettings: CausticsSettings
   protected def firstFrameConfigs: SceneConverter.SceneConfigs
 
   protected val frameCounter: AtomicInteger = new AtomicInteger(0)
@@ -90,7 +88,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
         Failure(e)
     }.get
     renderer.setRenderConfig(renderConfig)
-    CausticsSetup(renderer, firstFrameConfigs.caustics, firstFrameConfigs.causticsIntensity)
+    CausticsSetup(renderer, firstFrameConfigs.caustics)
     configureOutputMode(renderer)
     PlaneConfigurer.configurePlanes(renderer, firstFrameConfigs.planes.toArray)
     // The static map first: an env-map video, set next, replaces it as the background.
@@ -124,8 +122,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
           )
           frameCounter.incrementAndGet()
         case scala.util.Success(dslScene) =>
-          val configs  = SceneConverter.convert(
-            dslScene, causticsConfig, fallbackCausticsIntensity = causticsIntensity)
+          val configs  = SceneConverter.convert(dslScene, causticsSettings)
           val renderer = rendererWrapper.renderer
           frameSettingsFor(configs).applyTo(renderer)
           // A frame with the geometry of the last one built (only the view moved) touches no

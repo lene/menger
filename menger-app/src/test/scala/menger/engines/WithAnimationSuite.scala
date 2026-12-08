@@ -2,6 +2,7 @@ package menger.engines
 
 import menger.common.CausticsConfig
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.SceneConfig
 import menger.config.TAnimationConfig
 import menger.spec.ObjectSpec
@@ -152,5 +153,5 @@ class WithAnimationSuite extends AnyFlatSpec with Matchers:
       scene = SceneConfig.Default,
       camera = CameraConfig.Default,
       lights = List.empty,
-      caustics = CausticsConfig()
+      caustics = CausticsSettings(CausticsConfig())
     )

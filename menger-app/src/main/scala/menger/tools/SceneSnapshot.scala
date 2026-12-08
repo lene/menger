@@ -2,7 +2,6 @@ package menger.tools
 
 import scala.util.Try
 
-import menger.common.CausticsConfig
 import menger.common.Color
 import menger.common.Light
 import menger.common.Material
@@ -10,6 +9,7 @@ import menger.common.Vector
 import menger.common.x
 import menger.common.y
 import menger.common.z
+import menger.config.CausticsSettings
 import menger.config.PlaneConfig
 import menger.dsl.Scene
 import menger.dsl.SceneObject
@@ -125,7 +125,7 @@ object SceneSnapshot:
 
   /** `None` when the scene does not convert (its failure is reported by the other checks). */
   def of(t: Float, scene: Scene): Option[Snapshot] =
-    Try(SceneConverter.convert(scene, CausticsConfig.Disabled)).toOption.map { configs =>
+    Try(SceneConverter.convert(scene, CausticsSettings.Disabled)).toOption.map { configs =>
       Snapshot(
         t = t,
         camera = CameraValues(

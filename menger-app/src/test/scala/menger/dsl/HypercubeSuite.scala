@@ -1,5 +1,6 @@
 package menger.dsl
 
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 import menger.spec.ObjectType
 import menger.spec.PlaneName
@@ -84,7 +85,7 @@ class HypercubeSuite extends AnyFlatSpec with Matchers:
   it should "survive the scene conversion with its dimension and view" in:
     val view = ProjectionSpec(6, planes = List(PlaneRotation(PlaneName("xu"), 20f)))
     val scene = Scene(Camera.Default, Hypercube(5, projection = Some(view)))
-    val specs = SceneConverter.convert(scene, Caustics.Disabled.toCausticsConfig)
+    val specs = SceneConverter.convert(scene, CausticsSettings(Caustics.Disabled.toCausticsConfig))
       .scene.objectSpecs.getOrElse(Nil)
     specs.map(s => (s.objectType, s.dimension, s.projectionN)) shouldBe
       List(("n-cube", Some(5), Some(view)))
