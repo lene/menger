@@ -430,6 +430,50 @@ Tesseract(
 - Example: `TesseractToPenteract`, a tesseract with a strong 5D perspective
   (`stages`), turned in `xv`, then `yv`, then `zv`.
 
+**Vertex colouring (`colouring`):**
+
+`Tesseract`, `Pentachoron`, `Hexadecachoron`, `Icositetrachoron`, `Hexacosichoron`,
+`Hecatonicosachoron`, `TesseractSponge`, `Hypercube` and `HypercubeSponge` take
+`colouring = Some(Colouring...)`, a colour for every vertex that multiplies the material's colour
+and alpha and is interpolated across each face (alpha 0 is transparent, 1 opaque; every component
+of the `Color` is in [0, 1], so a colouring darkens or fades the material, never brightens it:
+use a light material). The IFS fractals (`Menger4D`, the gaskets) and the 3D objects have no
+`colouring` parameter. There are two constructors, both functions of the vertex's way through the
+projection, in units of the object's `size` (as the view's eye and screen are):
+
+```scala
+// R, G, B from the vertex's coordinates before projection: p(0) x, p(1) y, p(2) z, p(3) w,
+// p(4) v, ... (a tesseract's w runs from about -1 to 1, whatever its size)
+Tesseract(size = 1.8f, material = Some(Material.Matte),
+  colouring = Some(Colouring.coordinates(p => Color(0.5f - p(3) / 2f, 0.3f, 0.5f + p(3) / 2f))))
+
+// from the eye distance at each down-projection: d(0) at the first projection applied (from the
+// highest dimension), d.last at the 4D to 3D projection
+HypercubeSponge(5, 1f, material = Some(Material.Matte),
+  colouring = Some(Colouring.eyeDistances(d => Color(1f - d(0) / 6f, 1f - d(1) / 6f, 0.6f))))
+```
+
+- **Coordinates:** `p` is what the first projection stage receives, so after the view's rotations
+  (the colours change as the view turns) and the object's `scale`, before any projection. It has
+  one entry per dimension of the view: 4 for the default view of a 4D object, N for a
+  `ProjectionSpec(N)`, which also holds the zero coordinates a 4D object has beyond w.
+- **Eye distances:** the eye distance at a projection stage is that stage's eye minus the
+  coordinate the stage drops (`eye - w` for 4D to 3D, the `eyeW - depth` denominator of the
+  perspective factor), in units of `size` like the eye itself. `d` has one entry per stage,
+  `d(0)` the first stage applied, which drops the highest axis; a stage after the first sees
+  coordinates already scaled by the stages before. A vertex at or behind a stage's eye is not
+  drawn, so every `d` is positive; the nearer the eye, the smaller `d` and the more the stage
+  magnifies the vertex.
+- A `Color` outside [0, 1] throws when the vertex is coloured (building the mesh fails): clamp
+  what the function computes.
+- A colouring needs the CPU projection. An object with one is rebuilt, never moved in place,
+  whenever its view changes, so a rotating object is recoloured every frame, as a `Hypercube` or
+  `HypercubeSponge` already is; its vertices take 16 bytes more of GPU memory each.
+- The scene validator accepts a scene with a colouring; its snapshot records `colouring` as
+  `"coordinates"` or `"eyeDistances"`, not the function.
+- Examples: `ColouredTesseract` (w from red to blue) and `ColouredPenteractSponge`
+  (the eye distances of the two stages).
+
 **Hypercube (the cube of 4 to 8 dimensions):**
 
 `Hypercube(dimension = N)` is the cube of N dimensions: 4 is the tesseract, 5 the penteract, 6
@@ -1071,6 +1115,7 @@ All example scenes are in `menger-app/src/main/scala/examples/dsl/`. Load them b
 - **SpongeShowcase** - Three sponge types comparison
 - **MengerShowcase** - Classic Menger Sponge with three-point lighting
 - **TesseractDemo** - 4D hypercube (tesseract) with custom projection and glass material
+- **ColouredTesseract**, **ColouredPenteractSponge** - per-vertex `colouring` by coordinates and by eye distances
 - **PolytopeGallery** - The five regular 4D polytopes besides the tesseract, side by side
 - **FilmSphere** - Thin-film interference demonstration with Film material
 - **ReusableComponents** - Demonstrates importing common materials/lighting
@@ -1093,7 +1138,7 @@ Short names accepted by `--scene` (registered in `SceneIndex`):
 | Topic | Short names |
 |-------|-------------|
 | Basics & materials | `simple`, `three-materials`, `custom-materials`, `mixed-metallic`, `film-sphere`, `reusable-components`, `render-settings-demo` |
-| Sponges & 4D | `menger-showcase`, `sponge-showcase`, `tesseract-demo`, `polytope-gallery` |
+| Sponges & 4D | `menger-showcase`, `sponge-showcase`, `tesseract-demo`, `polytope-gallery`, `coloured-tesseract`, `coloured-penteract-sponge` |
 | Lighting & environment | `complex-lighting`, `env-map-demo`, `ibl-sphere-demo`, `denoise-ibl-demo` |
 | Caustics | `glass-sphere`, `caustics-demo`, `two-spheres`, `two-spheres-off`, `caustics-canonical`, `caustics-canonical-off`, `caustics-canonical-parametric`, `caustics-canonical-parametric-off`, `caustics-reference`, `caustics-reference-default` |
 | Parametric surfaces | `parametric-sphere`, `parametric-sphere-caustics`, `parametric-torus`, `parametric-torus-caustics`, `parametric-wavy-sheet`, `parametric-moebius`, `parametric-klein-bottle`, `parametric-klein-bottle-film` |

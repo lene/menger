@@ -76,7 +76,10 @@ object SceneSnapshot:
     // The per-axis geometry scale (menger#164); None for the identity scale.
     scale: Option[List[Float]] = None,
     // The n-sponge's k (HypercubeSponge.maxCentreCoordinates, menger#166).
-    maxCentreCoordinates: Option[Int] = None
+    maxCentreCoordinates: Option[Int] = None,
+    // The kind of the object's vertex colouring, "coordinates" or "eyeDistances" (menger#192);
+    // the colour function itself is code and cannot be recorded.
+    colouring: Option[String] = None
   ) derives ReadWriter
 
   case class LightValues(
@@ -198,7 +201,8 @@ object SceneSnapshot:
       ndProjection = spec.projectionN.map(ndProjectionValues),
       dimension = spec.dimension,
       scale = spec.scale.map(_.toList),
-      maxCentreCoordinates = spec.maxCentreCoordinates
+      maxCentreCoordinates = spec.maxCentreCoordinates,
+      colouring = spec.colouring.map(_.kind)
     )
 
   private def ndProjectionValues(view: ProjectionSpec): NdProjectionValues =

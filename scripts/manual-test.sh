@@ -442,6 +442,8 @@ run_test "PenteractFold t=6 (penteract at scale 1, unfolded)" "-o --scene exampl
 run_test "PenteractSpongeBreath t=2.61 (5D sponge, level 0.5, hole caps fading in)" "-o --scene examples.dsl.PenteractSpongeBreath --t 2.6108146 -s $OUTPUT_DIR/105n-penteract-sponge-breath-l0.5.png"
 run_test "PenteractSpongeBreath t=4 (level 1)" "-o --scene examples.dsl.PenteractSpongeBreath --t 4 -s $OUTPUT_DIR/105o-penteract-sponge-breath-l1.png"
 run_test "PenteractSpongeBreath t=8 (level 2, grey plastic)" "-o --scene examples.dsl.PenteractSpongeBreath --t 8 -s $OUTPUT_DIR/105p-penteract-sponge-breath-l2.png"
+run_test "ColouredTesseract (coordinates colouring: w from red, far, to blue, near)" "-o --scene examples.dsl.ColouredTesseract -s $OUTPUT_DIR/105y1-coloured-tesseract.png"
+run_test "ColouredPenteractSponge (eye distance colouring: d(0) red, d(1) green, near is bright)" "-o --scene examples.dsl.ColouredPenteractSponge -s $OUTPUT_DIR/105y2-coloured-penteract-sponge.png"
 run_test "PenteractStill (5-cube, film with gold edges)" "-o --scene examples.dsl.stills.PenteractStill -s $OUTPUT_DIR/105x1-penteract-still.png"
 run_test "HexeractStill (6-cube, film with gold edges)" "-o --scene examples.dsl.stills.HexeractStill -s $OUTPUT_DIR/105x2-hexeract-still.png"
 run_test "PenteractSponge1 (5D sponge level 1, tinted glass)" "-o --scene examples.dsl.stills.PenteractSponge1 -s $OUTPUT_DIR/105x5-penteract-sponge1.png"

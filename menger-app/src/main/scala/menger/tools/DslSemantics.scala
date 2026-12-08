@@ -234,6 +234,31 @@ object DslSemantics:
       "faces: prefer an opaque material for them. DSL-only (the " +
       "command line has the 4D sponges); no edge tubes (menger#166; example: " +
       "PenteractSpongeBreath).",
+    "Vertex colouring (menger#192): the nD objects that go through a projection take " +
+      "`colouring = Some(Colouring.coordinates(p => Color(...)))` or " +
+      "`Some(Colouring.eyeDistances(d => Color(...)))`: Tesseract, Pentachoron, " +
+      "Hexadecachoron, Icositetrachoron, Hexacosichoron, Hecatonicosachoron, TesseractSponge, " +
+      "Hypercube and HypercubeSponge (not Menger4D, PentachoronGasket or HexadecachoronGasket, " +
+      "which a 4D shader traces, nor a 3D object). The function runs once per vertex and its " +
+      "`Color` MULTIPLIES the material's colour and alpha, interpolated across each face " +
+      "(alpha 0 transparent, 1 opaque; every component in [0, 1], so a colouring can darken " +
+      "or fade, never brighten; a multiplier on the material, so use a light material). " +
+      "`coordinates`: `p` is the vertex's coordinates before projection, `p(0)` x, `p(1)` y, " +
+      "`p(2)` z, `p(3)` w, `p(4)` v, ...: as the first projection stage receives them, so after " +
+      "the view's rotations (they change as the view turns), in units of the object's `size` " +
+      "(a tesseract's w runs from about -1 to 1 whatever its size), and as many as the view " +
+      "has dimensions (4 for the default view, N for a `ProjectionSpec(N)`). `eyeDistances`: " +
+      "`d(0)` is the eye distance at the first down-projection applied, from the highest " +
+      "dimension, `d.last` the one at the 4D to 3D projection; the eye distance at a stage is " +
+      "that stage's eye minus the coordinate it drops (`eye - w` for 4D to 3D), in units of " +
+      "`size` like the eye itself, so the 4D default view (eye 3) gives about 2 to 4; a stage " +
+      "after the first sees coordinates already scaled by the stages before. It is positive " +
+      "for every drawn vertex (a face with a vertex at or behind a stage's eye is not drawn). " +
+      "A colouring needs the CPU projection: the object is rebuilt, never moved in place, " +
+      "whenever its view changes, so an animation recolours it every frame; " +
+      "it costs 16 bytes more of GPU memory per vertex. A scene snapshot records `colouring` " +
+      "as \"coordinates\" or \"eyeDistances\", not the function (examples: " +
+      "`examples.dsl.ColouredTesseract`, `examples.dsl.ColouredPenteractSponge`).",
     "Procedural colouring (`proceduralType`) is evaluated at the hit point's world position " +
       "(11 xyz_rgb_local: in the object's own box). " +
       "For a 4D object that is the projected 3D position, after `projection` and `pos`, so the " +
@@ -289,6 +314,12 @@ object DslSemantics:
       "radius / sin(22.5deg)), with a margin for comfortable framing."
   )
 
+  private val ColouringDescription =
+    "Optional per-vertex colour multiplying the material's colour and alpha: " +
+      "`Some(Colouring.coordinates(p => Color(...)))` (p = the vertex's coordinates before " +
+      "projection) or `Some(Colouring.eyeDistances(d => Color(...)))` (d(0) = eye distance at " +
+      "the first down-projection). See the vertex colouring convention."
+
   private val Scale4DDescription =
     "Four factors `Scale[4](x, y, z, w)`, each >= 0, applied after `size` and before the 4D " +
       "rotation; 0 collapses an axis, the last factor is the extrusion along w: 0 flattens " +
@@ -330,6 +361,15 @@ object DslSemantics:
     ("Tesseract", "color") -> "Tints the material's RGB; alpha (transparency) is preserved.",
     ("Sphere", "color") -> "Tints the material's RGB; alpha (transparency) is preserved.",
     ("Sponge", "rotation") -> "Euler angles in radians around x, y, z.",
+    ("Tesseract", "colouring") -> ColouringDescription,
+    ("TesseractSponge", "colouring") -> ColouringDescription,
+    ("Pentachoron", "colouring") -> ColouringDescription,
+    ("Hexadecachoron", "colouring") -> ColouringDescription,
+    ("Icositetrachoron", "colouring") -> ColouringDescription,
+    ("Hexacosichoron", "colouring") -> ColouringDescription,
+    ("Hecatonicosachoron", "colouring") -> ColouringDescription,
+    ("Hypercube", "colouring") -> ColouringDescription,
+    ("HypercubeSponge", "colouring") -> ColouringDescription,
     ("Tesseract", "scale") -> Scale4DDescription,
     ("TesseractSponge", "scale") -> Scale4DDescription,
     ("Pentachoron", "scale") -> Scale4DDescription,

@@ -38,6 +38,8 @@ object SceneIndex:
     Plinth.scene,
     SunKeyLight.scene,
     NarrowFieldOfView.scene,
+    ColouredTesseract.scene,
+    ColouredPenteractSponge.scene,
   )
 
   /** Animated scene objects (loaded via reflection with def scene(t: Float)). */

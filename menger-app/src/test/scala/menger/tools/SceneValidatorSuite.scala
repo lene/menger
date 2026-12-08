@@ -232,6 +232,28 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     (cube.dslType, cube.objectType, cube.dimension) shouldBe (("Hypercube", "n-cube", Some(6)))
     cube.ndProjection.get.dimension shouldBe 6
 
+  // menger#192: a colouring is a Scala function in the scene text, which the validator accepts;
+  // its snapshot names the kind, not the function.
+  it should "accept a scene with a vertex colouring and record its kind in the snapshot" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object ColouredScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(
+        |      Tesseract(colouring = Some(Colouring.coordinates(p => Color(0.5f, 0.5f, 0.5f, 1f)))),
+        |      Hypercube(5, colouring = Some(Colouring.eyeDistances(d => Color(0.2f, 0.4f, 0.6f)))),
+        |      Tesseract()
+        |    ),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.Ok
+    result.snapshots.head.objects.map(_.colouring) shouldBe
+      List(Some("coordinates"), Some("eyeDistances"), None)
+
   it should "refuse a Hypercube with a projection of fewer dimensions, naming both" in:
     val file = writeTempScene(
       """import menger.dsl._
