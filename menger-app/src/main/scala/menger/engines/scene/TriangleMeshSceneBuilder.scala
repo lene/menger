@@ -9,6 +9,7 @@ import menger.common.ProfilingConfig
 import menger.common.TransformUtil
 import menger.common.Vector
 import menger.dsl.ResourceLimits
+import menger.engines.scene.TriangleMeshSceneBuilder.RecursiveIASInstance
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
 
@@ -96,18 +97,19 @@ class TriangleMeshSceneBuilder(
       val ops = allOps.filterNot(op => TriangleMeshSceneBuilder.isEmptyCpuMesh(op.plan))
 
       val levelInstances = ops.flatMap { op =>
-        // Upload mesh and add instance
-        op.plan match
-          case MeshUploadPlan.Cpu(data) =>
-            renderer.addTriangleMesh(data)
-          case MeshUploadPlan.Gpu4D(quads4D, vertsPerFace, proj) =>
-            val meshIdx = renderer.setProjectedMesh(
-              quads4D, vertsPerFace, uvs = null, // scalafix:ok DisableSyntax.null
-              eyeW = proj.eyeW, screenW = proj.screenW,
-              rotXW = proj.rotXW.value, rotYW = proj.rotYW.value, rotZW = proj.rotZW.value,
-              centerX = 0f, centerY = 0f, centerZ = 0f
-            )
-            mesh4DRecorder(specIdx, meshIdx)
+        // Upload mesh and add instance; a recursive-IAS sponge uploads its own leaf meshes
+        if !ObjectType.isRecursiveIASSponge(spec.objectType) then
+          op.plan match
+            case MeshUploadPlan.Cpu(data) =>
+              renderer.addTriangleMesh(data)
+            case MeshUploadPlan.Gpu4D(quads4D, vertsPerFace, proj) =>
+              val meshIdx = renderer.setProjectedMesh(
+                quads4D, vertsPerFace, uvs = null, // scalafix:ok DisableSyntax.null
+                eyeW = proj.eyeW, screenW = proj.screenW,
+                rotXW = proj.rotXW.value, rotYW = proj.rotYW.value, rotZW = proj.rotZW.value,
+                centerX = 0f, centerY = 0f, centerZ = 0f
+              )
+              mesh4DRecorder(specIdx, meshIdx)
 
         val textureIndex =
           spec.imageTextureKey.flatMap(textureIndices.get).getOrElse(TextureIndex.NoTexture)
@@ -117,25 +119,19 @@ class TriangleMeshSceneBuilder(
             val transform = TransformUtil.createEulerRotationScaleTranslation(
               spec.rotX, spec.rotY, spec.rotZ, spec.size, spec.x, spec.y, spec.z
             )
-            // The plain cube was uploaded above. addRecursiveIASSpongeInstance wraps the most
-            // recently uploaded mesh, so any other leaf (the hole caps) goes up right before
-            // its own instance.
-            val cube = MeshFactory.create(spec)
             val level = spec.level.get
-            val placements: List[
-              (menger.common.TriangleMeshData, Int, menger.common.Material, Float, Option[LevelRole])
-            ] =
+            val placements: List[(RecursiveIASInstance, Option[LevelRole])] =
               if mixer.isDefined then List(
-                (cube, level.floor.toInt + 1, op.material, 1f, Some(LevelRole.Upper)),
-                (cube, level.floor.toInt, op.material, 1f, Some(LevelRole.Lower))
+                (RecursiveIASInstance(level.floor.toInt + 1, false, op.material, 1f),
+                  Some(LevelRole.Upper)),
+                (RecursiveIASInstance(level.floor.toInt, false, op.material, 1f),
+                  Some(LevelRole.Lower))
               )
-              else TriangleMeshSceneBuilder.recursiveIASInstances(level, cube, op.material)
-                .map((leaf, n, material, coverage) => (leaf, n, material, coverage, None))
-            val placed = placements.map { (leaf, n, material, coverage, role) =>
-              if leaf ne cube then
-                val _ = renderer.addTriangleMesh(leaf)
-              val id = renderer.addRecursiveIASSpongeInstance(n, transform, material, textureIndex)
-              setCoverage(renderer, id, coverage)
+              else TriangleMeshSceneBuilder.recursiveIASInstances(level, op.material)
+                .map((_, None))
+            val placed = placements.map { (instance, role) =>
+              val id = addRecursiveSponge(renderer, instance, transform, textureIndex)
+              setCoverage(renderer, id, instance.coverage)
               (id, role)
             }
             placed.tail.foreach((id, _) => applyInstanceTextures(id, spec, textureIndices, renderer))
@@ -171,6 +167,20 @@ class TriangleMeshSceneBuilder(
       !ObjectType.isRecursiveIASSponge(spec.objectType) then buildTwoLevelOps(spec, baseMaterial)
     else if isFractionalProjectedSponge(spec) then buildFractionalGpuOps(spec, baseMaterial)
     else List(FractionalOp(MeshFactory.createUpload(spec), baseMaterial))
+
+  /** The sponge as the hidden-side variants of `RecursiveSpongeDag`, each leaf variant uploaded
+    * once as its own mesh, drawn as one instance. */
+  private def addRecursiveSponge(
+    renderer: OptiXRenderer, instance: RecursiveIASInstance, transform: Array[Float],
+    textureIndex: TextureIndex
+  ): InstanceId =
+    val dag = RecursiveSpongeDag(instance.level)
+    val leafSlots = dag.leafHiddenSides.map(hiddenSides =>
+      renderer.addTriangleMesh(RecursiveSpongeDag.leafMesh(hiddenSides, instance.holeCaps))
+    )
+    renderer.addNestedInstance(
+      dag.toNestedNodes(leafSlots), dag.root, transform, instance.material, textureIndex
+    )
 
   private def addMeshInstance(
     spec: ObjectSpec, op: FractionalOp, textureIndex: TextureIndex, renderer: OptiXRenderer
@@ -349,19 +359,24 @@ object TriangleMeshSceneBuilder:
     * Shared by the build and by in-place animation updates (TrackedMesh4D). */
   def holeCapsCoverage(level: Float): Float = 1f - (level - level.floor)
 
-  /** Leaf mesh, recursion level, material and coverage of each recursive-IAS sponge instance,
-    * in the order they are added. A fractional level n.f adds level n+1 on the plain cube and
-    * level n on the cube's hole caps at coverage 1 - f, so only the new holes fade in instead of the
-    * whole coarse level lying over the fine one (usability review 2026-09, F35 / menger#55).
-    * Caps also sit on the leaf cubes' shared inner faces; they show, fading, inside the new
-    * tunnels. */
+  /** One drawing of a recursive-IAS sponge: its recursion level, whether it draws the hole caps of
+    * the faces instead of the faces, its material and coverage. */
+  private[scene] final case class RecursiveIASInstance(
+    level: Int, holeCaps: Boolean, material: menger.common.Material, coverage: Float
+  )
+
+  /** The drawings of a recursive-IAS sponge, in the order they are added. A fractional level n.f
+    * adds level n+1 and level n's hole caps at coverage 1 - f, so only the new holes fade in
+    * instead of the whole coarse level lying over the fine one (usability review 2026-09, F35 /
+    * menger#55). Caps sit on the faces the level-n sponge shows; they show, fading, inside the
+    * new tunnels. */
   def recursiveIASInstances(
-    level: Float, cube: menger.common.TriangleMeshData, material: menger.common.Material
-  ): List[(menger.common.TriangleMeshData, Int, menger.common.Material, Float)] =
-    if level == level.floor then List((cube, level.toInt, material, 1f))
+    level: Float, material: menger.common.Material
+  ): List[RecursiveIASInstance] =
+    if level == level.floor then List(RecursiveIASInstance(level.toInt, false, material, 1f))
     else List(
-      (cube, level.floor.toInt + 1, material, 1f),
-      (menger.objects.HoleCaps.of(cube), level.floor.toInt, material, holeCapsCoverage(level))
+      RecursiveIASInstance(level.floor.toInt + 1, false, material, 1f),
+      RecursiveIASInstance(level.floor.toInt, true, material, holeCapsCoverage(level))
     )
 
   /** Instance transform of a (non-recursive-IAS) triangle mesh: rotation + position; size is

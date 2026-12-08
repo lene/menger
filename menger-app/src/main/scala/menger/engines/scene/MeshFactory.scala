@@ -70,9 +70,9 @@ object MeshFactory:
         sponge.toTriangleMesh
 
       case "sponge-recursive-ias" =>
-        // The leaf of a recursive-IAS sponge is always a unit cube; the sponge
-        // shape comes from N nested IAS layers wrapping that cube via the 20
-        // Menger generator transforms (see addRecursiveIASSpongeInstance).
+        // The leaves of a recursive-IAS sponge are unit cubes, each without the faces it
+        // hides; the sponge shape comes from N nested IAS layers of the 20 Menger generator
+        // transforms (see RecursiveSpongeDag). This whole cube is not uploaded for it.
         // spec.size is applied via the outer instance transform, not the mesh.
         Cube(center = Vector.Zero[3], scale = 1f).toTriangleMesh
 

@@ -56,14 +56,14 @@ object SpongeMesh:
 
   /** A sub-cube's position among its parent's 27 cells, and which of its 6 faces are hidden by
     * what is next to it. Directions are sets of bits: bit `d.ordinal` is direction `d`. */
-  private case class SubCube(x: Int, y: Int, z: Int, neighbours: Int, inheritable: Int)
+  private[menger] case class SubCube(x: Int, y: Int, z: Int, neighbours: Int, inheritable: Int)
 
-  private def bit(d: Direction): Int = 1 << d.ordinal
+  private[menger] def bit(d: Direction): Int = 1 << d.ordinal
 
   /** The 20 kept sub-cubes of a level (all but the centre and the 6 face centres). In the
     * iteration order of a `Set`, as before the rewrite: it is the face order of every mesh built
     * so far. */
-  private val subCubes: IndexedSeq[SubCube] =
+  private[menger] val subCubes: IndexedSeq[SubCube] =
     val filled: Set[(Int, Int, Int)] =
       (for xx <- -1 to 1; yy <- -1 to 1; zz <- -1 to 1 if abs(xx) + abs(yy) + abs(zz) > 1
         yield (xx, yy, zz)).toSet
@@ -97,7 +97,10 @@ object SpongeMesh:
 
   private def directionMask(excluded: Set[Direction]): Int = excluded.iterator.map(bit).sum
 
-  private def childMask(child: SubCube, mask: Int): Int = child.neighbours | (mask & child.inheritable)
+  /** The hidden sides of `child` in a parent whose hidden sides are `mask`: the sides it shares
+    * with a sibling, and those of the parent's hidden sides it lies on. */
+  private[menger] def childMask(child: SubCube, mask: Int): Int =
+    child.neighbours | (mask & child.inheritable)
 
   /** `faceCounts(n)(mask)`: the faces of a level-`n` sponge whose faces in direction set `mask`
     * are hidden. */

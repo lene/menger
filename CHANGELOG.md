@@ -431,6 +431,16 @@
 
 ### Fixed
 
+- `sponge-recursive-ias` no longer draws the walls where two cubes touch (lene/menger#210, AD-39).
+  It drew every face of its 20^level cubes, so face-adjacent cubes gave coincident faces (48 /
+  1,344 / 29,952 at levels 1 / 2 / 3) that showed as pale line grids in glass. It now draws
+  exactly the faces of the mesh sponge (72 / 1,056 / 18,048 at levels 1 / 2 / 3, none touching),
+  still instanced: each level is built as variants keyed by the set of hidden sides of a cube
+  (1 variant at the root, 11 below it, 42 at every level from there), as one nested instance
+  (optix-jni 0.5.10 `addNestedInstance`). The faces of a fractional level's hole caps are now
+  those of the faces the coarse level shows. The change is visible in glass; references of scenes
+  that draw `RecursiveIAS` change with it.
+
 - Caustics under a glass sponge match pbrt-v4 (lene/menger#150; needs the optix-jni release that
   carries the fix, the pin follows it). A level-2 glass sponge under `--light directional:0.3,-1,0.6`
   returned 0.81 (inside its shadow) and 0.86 (over the whole floor) of the light it blocks, against

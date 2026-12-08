@@ -368,9 +368,13 @@ alias: using the old name fails with a message naming `sponge`).
 - Example: `sbt "run --objects 'type=sponge:level=3'"`
 
 **Recursive IAS** (`--objects 'type=sponge-recursive-ias'`, OptiX only)
-- One unit-cube GAS reused at every level via N nested instance acceleration
-  structures driven by the 20 Menger sub-cube transforms
-- Memory cost is O(level × 20) instead of O(20^level), so deep sponges that
+- Unit-cube GASes reused at every level via N nested instance acceleration
+  structures driven by the 20 Menger sub-cube transforms; each level is built as
+  variants keyed by which sides of a cube touch a neighbour (at most 42 per level),
+  and a cube's variant lacks the faces on those sides
+- Draws exactly the faces of the mesh sponge, with no wall where two cubes touch
+  (before 0.10.0 it drew them; in glass they showed as pale lines)
+- Memory cost is O(level × 20 × 42) instead of O(20^level), so deep sponges that
   would otherwise exceed VRAM remain practical
 - Integer levels 1..14 (capped by OptiX's MAX_TRAVERSABLE_GRAPH_DEPTH=16)
 - Example: `sbt "run --objects 'type=sponge-recursive-ias:level=6'"`
