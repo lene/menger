@@ -109,7 +109,9 @@ object ManifestGenerator extends LazyLogging:
   //        value key of `Sponge.level`); `SurfaceUnfolding`, `SurfaceSubdividing`,
   //        `VolumeRemoving`, the `TesseractSpongeType` and the `spongeType` argument of
   //        `TesseractSponge` and `HypercubeSponge` are removed.
-  private[tools] val SchemaVersion = "4.0.0"
+  // 4.1.0: the per-vertex `colouring` field of the projected nD objects and its `Colouring`
+  //        constructors in the conventions (additive, menger#192).
+  private[tools] val SchemaVersion = "4.1.0"
 
   // Toolchain version pins (Always rule: no sbt-buildinfo -- a hardcoded constant is enough).
   // Keep in sync with menger-app/build.sbt (scalaVersion), build.sbt (optixJniDependency),
