@@ -75,9 +75,17 @@ case class ObjectSpec(
   scale: Option[IndexedSeq[Float]] = None,
   // The n-sponge's k: the most middle-third coordinates a kept sub-cube may have (menger#166);
   // None for every other type.
-  maxCentreCoordinates: Option[Int] = None
+  maxCentreCoordinates: Option[Int] = None,
+  // A per-vertex colour of a projected nD object, multiplying its material (menger#192); it
+  // forces the CPU projection path, which is the only one with per-vertex colours.
+  colouring: Option[ColouringSpec] = None
 ):
   require(texture.isEmpty || videoTexture.isEmpty, "texture and videoTexture are mutually exclusive")
+  require(
+    colouring.isEmpty || ObjectType.isColourable(objectType),
+    "colouring is only available on the projected nD types " +
+      s"(${ObjectType.COLOURABLE_TYPES.toSeq.sorted.mkString(", ")}), not on '$objectType'"
+  )
   scale.foreach { factors =>
     require(
       factors.forall(f => f.isFinite && f >= 0f),

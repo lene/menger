@@ -30,11 +30,12 @@ object TrackedMesh4D:
     * at most in their 4D projection, the fractional part of their level, their position and
     * their 3D rotation. A `ProjectionSpec` has no projected-mesh slot to update (menger#162), and
     * neither has a view whose object may reach its eye: that is a CPU mesh, which the clip at the
-    * eye makes depend on the view (menger#176), so it is rebuilt. */
+    * eye makes depend on the view (menger#176), so it is rebuilt. So is a coloured object, whose
+    * per-vertex colours depend on the view (menger#192). */
   def canUpdateInPlace(prev: List[ObjectSpec], next: List[ObjectSpec]): Boolean =
     prev.length == next.length && prev.lazyZip(next).forall((a, b) =>
       a.isLegacyView && b.isLegacyView && geometry(a) == geometry(b) &&
-        !MeshFactory.mayReachEye(a) && !MeshFactory.mayReachEye(b)
+        !MeshFactory.needsCpuMesh(a) && !MeshFactory.needsCpuMesh(b)
     )
 
   // The view drops out, the scale stays: it changes the 4D mesh itself (menger#65, #164).

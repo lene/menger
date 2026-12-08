@@ -1,5 +1,6 @@
 package menger.objects.higher_d
 
+import menger.common.Color
 import menger.common.TriangleMeshData
 import menger.common.TriangleMeshSource
 import menger.common.Vector
@@ -16,16 +17,23 @@ trait ProjectedMesh[N <: Int & Singleton] extends TriangleMeshSource:
   /** True for a vertex that has no valid projection (at or behind a stage's eye). */
   protected def isClipped(vertex: Vector[N]): Boolean = false
 
+  /** The vertex's way through the view (menger#192), `None` where it is clipped: the same
+    * position as `projectVertex` and the same clip as `isClipped`. */
+  protected def traceVertex(vertex: Vector[N]): Option[VertexTrace]
+
   private def projectedCorners(face: Polygon[N, ?]): IndexedSeq[Vector[3]] =
     IndexedSeq.tabulate(face.vertsPerFace)(corner => projectVertex(face(corner)))
 
   /** The triangles of all faces written straight into two arrays sized beforehand, each face
     * projected as it is written: no mesh per face, no projected copy of all faces held at
-    * once. The same arrays as a mesh per face merged by `TriangleMeshData.merge`. */
-  private def triangulated(faces: Seq[Polygon[N, ?]]): TriangleMeshData =
-    val cornerStarts = faces.map(_.vertsPerFace).scanLeft(0)(_ + _).toIndexedSeq
+    * once. The same arrays as a mesh per face merged by `TriangleMeshData.merge`. A face is
+    * whatever `cornersOf` turns into its projected corners, `cornerCount` of them. */
+  private def triangulated[F](
+    faces: Seq[F], cornerCount: F => Int, cornersOf: F => IndexedSeq[Vector[3]]
+  ): TriangleMeshData =
+    val cornerStarts = faces.map(cornerCount).scanLeft(0)(_ + _).toIndexedSeq
     val indexStarts = faces
-      .map(face => (face.vertsPerFace - 2) * FaceTriangles.IndicesPerTriangle)
+      .map(face => (cornerCount(face) - 2) * FaceTriangles.IndicesPerTriangle)
       .scanLeft(0)(_ + _).toIndexedSeq
     require(
       cornerStarts.last.toLong * FaceTriangles.VertexStride <= Int.MaxValue,
@@ -35,7 +43,7 @@ trait ProjectedMesh[N <: Int & Singleton] extends TriangleMeshSource:
     val indices = new Array[Int](indexStarts.last)
     faces.zipWithIndex.foreach { (face, slot) =>
       FaceTriangles.writeFace(
-        projectedCorners(face),
+        cornersOf(face),
         vertices, cornerStarts(slot) * FaceTriangles.VertexStride,
         indices, indexStarts(slot),
         cornerStarts(slot)
@@ -43,10 +51,31 @@ trait ProjectedMesh[N <: Int & Singleton] extends TriangleMeshSource:
     }
     TriangleMeshData(vertices, indices, FaceTriangles.VertexStride)
 
+  private def withoutFaces: TriangleMeshData =
+    TriangleMeshData(Array.emptyFloatArray, Array.emptyIntArray, FaceTriangles.VertexStride)
+
   override def toTriangleMesh: TriangleMeshData =
-    if sourceMesh.vertsPerFace < 3 then
-      TriangleMeshData(Array.emptyFloatArray, Array.emptyIntArray, FaceTriangles.VertexStride)
+    if sourceMesh.vertsPerFace < 3 then withoutFaces
     else
       val faces = sourceMesh.faces.filterNot(face => face.vertices.exists(isClipped))
       if faces.isEmpty then TriangleMeshData.empty
-      else FaceTriangles.translateMesh(triangulated(faces), center)
+      else FaceTriangles.translateMesh(
+        triangulated[Polygon[N, ?]](faces, _.vertsPerFace, projectedCorners), center
+      )
+
+  /** The same triangles with a colour per vertex from `colourOf` (menger#192): a stride-12
+    * mesh, every corner of every face coloured by the trace of its own vertex. */
+  def toColouredTriangleMesh(colourOf: VertexTrace => Color): TriangleMeshData =
+    if sourceMesh.vertsPerFace < 3 then withoutFaces
+    else
+      val traced = sourceMesh.faces
+        .map(face => IndexedSeq.tabulate(face.vertsPerFace)(corner => traceVertex(face(corner))))
+        .filter(_.forall(_.isDefined))
+        .map(_.flatten)
+      if traced.isEmpty then TriangleMeshData.empty
+      else
+        val mesh = triangulated[IndexedSeq[VertexTrace]](
+          traced, _.size, _.map(_.position)
+        )
+        val colours = traced.flatMap(_.flatMap(corner => colourOf(corner).toRGBAArray))
+        TriangleMeshData.withColours(FaceTriangles.translateMesh(mesh, center), colours.toArray)

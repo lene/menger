@@ -14,3 +14,6 @@ final case class LiftedMesh4DProjection(
   override protected def projectVertex(vertex: Vector[4]): Vector[3] = view(vertex)
 
   override protected def isClipped(vertex: Vector[4]): Boolean = view.project(vertex).isEmpty
+
+  override protected def traceVertex(vertex: Vector[4]): Option[VertexTrace] =
+    view.trace(vertex.toIndexedSeq)

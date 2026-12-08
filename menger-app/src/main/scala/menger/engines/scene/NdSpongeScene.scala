@@ -48,10 +48,17 @@ object NdSpongeScene:
       if holeCaps then sponge.holeCaps else sponge
     }
 
-  /** The triangles of the (hole-cap) mesh seen through the spec's view: projected afresh. */
+  /** The triangles of the (hole-cap) mesh seen through the spec's view: projected afresh,
+    * with a colour per vertex when the spec has a colouring (menger#192). */
   def triangleMesh(spec: ObjectSpec, holeCaps: Boolean): TriangleMeshData =
     val n = NCubeScene.dimensionOf(spec)
     val view = ProjectionConversion.liftedProjection(NCubeScene.viewOf(spec))
-    mesh(spec, holeCaps).toTriangleMesh(
-      spec.size, spec.axisScales(n), view.project(_), Vector.Zero[3]
+    VertexColouring.of(spec).fold(
+      mesh(spec, holeCaps).toTriangleMesh(
+        spec.size, spec.axisScales(n), view.project(_), Vector.Zero[3]
+      )
+    )(colourOf =>
+      mesh(spec, holeCaps).toColouredTriangleMesh(
+        spec.size, spec.axisScales(n), view.trace(_), colourOf, Vector.Zero[3]
+      )
     )

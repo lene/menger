@@ -57,6 +57,20 @@ case class PerspectiveChain[N <: Int & Singleton](stages: Seq[Projection])(using
         .map(PerspectiveChain.dropLast(_, stage))
     }.map(toVector3)
 
+  /** `project` that also reports the point as the first stage receives it and its eye distance
+    * at every stage (menger#192); `None` where `project` is. */
+  def trace(point: Vector[N]): Option[VertexTrace] =
+    val received = point.toIndexedSeq
+    val start = Option((received, IndexedSeq.empty[Float]))
+    stages.foldLeft(start) { (state, stage) =>
+      state
+        .filterNot((coordinates, _) => PerspectiveChain.isClipped(coordinates, stage))
+        .map((coordinates, distances) =>
+          (PerspectiveChain.dropLast(coordinates, stage),
+            distances :+ PerspectiveChain.eyeDistance(coordinates, stage))
+        )
+    }.map((projected, distances) => VertexTrace(toVector3(projected), received, distances))
+
   private def toVector3(coordinates: IndexedSeq[Float]): Vector[3] = Vector[3](coordinates*)
 
 object PerspectiveChain:
@@ -72,6 +86,11 @@ object PerspectiveChain:
   private def dropLast(coordinates: IndexedSeq[Float], stage: Projection): IndexedSeq[Float] =
     val factor = stage.factor(coordinates.last)
     coordinates.init.map(_ * factor)
+
+  // the distance from the point to the stage's eye along the axis the stage drops: the
+  // `eyeW - depth` denominator of `Projection.factor`
+  private def eyeDistance(coordinates: IndexedSeq[Float], stage: Projection): Float =
+    stage.eyeW - coordinates.last
 
   private def isClipped(coordinates: IndexedSeq[Float], stage: Projection): Boolean =
     coordinates.last >= stage.eyeW - clipEpsilon

@@ -511,7 +511,7 @@ object TesseractEdgeSceneBuilder:
         (spec, track, edgeEndpoints(spec, track.edges))
       }
       val movable = planned.forall { case (spec, track, endpoints) =>
-        spec.isLegacyView && track.faces != FaceTrack.Cpu && !MeshFactory.mayReachEye(spec) &&
+        spec.isLegacyView && track.faces != FaceTrack.Cpu && !MeshFactory.needsCpuMesh(spec) &&
           endpoints.map(_.isDefined) == track.cylinderIds.map(_.isDefined)
       }
       if !movable then false

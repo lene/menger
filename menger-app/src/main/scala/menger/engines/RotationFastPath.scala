@@ -28,7 +28,7 @@ object RotationFastPath:
     * iff `newSpecs` differ from `prevSpecs` at most in their 4D projection and there is one id
     * list per spec. Otherwise changes nothing and returns false: the caller rebuilds the scene.
     * An object that may reach its eye, before or after the change, is a clipped CPU mesh with no
-    * slot to update (menger#176), so it is rebuilt too.
+    * slot to update (menger#176), so it is rebuilt too, as is a coloured one (menger#192).
     *
     * @param prevIds  the instances (or mesh slots) each previous spec was built as
     */
@@ -40,7 +40,7 @@ object RotationFastPath:
     update: ProjectionUpdater[Id]
   ): Boolean =
     val eligible = prevIds.size == prevSpecs.size &&
-      !(prevSpecs ++ newSpecs).exists(MeshFactory.mayReachEye) &&
+      !(prevSpecs ++ newSpecs).exists(MeshFactory.needsCpuMesh) &&
       WithAnimation.specsDifferAtMostIn4DProjection(prevSpecs, newSpecs)
     if eligible then
       prevSpecs.lazyZip(newSpecs).lazyZip(prevIds).foreach { (prevSpec, newSpec, ids) =>

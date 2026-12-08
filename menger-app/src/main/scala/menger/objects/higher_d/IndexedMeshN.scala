@@ -1,5 +1,6 @@
 package menger.objects.higher_d
 
+import menger.common.Color
 import menger.common.TriangleMeshData
 import menger.common.Vector
 
@@ -53,18 +54,47 @@ final case class IndexedMeshN(dimension: Int, vertices: Array[Float], quads: Arr
     project: IndexedSeq[Float] => Option[Vector[3]],
     center: Vector[3]
   ): TriangleMeshData =
+    val projected = projectedVertices(size, scales, project)
+    triangulated(projected, keptFaces(projected), center)
+
+  /** The same triangles with a colour per vertex from `colourOf` (menger#192): a stride-12
+    * mesh. `trace` is `project` with the vertex's way through the view; a vertex is traced and
+    * coloured once, however many faces use it. */
+  def toColouredTriangleMesh(
+    size: Float,
+    scales: IndexedSeq[Float],
+    trace: IndexedSeq[Float] => Option[VertexTrace],
+    colourOf: VertexTrace => Color,
+    center: Vector[3]
+  ): TriangleMeshData =
+    val traced = projectedVertices(size, scales, trace)
+    val projected = traced.map(_.map(_.position))
+    val kept = keptFaces(projected)
+    if kept.isEmpty then triangulated(projected, kept, center)
+    else
+      val colours = traced.map(_.map(colourOf(_).toRGBAArray))
+      val perCorner = kept.flatMap(cornerIndices(_).flatMap(vertex => colours(vertex).toSeq.flatten))
+      TriangleMeshData.withColours(triangulated(projected, kept, center), perCorner.toArray)
+
+  private def projectedVertices[A](
+    size: Float, scales: IndexedSeq[Float], project: IndexedSeq[Float] => Option[A]
+  ): Array[Option[A]] =
     require(
       scales.size == dimension,
       s"need one scale per axis: $dimension axes, got ${scales.size} scales"
     )
-    val projected: Array[Option[Vector[3]]] = Array.tabulate(vertexCount) { vertex =>
+    Array.tabulate(vertexCount) { vertex =>
       project(IndexedSeq.tabulate(dimension) { axis =>
         vertices(vertex * dimension + axis) * size * scales(axis)
       })
     }
-    def corners(face: Int): IndexedSeq[Vector[3]] =
-      cornerIndices(face).flatMap(projected(_))
-    val kept = (0 until faceCount).filter(corners(_).size == IndexedMeshN.CornersPerFace)
+
+  private def keptFaces(projected: Array[Option[Vector[3]]]): IndexedSeq[Int] =
+    (0 until faceCount).filter(face => cornerIndices(face).forall(projected(_).isDefined))
+
+  private def triangulated(
+    projected: Array[Option[Vector[3]]], kept: IndexedSeq[Int], center: Vector[3]
+  ): TriangleMeshData =
     if kept.isEmpty then
       TriangleMeshData(Array.emptyFloatArray, Array.emptyIntArray, FaceTriangles.VertexStride)
     else
@@ -76,7 +106,7 @@ final case class IndexedMeshN(dimension: Int, vertices: Array[Float], quads: Arr
       val indices = Array.ofDim[Int](kept.size * IndexedMeshN.IndicesPerFace)
       kept.zipWithIndex.foreach { (face, slot) =>
         FaceTriangles.writeFace(
-          corners(face),
+          cornerIndices(face).flatMap(projected(_)),
           triangles, slot * IndexedMeshN.FloatsPerFace,
           indices, slot * IndexedMeshN.IndicesPerFace,
           slot * IndexedMeshN.CornersPerFace

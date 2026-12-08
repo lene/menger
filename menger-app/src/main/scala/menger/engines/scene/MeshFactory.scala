@@ -21,6 +21,7 @@ import menger.objects.higher_d.Mesh4DGpuFlatten
 import menger.objects.higher_d.Mesh4DProjection
 import menger.objects.higher_d.Pentachoron
 import menger.objects.higher_d.PerspectiveChain
+import menger.objects.higher_d.ProjectedMesh
 import menger.objects.higher_d.ProjectedMesh4D
 import menger.objects.higher_d.Tesseract
 import menger.objects.higher_d.TesseractSponge
@@ -77,17 +78,17 @@ object MeshFactory:
         Cube(center = Vector.Zero[3], scale = 1f).toTriangleMesh
 
       case "tesseract" =>
-        mesh4DProjection(spec).get.toTriangleMesh
+        triangleMesh(mesh4DProjection(spec).get, spec)
 
       case "tesseract-sponge" =>
         require(spec.level.isDefined, "tesseract-sponge requires level parameter")
-        mesh4DProjection(spec).get.toTriangleMesh
+        triangleMesh(mesh4DProjection(spec).get, spec)
 
       case "pentachoron" | "16-cell" | "24-cell" | "120-cell" | "600-cell" =>
-        mesh4DProjection(spec).get.toTriangleMesh
+        triangleMesh(mesh4DProjection(spec).get, spec)
 
       case "n-cube" =>
-        NCubeScene.faces(spec).toTriangleMesh
+        triangleMesh(NCubeScene.faces(spec), spec)
 
       case "n-sponge" =>
         NdSpongeScene.triangleMesh(spec, holeCaps = false)
@@ -114,6 +115,11 @@ object MeshFactory:
       case other =>
         Fail.unknownGeometry(other, ObjectType.VALID_TYPES.toSeq.sorted)
 
+  /** The triangles of a projected mesh: coloured per vertex when the spec has a colouring
+    * (menger#192). */
+  private def triangleMesh(projected: ProjectedMesh[?], spec: ObjectSpec): TriangleMeshData =
+    VertexColouring.of(spec).fold(projected.toTriangleMesh)(projected.toColouredTriangleMesh)
+
   /** Build a `MeshUploadPlan` for the given spec. 4D-projected types with a 4D view that cannot
     * reach its eye use the GPU path: a `Gpu4D` plan carrying the flat 4D-quad buffer +
     * projection params, projected on the GPU. All other (3D) types, a 4D type with a
@@ -128,7 +134,7 @@ object MeshFactory:
     holeCaps: Boolean = false
   ): MeshUploadPlan =
     if ObjectType.isProjected4D(spec.objectType) && spec.isLegacyView then
-      if mayReachEye(spec) then MeshUploadPlan.Cpu(clippedMesh4D(spec, holeCaps))
+      if needsCpuMesh(spec) then MeshUploadPlan.Cpu(clippedMesh4D(spec, holeCaps))
       else gpu4DPlan(spec, holeCaps).getOrElse(
         Fail.internal(s"No GPU 4D projection available for type: ${spec.objectType}")
       )
@@ -154,6 +160,12 @@ object MeshFactory:
       radius >= spec.effectiveProjection4D.eyeW - PerspectiveChain.clipEpsilon
     }
 
+  /** True for a legacy-view 4D object that cannot take the GPU projection path: one that may
+    * reach its eye (clipped on the CPU, [[mayReachEye]]) and one with a colouring, whose
+    * per-vertex colours only the CPU projection computes (menger#192). Such an object is a
+    * CPU mesh with no projected-mesh slot to update in place: a view change rebuilds it. */
+  def needsCpuMesh(spec: ObjectSpec): Boolean = spec.colouring.isDefined || mayReachEye(spec)
+
   // The circumradius of a unit-size mesh, cached by the other things that shape it.
   private val unitCircumradii =
     new java.util.concurrent.ConcurrentHashMap[(String, IndexedSeq[Float]), Float]()
@@ -174,7 +186,7 @@ object MeshFactory:
     math.sqrt(vertex.toIndexedSeq.foldLeft(0.0)((sum, x) => sum + x.toDouble * x)).toFloat
 
   private def clippedMesh4D(spec: ObjectSpec, holeCaps: Boolean): TriangleMeshData =
-    mesh4DProjection(spec, holeCaps).fold(TriangleMeshData.empty)(_.toTriangleMesh)
+    mesh4DProjection(spec, holeCaps).fold(TriangleMeshData.empty)(triangleMesh(_, spec))
 
   private def gpu4DPlan(spec: ObjectSpec, holeCaps: Boolean): Option[MeshUploadPlan.Gpu4D] =
     Gpu4DBufferCache.buffer(spec, holeCaps).map { (buffer, vpf) =>

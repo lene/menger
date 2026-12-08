@@ -101,3 +101,6 @@ final case class NCubeProjection[N <: Int & Singleton](
 
   override protected def isClipped(vertex: Vector[N]): Boolean =
     view.project(vertex.toIndexedSeq).isEmpty
+
+  override protected def traceVertex(vertex: Vector[N]): Option[VertexTrace] =
+    view.trace(vertex.toIndexedSeq)

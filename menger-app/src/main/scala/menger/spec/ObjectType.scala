@@ -65,6 +65,10 @@ object ObjectType:
     * like the n-cube; not edge-tubed. */
   val NSPONGE_TYPES: Set[String] = Set(NSponge)
 
+  /** The types whose vertices go through a projection on the CPU, and so can take a colouring
+    * of their vertices' coordinates or eye distances (menger#192). */
+  val COLOURABLE_TYPES: Set[String] = PROJECTED_4D_TYPES ++ NCUBE_TYPES ++ NSPONGE_TYPES
+
   val ANALYTICAL_PRIMITIVE_TYPES: Set[String] = Set("sphere", "cone", "cylinder", "plane")
 
   /** Types optix-jni shades opaque whatever their material: transparency and refraction are
@@ -98,6 +102,9 @@ object ObjectType:
 
   def isNdSponge(objectType: String): Boolean =
     NSPONGE_TYPES.contains(normalize(objectType))
+
+  def isColourable(objectType: String): Boolean =
+    COLOURABLE_TYPES.contains(normalize(objectType))
 
   /** Meshes drawn with edge tubes by `TesseractEdgeSceneBuilder`: the projected 4D types and
     * the n-cube. */

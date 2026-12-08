@@ -3,6 +3,7 @@ package menger.dsl
 import scala.annotation.targetName
 
 import menger.objects.LSystemPresets
+import menger.spec.ColouringSpec
 import menger.spec.ConeGeometry
 import menger.spec.CurveData
 import menger.spec.CylinderGeometry
@@ -64,7 +65,8 @@ sealed trait SceneObject:
     edgeMaterial: Option[menger.common.Material] = None,
     meshData: Option[menger.common.TriangleMeshData] = None,
     curveData: Option[CurveData] = None,
-    scale: Option[IndexedSeq[Float]] = None
+    scale: Option[IndexedSeq[Float]] = None,
+    colouring: Option[ColouringSpec] = None
   ): ObjectSpec =
     ObjectSpec(
       objectType = objectType,
@@ -86,7 +88,8 @@ sealed trait SceneObject:
       textureMaps = TextureMaps(normalMap = normalMap, roughnessMap = roughnessMap),
       meshData = meshData,
       curveData = curveData,
-      scale = scale
+      scale = scale,
+      colouring = colouring
     )
 
 /** Sphere object */
@@ -440,7 +443,8 @@ case class Tesseract(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
@@ -451,7 +455,8 @@ case class Tesseract(
       projection = projection,
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-      scale = ScaleRules.toSpec(scale)
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
     )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -490,7 +495,8 @@ case class Hypercube(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[?]] = None
+  scale: Option[Scale[?]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   FieldConstraints.check("Hypercube", "dimension", dimension)
   require(size > 0f, s"Size must be positive, got $size")
@@ -515,7 +521,8 @@ case class Hypercube(
       projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-      scale = ScaleRules.toSpec(scale)
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
     ).copy(dimension = Some(dimension))
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -544,7 +551,8 @@ case class HypercubeSponge(
   proceduralScale: Float = 1.0f,
   projection: Option[ProjectionSpec] = None,
   scale: Option[Scale[?]] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   FieldConstraints.check("HypercubeSponge", "dimension", dimension)
   require(
@@ -582,7 +590,8 @@ case class HypercubeSponge(
       ObjectType.NSponge,
       level = Some(level),
       projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
-      scale = ScaleRules.toSpec(scale)
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
     ).copy(dimension = Some(dimension), maxCentreCoordinates = Some(maxCentreCoordinates))
 
 // The other regular 4D polytopes, with the same fields and 4D handling as Tesseract. The
@@ -609,7 +618,8 @@ case class Pentachoron(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
@@ -617,7 +627,8 @@ case class Pentachoron(
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "pentachoron", projection = projection, edgeRadius = edgeRadius,
     edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-    scale = ScaleRules.toSpec(scale)
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -640,7 +651,8 @@ case class Hexadecachoron(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
@@ -648,7 +660,8 @@ case class Hexadecachoron(
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "16-cell", projection = projection, edgeRadius = edgeRadius,
     edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-    scale = ScaleRules.toSpec(scale)
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -671,7 +684,8 @@ case class Icositetrachoron(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
@@ -679,7 +693,8 @@ case class Icositetrachoron(
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "24-cell", projection = projection, edgeRadius = edgeRadius,
     edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-    scale = ScaleRules.toSpec(scale)
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -702,7 +717,8 @@ case class Hexacosichoron(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
@@ -710,7 +726,8 @@ case class Hexacosichoron(
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "600-cell", projection = projection, edgeRadius = edgeRadius,
     edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-    scale = ScaleRules.toSpec(scale)
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -733,7 +750,8 @@ case class Hecatonicosachoron(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(size > 0f, s"Size must be positive, got $size")
   require(ior >= 0f, s"IOR must be non-negative, got $ior")
@@ -741,7 +759,8 @@ case class Hecatonicosachoron(
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "120-cell", projection = projection, edgeRadius = edgeRadius,
     edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-    scale = ScaleRules.toSpec(scale)
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -765,7 +784,8 @@ case class TesseractSponge(
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero,
-  scale: Option[Scale[4]] = None
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
   require(size > 0f, s"Size must be positive, got $size")
@@ -787,7 +807,8 @@ case class TesseractSponge(
       projection = projection,
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
-      scale = ScaleRules.toSpec(scale)
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
     )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
