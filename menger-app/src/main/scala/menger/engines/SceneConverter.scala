@@ -12,6 +12,7 @@ import menger.config.IblSunExclusion
 import menger.config.PlaneConfig
 import menger.config.SceneConfig
 import menger.dsl.Ambient
+import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 import menger.dsl.EnvMapSunMeasurement
 import menger.dsl.EnvMapSunSource
@@ -56,6 +57,7 @@ object SceneConverter extends LazyLogging:
     accumulationFrames: Int = 1,
     denoiseMode: DenoiseMode = DenoiseMode.Off,
     ambient: Option[Ambient] = None,
+    causticsIntensity: Float = Caustics.DefaultIntensity,
   )
 
   /** @param measureSun the sun of an env map, by its path: what leaves the map's own sun out of
@@ -63,7 +65,8 @@ object SceneConverter extends LazyLogging:
   def convert(
     dslScene: Scene,
     fallbackCaustics: CausticsConfig,
-    measureSun: String => Option[EnvMapSunMeasurement] = EnvMapSunSource.measure
+    measureSun: String => Option[EnvMapSunMeasurement] = EnvMapSunSource.measure,
+    fallbackCausticsIntensity: Float = Caustics.DefaultIntensity
   ): SceneConfigs =
     validateEnvironmentMaps(dslScene)
     validateSceneMaterials(dslScene)
@@ -79,6 +82,8 @@ object SceneConverter extends LazyLogging:
     )
     val lights     = dslScene.lights.map(_.toCommonLight)
     val caustics   = dslScene.caustics.map(_.toCausticsConfig).getOrElse(fallbackCaustics)
+    val causticsIntensity =
+      dslScene.caustics.map(_.intensity).getOrElse(fallbackCausticsIntensity)
     warnCausticsPreconditions(caustics, objectSpecs, lights)
     val background = dslScene.background.map(_.toCommonColor)
     val planes     = dslScene.planes.map(p => PlaneConfig(p.toPlaneSpec, Some(p.toPlaneColorSpec), p.material))
@@ -121,7 +126,8 @@ object SceneConverter extends LazyLogging:
       iblSunExclusion,
       accumulationFrames,
       denoiseMode,
-      ambient
+      ambient,
+      causticsIntensity
     )
 
   /** The cone of the scene's env map to leave out of its image-based lighting: the map's own sun,

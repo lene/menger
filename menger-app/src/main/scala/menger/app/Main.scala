@@ -290,6 +290,7 @@ object Main:
           executionConfig = buildExecutionConfig(opts),
           renderConfig    = opts.renderConfig,
           causticsConfig  = opts.causticsConfig,
+          causticsIntensity = opts.causticsIntensity(),
           denoiseModeOverride = cliDenoiseOverride(opts),
           ambientOverride = opts.ambient.toOption,
           userSetMaxInstances = opts.userSetMaxInstances,
@@ -311,6 +312,7 @@ object Main:
             executionConfig = buildExecutionConfig(opts),
             renderConfig = opts.renderConfig,
             causticsConfig = opts.causticsConfig,
+            causticsIntensity = opts.causticsIntensity(),
             videoOutputPath = opts.video(),
             videoQuality = opts.videoQuality(),
             keepFrames = opts.keepFrames(),
@@ -325,6 +327,7 @@ object Main:
             executionConfig = buildExecutionConfig(opts),
             renderConfig = opts.renderConfig,
             causticsConfig = opts.causticsConfig,
+            causticsIntensity = opts.causticsIntensity(),
             denoiseModeOverride = cliDenoiseOverride(opts),
             ambientOverride = opts.ambient.toOption,
             userSetMaxInstances = opts.userSetMaxInstances
@@ -350,6 +353,7 @@ object Main:
           executionConfig = buildExecutionConfig(opts),
           renderConfig    = opts.renderConfig,
           causticsConfig  = opts.causticsConfig,
+          causticsIntensity = opts.causticsIntensity(),
           denoiseModeOverride = cliDenoiseOverride(opts),
           ambientOverride = opts.ambient.toOption,
           realtime        = !everyFrame,
@@ -379,7 +383,8 @@ object Main:
     opts: MengerCLIOptions, dslScene: menger.dsl.Scene, renderT: Float = 0f,
     watchScenePath: Option[java.io.File] = None
   )(using ProfilingConfig): InteractiveEngine =
-    val configs = SceneConverter.convert(dslScene, opts.causticsConfig)
+    val configs = SceneConverter.convert(
+      dslScene, opts.causticsConfig, fallbackCausticsIntensity = opts.causticsIntensity())
     val mergedRender = opts.renderConfigOver(configs.render.getOrElse(RenderConfig.Default)).copy(
       toneMappingOperator = configs.toneMappingOperator,
       toneMappingExposure = configs.toneMappingExposure,
@@ -406,6 +411,7 @@ object Main:
       execution = buildExecutionConfig(opts),
       render = mergedRender,
       caustics = configs.caustics,
+      causticsIntensity = configs.causticsIntensity,
       cross = opts.crossConfig,
       denoiseMode = mergedDenoise,
       accumulationFrames = mergedAccumulation,
@@ -434,6 +440,7 @@ object Main:
       execution = buildExecutionConfig(opts),
       render = opts.renderConfig,
       caustics = opts.causticsConfig,
+      causticsIntensity = opts.causticsIntensity(),
       cross = opts.crossConfig,
       denoiseMode = opts.denoiseMode,
       accumulationFrames = opts.accumulationFrames(),

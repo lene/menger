@@ -124,6 +124,17 @@ class ManifestContentSuite extends AnyFlatSpec with Matchers:
     fields should contain ("radiusReduction")
     fields should not contain "alpha"
 
+  it should "export its intensity with the range (0, 100]" in:
+    val intensity = manifest.sceneComposition.find(_.name == "Caustics").get
+      .fields.find(_.name == "intensity").get
+    intensity.max shouldBe Some(100d)
+    intensity.min.exists(m => m > 0d && m < 1e-30) shouldBe true
+
+  it should "tell the agent that intensity, not photons, brightens the caustics" in:
+    val text = manifest.conventions.mkString(" ")
+    text should include ("Caustics.intensity")
+    text should include ("do NOT make the caustics brighter")
+
   "contentRevision" should "ignore version pins and follow content" in:
     ManifestGenerator.contentRevisionOf(manifest.copy(optixJniVersion = "9.9.9")) shouldBe
       manifest.contentRevision

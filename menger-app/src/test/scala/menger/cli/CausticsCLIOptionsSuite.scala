@@ -119,16 +119,45 @@ class CausticsCLIOptionsSuite extends AnyFlatSpec with Matchers:
     an[ScallopException] should be thrownBy
       SafeMengerCLIOptions(Seq("--objects", "type=sphere", "--caustics-alpha", "0.8"))
 
+  "--caustics-intensity" should "default to 1.0" in:
+    val opts = SafeMengerCLIOptions(Seq("--objects", "type=sphere", "--caustics"))
+    opts.causticsIntensity() shouldBe 1.0f
+
+  it should "accept a custom intensity" in:
+    val opts = SafeMengerCLIOptions(
+      Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", "5"))
+    opts.causticsIntensity() shouldBe 5.0f
+
+  it should "accept the maximum intensity (100)" in:
+    val opts = SafeMengerCLIOptions(
+      Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", "100"))
+    opts.causticsIntensity() shouldBe 100.0f
+
+  it should "reject intensity exceeding 100" in:
+    an[ScallopException] should be thrownBy SafeMengerCLIOptions(
+      Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", "100.1"))
+
+  it should "reject zero and negative intensity" in:
+    Seq("0", "-1").foreach: bad =>
+      an[ScallopException] should be thrownBy SafeMengerCLIOptions(
+        Seq("--objects", "type=sphere", "--caustics", "--caustics-intensity", bad))
+
+  it should "require --caustics flag" in:
+    an[ScallopException] should be thrownBy
+      SafeMengerCLIOptions(Seq("--objects", "type=sphere", "--caustics-intensity", "5"))
+
   "all caustics options" should "work together" in:
     val opts = SafeMengerCLIOptions(Seq(
       "--objects", "type=sphere", "--caustics",
       "--caustics-photons", "200000",
       "--caustics-iterations", "25",
       "--caustics-radius", "0.2",
-      "--caustics-alpha", "0.6"
+      "--caustics-alpha", "0.6",
+      "--caustics-intensity", "4"
     ))
     opts.caustics() shouldBe true
     opts.causticsPhotons() shouldBe 200000
     opts.causticsIterations() shouldBe 25
     opts.causticsRadius() shouldBe 0.2f
     opts.causticsAlpha() shouldBe 0.6f
+    opts.causticsIntensity() shouldBe 4.0f

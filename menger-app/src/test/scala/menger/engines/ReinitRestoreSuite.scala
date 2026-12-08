@@ -57,6 +57,7 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
       (renderer.setAccumulationFrames _).expects(4).once()
       (renderer.setAmbient _).expects(AmbientModel.Constant).once()
       (renderer.setCausticsConfig _).expects(caustics).once()
+      (renderer.setCausticsIntensity _).expects(scene.causticsIntensity).once()
       // the static map first: the env-map video, set next, replaces it as the background
       (renderer.uploadTextureFromFile _).expects(where((p: String) => p.endsWith(sky)))
         .returning(skyTexture).once()
@@ -72,6 +73,24 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
 
     after shouldBe appliedAt(GrownCapacity)
 
+  it should "set the intensity of the scene's caustics again, whatever the library default is" in:
+    val scene = SceneConverter.convert(
+      Scene(Camera.Default, List(Sphere(menger.dsl.Material.Glass)),
+        caustics = Some(menger.dsl.Caustics(intensity = 5f))),
+      caustics, _ => None
+    )
+    val renderer = rendererWithCapacity(GrownCapacity)
+    (renderer.setRenderConfig _).expects(*).once()
+    (renderer.setDenoisingEnabled _).expects(*).once()
+    (renderer.setAccumulationFrames _).expects(*).once()
+    (renderer.setAmbient _).expects(*).once()
+    (renderer.setCausticsConfig _).expects(*).once()
+    (renderer.setCausticsIntensity _).expects(5f).once()
+
+    ReinitRestore.restore(
+      renderer, ".", scene, settings, StartCapacity, Some(IblSetup.Sky(None, None, StartCapacity))
+    )(_ => ())
+
   // The video's texture index belongs to the renderer a reinitialize recreated: its state has
   // to be dropped so the video is uploaded again.
   it should "tell the video step that the renderer was reinitialized" in:
@@ -84,6 +103,7 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setAccumulationFrames _).expects(*).once()
     (renderer.setAmbient _).expects(*).once()
     (renderer.setCausticsConfig _).expects(*).once()
+    (renderer.setCausticsIntensity _).expects(*).once()
     (renderer.setIBL _).expects(*, *, *).once()
     (renderer.clearIBLSunExclusion _).expects().once()
 
@@ -112,6 +132,7 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setAccumulationFrames _).expects(*).once()
     (renderer.setAmbient _).expects(*).once()
     (renderer.setCausticsConfig _).expects(*).once()
+    (renderer.setCausticsIntensity _).expects(*).once()
     (renderer.uploadTextureFromFile _).expects(*).returning(skyTexture).once()
     (renderer.setEnvironmentMap _).expects(skyTexture).once()
     (renderer.setIBL _).expects(*, *, *).once()
@@ -128,6 +149,7 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setAccumulationFrames _).expects(*).never()
     (renderer.setAmbient _).expects(*).never()
     (renderer.setCausticsConfig _).expects(*).never()
+    (renderer.setCausticsIntensity _).expects(*).never()
     (renderer.uploadTextureFromFile _).expects(*).never()
     (renderer.setIBL _).expects(*, *, *).never()
     (renderer.setEnvironmentMap _).expects(videoTexture).once()
@@ -171,6 +193,7 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setAccumulationFrames _).expects(*).once()
     (renderer.setAmbient _).expects(*).once()
     (renderer.setCausticsConfig _).expects(*).once()
+    (renderer.setCausticsIntensity _).expects(*).once()
     (renderer.uploadTextureFromFile _).expects(*).never()
     (renderer.setEnvironmentMap _).expects(*).never()
     (renderer.setIBL _).expects(*, *, *).never()

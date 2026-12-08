@@ -37,6 +37,7 @@ rendering_flags:
   - --aa-max-depth
   - --camera-lookat
   - --camera-pos
+  - --caustics-intensity
   - --caustics-iterations
   - --caustics-photons
   - --cross-length

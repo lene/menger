@@ -21,6 +21,7 @@ import menger.common.Vector
 import menger.config.AnimationSpecificationSequence
 import menger.config.CrossConfig
 import menger.dsl.Ambient
+import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
@@ -445,6 +446,12 @@ class MengerCLIOptions(arguments: Seq[String])
     required = false, default = Some(0.7f), group = optixCausticsGroup,
     validate = a => a > 0.0f && a < 1.0f,
     descr = "PPM radius reduction factor (default: 0.7)"
+  )
+  val causticsIntensity: ScallopOption[Float] = opt[Float](
+    required = false, default = Some(Caustics.DefaultIntensity), group = optixCausticsGroup,
+    validate = Caustics.isValidIntensity,
+    descr = s"Factor the caustic radiance is scaled by, in (0, ${Caustics.MaxIntensity.toInt}] " +
+      s"(default: ${Caustics.DefaultIntensity})"
   )
 
   // Register validation rules from CliValidation trait

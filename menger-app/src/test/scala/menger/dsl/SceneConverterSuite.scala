@@ -23,6 +23,23 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
     val result = SceneConverter.convert(scene, fallbackCaustics)
     result.caustics should not be fallbackCaustics
 
+  it should "carry the intensity of the scene's caustics" in:
+    val scene = Scene(
+      Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics(intensity = 5f))
+    SceneConverter.convert(scene, fallbackCaustics).causticsIntensity shouldBe 5f
+
+  it should "use the fallback intensity for a scene without caustics" in:
+    val scene = Scene(Camera.Default, Sphere(Material.Glass))
+    SceneConverter.convert(scene, fallbackCaustics).causticsIntensity shouldBe 1f
+    SceneConverter.convert(scene, fallbackCaustics, fallbackCausticsIntensity = 3f)
+      .causticsIntensity shouldBe 3f
+
+  it should "prefer the scene's intensity over the fallback" in:
+    val scene = Scene(
+      Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics(intensity = 5f))
+    SceneConverter.convert(scene, fallbackCaustics, fallbackCausticsIntensity = 3f)
+      .causticsIntensity shouldBe 5f
+
   it should "include lights from the scene" in:
     val light = Directional(Vec3(1f, -1f, -1f))
     val scene = Scene(Camera.Default, Sphere(Material.Glass), List(light))

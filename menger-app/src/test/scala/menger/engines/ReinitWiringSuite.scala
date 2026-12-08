@@ -36,7 +36,8 @@ class ReinitWiringSuite extends AnyFlatSpec with Matchers with MockFactory:
     Camera.Default, List(Sphere(menger.dsl.Material.Glass)), envMap = Some(sky), ibl = Some(IBL())
   )
   private val caustics = CausticsConfig.Disabled
-  private val configs = SceneConverter.convert(aScene, caustics, _ => None)
+  private val configs =
+    SceneConverter.convert(aScene, caustics, _ => None, fallbackCausticsIntensity = 5f)
 
   private class AnimationUnderTest extends AnimationEngine(
     sceneFunction = _ => aScene,
@@ -75,6 +76,7 @@ class ReinitWiringSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setRenderConfig _).expects(RenderConfig.Default).once()
     (renderer.setDenoisingEnabled _).expects(false).once()
     (renderer.setCausticsConfig _).expects(caustics).once()
+    (renderer.setCausticsIntensity _).expects(configs.causticsIntensity).once()
 
   "WithAnimation.restoringAfter" should "set the sky and settings again after the renderer grew" in:
     val capacity = AtomicInteger(StartCapacity)

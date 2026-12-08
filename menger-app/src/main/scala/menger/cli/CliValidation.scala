@@ -35,6 +35,7 @@ trait CliValidation:
   protected def causticsIterations: ScallopOption[Int]
   protected def causticsRadius: ScallopOption[Float]
   protected def causticsAlpha: ScallopOption[Float]
+  protected def causticsIntensity: ScallopOption[Float]
   protected def headless: ScallopOption[Boolean]
   protected def saveName: ScallopOption[String]
   protected def freezeT: ScallopOption[Float]
@@ -124,6 +125,7 @@ trait CliValidation:
     requiresCausticsFlag("caustics-iterations", causticsIterations)
     requiresCausticsFlag("caustics-radius", causticsRadius)
     requiresCausticsFlag("caustics-alpha", causticsAlpha)
+    requiresCausticsFlag("caustics-intensity", causticsIntensity)
 
   private def validateAnimationSpecification(
     spec: AnimationSpecificationSequence, spongeTypes: Set[String]

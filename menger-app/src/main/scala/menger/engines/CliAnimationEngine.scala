@@ -74,7 +74,7 @@ class CliAnimationEngine(
     PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
     sceneConfigurator.configureCamera(renderer)
     renderer.setRenderConfig(renderConfig)
-    renderer.setCausticsConfig(config.caustics)
+    CausticsSetup(renderer, config.caustics, config.causticsIntensity)
     configureOutputMode(renderer)
     environment.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
     environment.fog.foreach(f => sceneConfigurator.setFog(renderer, f))

@@ -42,7 +42,7 @@ object ReinitRestore:
     val reinitialized = renderer.maxInstances != capacityBefore
     if reinitialized then
       settings.applyTo(renderer)
-      renderer.setCausticsConfig(configs.caustics)
+      CausticsSetup(renderer, configs.caustics, configs.causticsIntensity)
     val sky = IblSetup.applySky(
       renderer, textureDir, configs.envMap, None, 0f, appliedSky
     )

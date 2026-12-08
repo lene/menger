@@ -39,6 +39,15 @@
 
 ### Added
 
+- `Caustics.intensity` and `--caustics-intensity` (lene/menger#66; usability finding F69: "make
+  the caustics 5 times more intense" was answered with the photon count). The factor, default
+  1.0 (today's look) and in (0, 100], scales the caustic radiance before tone mapping, through
+  optix-jni 0.5.10's `setCausticsIntensity`; a value outside the range fails the scene (or the
+  command line) naming it. It is set again, with the caustics configuration, wherever a
+  reinitialized renderer gets it back (`CausticsSetup`). The manifest lists the field and the
+  DSL notes tell the agent that more photons are not more intensity. The CLI option, like the
+  other `--caustics-*` ones, needs `--caustics`.
+
 - `Material.Steel` and `Material.Ruby` presets (lene/menger#67; the scene agent used `Chrome` and a
   red-tinted `Glass` instead). `Steel` is the satin grey metal of the dimension ladder
   (`Material.metal(Color(0.62f, 0.64f, 0.67f))` with roughness 0.25), which now takes it from the

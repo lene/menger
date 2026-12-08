@@ -73,6 +73,7 @@ class InteractiveEngine(
     environment: EnvironmentConfig,
     renderConfig: menger.common.RenderConfig,
     caustics: menger.common.CausticsConfig,
+    causticsIntensity: Float,
     sceneConfigurator: SceneConfigurator,
     denoiseMode: DenoiseMode,
     accumulationFrames: Int,
@@ -84,6 +85,7 @@ class InteractiveEngine(
       environment = config.environment,
       renderConfig = config.render,
       caustics = config.caustics,
+      causticsIntensity = config.causticsIntensity,
       sceneConfigurator = SceneConfigurator(
         camera.position, camera.lookAt, camera.up, config.environment.lights.toArray,
         camera.horizontalFov
@@ -376,7 +378,7 @@ class InteractiveEngine(
   private def applyRendererState(renderer: io.github.lene.optix.OptiXRenderer): Unit =
     sceneConfigurator.configureLights(renderer)
     renderer.setRenderConfig(renderConfig)
-    renderer.setCausticsConfig(reloadable.get().caustics)
+    CausticsSetup(renderer, reloadable.get().caustics, reloadable.get().causticsIntensity)
     configureOutputMode(renderer)
     environment.background.foreach(sceneConfigurator.setBackgroundColor(renderer, _))
     environment.fog.foreach(sceneConfigurator.setFog(renderer, _))
@@ -498,7 +500,9 @@ class InteractiveEngine(
     * the previous state is restored and rebuilt. It used to clear the instances first, so a
     * failed build left a black window whose state claimed the new scene. */
   private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene): Unit =
-    val converted = Try(SceneConverter.convert(dslScene, reloadable.get().caustics))
+    val converted = Try(SceneConverter.convert(
+      dslScene, reloadable.get().caustics,
+      fallbackCausticsIntensity = reloadable.get().causticsIntensity))
     val checked = converted.flatMap { configs =>
       precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty))).map(_ => configs)
     }
@@ -543,6 +547,7 @@ class InteractiveEngine(
       ),
       renderConfig = configs.render.getOrElse(reloadable.get().renderConfig),
       caustics = configs.caustics,
+      causticsIntensity = configs.causticsIntensity,
       sceneConfigurator = SceneConfigurator(
         camera.position, camera.lookAt, camera.up, configs.lights.toArray,
         configs.camera.horizontalFov

@@ -69,9 +69,11 @@ object DslSemantics:
       "instead of a red-tinted Glass.",
     "Metals: `Material.Steel` instead of `Chrome` for a satin grey metal, less mirror-like " +
       "(menger#67).",
-    "Caustics has no intensity parameter (only `photonsPerIteration`, `iterations`, " +
-      "`initialRadius`, `radiusReduction`): more photons or iterations reduce noise, they do not make " +
-      "the caustics brighter (usability review 2026-10, session 3, F69). Caustics are only " +
+    "`Caustics.intensity` (default 1.0, range (0, 100]) scales the caustic radiance before " +
+      "tone mapping: use it, for example `intensity = 5f` for five times brighter, when the " +
+      "caustics should be stronger. More `photonsPerIteration` or `iterations` only reduce " +
+      "noise, they do NOT make the caustics brighter (usability review 2026-10, session 3, " +
+      "F69). Caustics are only " +
       "visible where a CURVED refracting surface (e.g. a glass Sphere) focuses light onto a " +
       "nearby diffuse surface: flat facets (polytopes, " +
       "sponges) only shift light and thin Film bends it hardly at all, so they give faint or " +

@@ -79,7 +79,9 @@ object FieldConstraints:
     ("Sun", "diameterDegrees") -> Bounds(None, Some(Sun.MaxDiameterDegrees.toDouble)),
     ("Caustics", "photonsPerIteration") ->
       Bounds.between(1d, CausticsConfig.MaxPhotonsPerIteration.toDouble),
-    ("Caustics", "iterations") -> Bounds.between(1d, CausticsConfig.MaxIterations.toDouble)
+    ("Caustics", "iterations") -> Bounds.between(1d, CausticsConfig.MaxIterations.toDouble),
+    ("Caustics", "intensity") -> Bounds.between(
+      java.lang.Float.MIN_NORMAL.toString.toDouble, Caustics.MaxIntensity.toDouble)
   )
 
   val products: List[ProductCap] = List(

@@ -248,6 +248,7 @@ menger-app --objects 'type=sphere:ior=1.5' --caustics \
 | `--caustics-iterations N` | 10 | PPM iterations (quality up, time up) |
 | `--caustics-radius F` | auto | Initial gather radius (auto-derived from scene geometry) |
 | `--caustics-alpha F` | 0.7 | Radius reduction factor per iteration |
+| `--caustics-intensity F` | 1.0 | Caustic brightness factor, in (0, 100]; more photons do not brighten, this does |
 
 The defaults are tuned for fast iteration, not visibility — at the default budget the caustic
 is present in the data but visually faint. For any image meant to *show* a caustic to a human,

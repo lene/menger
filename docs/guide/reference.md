@@ -121,6 +121,7 @@ with `Error: SceneConfig must provide objectSpecs`.
 --caustics-iterations <n>    Iterations (default: 10)
 --caustics-radius <f>        Initial gather radius (default: derived from scene geometry)
 --caustics-alpha <0-1>       Radius reduction factor (default: 0.7)
+--caustics-intensity <f>    Caustic brightness factor, (0, 100] (default: 1.0)
 ```
 
 #### Animation — CLI parameter sweep

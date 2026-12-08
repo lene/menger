@@ -790,15 +790,24 @@ Some(Caustics.Default)       // 100K photons, 10 iterations
 
 // Custom configuration
 Some(Caustics(
-  photons = 250000,
+  photonsPerIteration = 250000,
   iterations = 15,
-  radius = 0.08f,
-  alpha = 0.75f
+  initialRadius = Some(0.08f),
+  radiusReduction = 0.75f
 ))
+
+// Five times brighter caustics, same photon budget
+Some(Caustics(intensity = 5f))
 
 // Disabled
 None
 ```
+
+`intensity` (default `1.0f`, range above 0 up to 100) scales the caustic radiance before tone
+mapping: `intensity = 5f` makes the caustics five times brighter, `0.5f` half as bright. A value
+outside the range fails the scene with `Caustics.intensity must be in (0, 100]`. More
+`photonsPerIteration` or `iterations` only reduce the noise of the caustics; they do not make them
+brighter. On the command line it is `--caustics-intensity` (a scene's own `Caustics` wins).
 
 ### Fog
 

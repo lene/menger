@@ -785,6 +785,14 @@ test_frosted_glass_caustics() {
         --plane y:-2 --light point:0,10,0:500
 }
 
+test_caustics_intensity() {
+    echo "Caustics intensity (five times the unscaled caustic radiance):"
+    TIMEOUT=$CAUSTICS_TIMEOUT run_test "caustics intensity" \
+        --objects type=sphere:material=glass --caustics \
+        --caustics-photons 1000 --caustics-iterations 1 --caustics-intensity 5 \
+        --plane y:-2 --light point:0,10,0:500
+}
+
 test_torus_caustics() {
     echo "Torus caustics (mesh geometry):"
     # Renders the scene as-is (its baked HighQuality caustics). A CLI photon override is not
@@ -2007,6 +2015,7 @@ main() {
     test_dispersive_caustics
     test_mesh_receiver_caustics
     test_frosted_glass_caustics
+    test_caustics_intensity
     test_torus_caustics
     test_icosahedron_caustics
     test_caustics_ladder

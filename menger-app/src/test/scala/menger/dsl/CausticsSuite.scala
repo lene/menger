@@ -12,6 +12,7 @@ class CausticsSuite extends AnyFlatSpec with Matchers:
     caustics.iterations shouldBe 10
     caustics.initialRadius shouldBe None
     caustics.radiusReduction shouldBe 0.7f
+    caustics.intensity shouldBe 1.0f
 
   it should "map a None radius to the auto-derive sentinel" in:
     Caustics().toCausticsConfig.initialRadius shouldBe menger.common.CausticsConfig.AutoRadius
@@ -47,6 +48,28 @@ class CausticsSuite extends AnyFlatSpec with Matchers:
   it should "validate radiusReduction range" in:
     an[IllegalArgumentException] should be thrownBy Caustics(radiusReduction = 0f)
     an[IllegalArgumentException] should be thrownBy Caustics(radiusReduction = 1f)
+
+  it should "accept an intensity inside (0, 100], bounds included" in:
+    Caustics(intensity = 5f).intensity shouldBe 5f
+    Caustics(intensity = java.lang.Float.MIN_NORMAL).intensity shouldBe java.lang.Float.MIN_NORMAL
+    Caustics(intensity = 100f).intensity shouldBe 100f
+
+  it should "reject an intensity outside (0, 100], naming the range" in:
+    Seq(0f, -1f, 100.01f, Float.NaN, Float.PositiveInfinity).foreach: bad =>
+      val e = the[IllegalArgumentException] thrownBy Caustics(intensity = bad)
+      e.getMessage should include ("Caustics.intensity must be in (0, 100]")
+
+  it should "limit the intensity exactly as the renderer does" in:
+    val rendererMax = classOf[io.github.lene.optix.OptiXRenderer]
+      .getMethod("MaxCausticsIntensity").invoke(null)
+    Caustics.MaxIntensity shouldBe rendererMax
+
+  it should "export the intensity bounds to the manifest" in:
+    val bounds = FieldConstraints.fields(("Caustics", "intensity"))
+    bounds.admits(1d) shouldBe true
+    bounds.admits(100d) shouldBe true
+    bounds.admits(0d) shouldBe false
+    bounds.admits(100.5d) shouldBe false
 
   "Caustics.Disabled" should "have correct configuration" in:
     val caustics = Caustics.Disabled

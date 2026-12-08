@@ -3,6 +3,7 @@ package menger.config
 import menger.common.CausticsConfig
 import menger.common.RenderConfig
 import menger.dsl.Ambient
+import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 
 /**
@@ -17,6 +18,7 @@ import menger.dsl.DenoiseMode
  * @param execution runtime behavior (timeout, logging, etc.)
  * @param render rendering quality settings (antialiasing, ray depth, etc.)
  * @param caustics caustics rendering settings (experimental)
+ * @param causticsIntensity factor the caustic radiance is scaled by before tone mapping
  * @param ambient the ambient model to set; `None` keeps the renderer's own default
  */
 case class OptiXEngineConfig(
@@ -26,6 +28,7 @@ case class OptiXEngineConfig(
   execution: ExecutionConfig,
   render: RenderConfig = RenderConfig.Default,
   caustics: CausticsConfig = CausticsConfig.Disabled,
+  causticsIntensity: Float = Caustics.DefaultIntensity,
   cross: CrossConfig = CrossConfig.Disabled,
   denoiseMode: DenoiseMode = DenoiseMode.Off,
   accumulationFrames: Int = 1,
