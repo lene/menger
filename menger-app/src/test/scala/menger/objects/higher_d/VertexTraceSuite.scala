@@ -20,12 +20,13 @@ class VertexTraceSuite extends AnyFlatSpec with Matchers:
 
   "PerspectiveChain.trace" should "keep the position of project and the point it was given" in:
     val chain = PerspectiveChain[5](fifthDimensionStages)
-    val trace = chain.trace(point5D).get
+    val trace = chain.trace(point5D, point5D.toIndexedSeq).get
     trace.position shouldBe chain.project(point5D).get
-    trace.coordinates shouldBe point5D.toIndexedSeq
+    trace.viewCoordinates shouldBe point5D.toIndexedSeq
+    trace.objectCoordinates shouldBe point5D.toIndexedSeq
 
   it should "give the eye distance of the highest dimension first" in:
-    val trace = PerspectiveChain[5](fifthDimensionStages).trace(point5D).get
+    val trace = PerspectiveChain[5](fifthDimensionStages).trace(point5D, point5D.toIndexedSeq).get
     val firstFactor = (4f - 1f) / (4f - 0.5f)
     trace.eyeDistances(0) shouldBe (4f - 0.5f) +- Tolerance
     // the second stage sees w after the first stage's perspective factor
@@ -34,29 +35,32 @@ class VertexTraceSuite extends AnyFlatSpec with Matchers:
 
   it should "give one eye distance, eye minus w, for a 4D view" in:
     val trace = PerspectiveChain[4](Seq(Projection(3f, 1.5f)))
-      .trace(Vector[4](0.1f, 0.2f, 0.3f, 0.5f)).get
+      .trace(Vector[4](0.1f, 0.2f, 0.3f, 0.5f), IndexedSeq(0f)).get
     trace.eyeDistances shouldBe IndexedSeq(2.5f)
 
   it should "give no eye distance for a chain without stages" in:
-    PerspectiveChain[3](Seq.empty).trace(Vector[3](1f, 2f, 3f)).get.eyeDistances shouldBe empty
+    PerspectiveChain[3](Seq.empty)
+      .trace(Vector[3](1f, 2f, 3f), IndexedSeq(1f, 2f, 3f)).get.eyeDistances shouldBe empty
 
   it should "be none where any stage clips the point" in:
     val chain = PerspectiveChain[5](fifthDimensionStages)
-    chain.trace(Vector[5](0f, 0f, 0f, 0f, 4f)) shouldBe None
+    def trace(p: Vector[5]) = chain.trace(p, p.toIndexedSeq)
+    trace(Vector[5](0f, 0f, 0f, 0f, 4f)) shouldBe None
     // w = 4.5 is scaled by 3 / 4 to 3.375 at the first stage, past the second stage's eye 3
-    chain.trace(Vector[5](0f, 0f, 0f, 4.5f, 0f)) shouldBe None
-    chain.trace(Vector[5](0f, 0f, 0f, 3f, 0f)) should not be empty
+    trace(Vector[5](0f, 0f, 0f, 4.5f, 0f)) shouldBe None
+    trace(Vector[5](0f, 0f, 0f, 3f, 0f)) should not be empty
 
-  "LiftedProjection.trace" should "report the coordinates after the turns, lifted to its dimension" in:
+  "LiftedProjection.trace" should "report the own coordinates and those after the turns, lifted" in:
     val view = LiftedProjection(
       5, Seq((Plane(0, 3, 5), 90f)), fifthDimensionStages
     )
     val trace = view.trace(IndexedSeq(0.5f, 0f, 0f, 0f)).get
-    trace.coordinates.size shouldBe 5
+    trace.objectCoordinates shouldBe IndexedSeq(0.5f, 0f, 0f, 0f)
+    trace.viewCoordinates.size shouldBe 5
     // a quarter turn of x towards w
-    trace.coordinates(0) shouldBe 0f +- Tolerance
-    math.abs(trace.coordinates(3)) shouldBe 0.5f +- Tolerance
-    trace.eyeDistances(1) shouldBe (3f - trace.coordinates(3) * (3f / 4f)) +- Tolerance
+    trace.viewCoordinates(0) shouldBe 0f +- Tolerance
+    math.abs(trace.viewCoordinates(3)) shouldBe 0.5f +- Tolerance
+    trace.eyeDistances(1) shouldBe (3f - trace.viewCoordinates(3) * (3f / 4f)) +- Tolerance
     trace.position shouldBe view.project(IndexedSeq(0.5f, 0f, 0f, 0f)).get
 
   // eye 1.5: the tesseract of size 4 has vertices at w = +-2, two of its eight cells reach it
@@ -123,10 +127,10 @@ class VertexTraceSuite extends AnyFlatSpec with Matchers:
       Array(0, 1, 2, 3,  1, 4, 5, 2)
     )
     val trace = (c: IndexedSeq[Float]) =>
-      Some(VertexTrace(Vector[3](c(0), c(1), c(2)), c, IndexedSeq(c(0) + 1f)))
+      Some(VertexTrace(Vector[3](c(0), c(1), c(2)), c, c, IndexedSeq(c(0) + 1f)))
     val mesh = twoSquares.toColouredTriangleMesh(
       1f, IndexedSeq.fill(4)(1f), trace,
-      t => Color(t.coordinates(0) / 2f, t.coordinates(1), 0f, 1f), Vector.Zero[3]
+      t => Color(t.objectCoordinates(0) / 2f, t.objectCoordinates(1), 0f, 1f), Vector.Zero[3]
     )
     mesh.vertexStride shouldBe RgbaStride
     mesh.numVertices shouldBe 8
@@ -145,9 +149,14 @@ class VertexTraceSuite extends AnyFlatSpec with Matchers:
       Array(0, 1, 2, 3,  1, 4, 5, 2)
     )
     val trace = (c: IndexedSeq[Float]) =>
-      Option.when(c(0) < 1.5f)(VertexTrace(Vector[3](c(0), c(1), c(2)), c, IndexedSeq(c(0))))
+      Option.when(c(0) < 1.5f)(VertexTrace(Vector[3](c(0), c(1), c(2)), c, c, IndexedSeq(c(0))))
     val mesh = twoSquares.toColouredTriangleMesh(
-      1f, IndexedSeq.fill(4)(1f), trace, _ => Color(1f, 1f, 1f, 1f), Vector.Zero[3]
+      1f, IndexedSeq.fill(4)(1f), trace,
+      t => Color(t.objectCoordinates(0) / 2f, t.objectCoordinates(1), 0.5f, 1f), Vector.Zero[3]
     )
     mesh.numVertices shouldBe 4
     mesh.numTriangles shouldBe 2
+    // the surviving face is the first one: its corners (0,0), (1,0), (1,1), (0,1) in order
+    (0 until 4).map(colourOfVertex(mesh, _)) shouldBe Seq(
+      Seq(0f, 0f, 0.5f, 1f), Seq(0.5f, 0f, 0.5f, 1f), Seq(0.5f, 1f, 0.5f, 1f), Seq(0f, 1f, 0.5f, 1f)
+    )

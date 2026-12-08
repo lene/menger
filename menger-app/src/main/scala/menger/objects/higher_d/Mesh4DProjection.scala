@@ -38,7 +38,7 @@ case class Mesh4DProjection(
     projection(rotation(vertex))
 
   override protected def traceVertex(vertex: Vector[4]): Option[VertexTrace] =
-    chain.trace(rotation(vertex))
+    chain.trace(rotation(vertex), vertex.toIndexedSeq)
 
   override protected def isClipped(vertex: Vector[4]): Boolean =
     rotation(vertex)(3) >= eyeW - PerspectiveChain.clipEpsilon

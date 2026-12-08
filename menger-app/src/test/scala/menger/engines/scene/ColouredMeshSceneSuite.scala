@@ -25,11 +25,16 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
   private val SixDimensions = 6
   private val SpecSize = 1.7f
 
-  private def byCoordinates(f: IndexedSeq[Float] => Color) =
-    Some(ColouringSpec.Coordinates(f))
+  private def byViewCoordinates(f: IndexedSeq[Float] => Color) =
+    Some(ColouringSpec.ViewCoordinates(f))
+
+  private def byObjectCoordinates(f: IndexedSeq[Float] => Color) =
+    Some(ColouringSpec.ObjectCoordinates(f))
 
   private def byEyeDistances(f: IndexedSeq[Float] => Color) =
     Some(ColouringSpec.EyeDistances(f))
+
+  private def unit(x: Float): Float = math.min(1f, math.max(0f, x))
 
   private def colours(mesh: TriangleMeshData): Seq[Seq[Float]] =
     mesh.vertices.grouped(Stride).map(_.drop(ColourOffset).toSeq).toSeq
@@ -39,11 +44,11 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
     case other => fail(s"expected a CPU mesh, got $other")
 
   // the tint of a vertex by its depth in w: w / size is in [-1, 1] as size is the circumradius
-  private def wTint(p: IndexedSeq[Float]): Color = Color(0.5f + p(3) / 2f, 0f, 1f, 0.25f)
+  private def wTint(p: IndexedSeq[Float]): Color = Color(unit(0.5f + p(3) / 2f), 0f, 1f, 0.25f)
 
   "A tesseract with a colouring" should "take the CPU path where it would take the GPU path" in:
     val plain = ObjectSpec("tesseract")
-    val coloured = plain.copy(colouring = byCoordinates(wTint))
+    val coloured = plain.copy(colouring = byViewCoordinates(wTint))
     MeshFactory.createUpload(plain) shouldBe a[MeshUploadPlan.Gpu4D]
     MeshFactory.needsCpuMesh(plain) shouldBe false
     MeshFactory.needsCpuMesh(coloured) shouldBe true
@@ -51,14 +56,14 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
 
   it should "have the triangles of the same tesseract without one" in:
     val plain = ObjectSpec("tesseract", size = SpecSize)
-    val coloured = cpuMesh(plain.copy(colouring = byCoordinates(wTint)))
+    val coloured = cpuMesh(plain.copy(colouring = byViewCoordinates(wTint)))
     val withoutColour = MeshFactory.create(plain)
     coloured.indices shouldBe withoutColour.indices
     coloured.numVertices shouldBe withoutColour.numVertices
 
   it should "colour a vertex the same whatever the size of the object" in:
-    val small = cpuMesh(ObjectSpec("tesseract", size = 1f, colouring = byCoordinates(wTint)))
-    val large = cpuMesh(ObjectSpec("tesseract", size = 3f, colouring = byCoordinates(wTint)))
+    val small = cpuMesh(ObjectSpec("tesseract", size = 1f, colouring = byViewCoordinates(wTint)))
+    val large = cpuMesh(ObjectSpec("tesseract", size = 3f, colouring = byViewCoordinates(wTint)))
     colours(large).zip(colours(small)).foreach { (a, b) =>
       a.zip(b).foreach((x, y) => x shouldBe y +- Tolerance)
     }
@@ -75,11 +80,11 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
     distances.distinct.size should be > 2
 
   it should "pass the user's alpha to the vertex, 0 transparent and 1 opaque" in:
-    val mesh = cpuMesh(ObjectSpec("tesseract", colouring = byCoordinates(wTint)))
+    val mesh = cpuMesh(ObjectSpec("tesseract", colouring = byViewCoordinates(wTint)))
     colours(mesh).foreach(_(3) shouldBe 0.25f)
 
-  it should "be given the coordinates of its dimension" in:
-    val sizes = byCoordinates(p => Color(p.size / ColourDivisor, 0f, 0f, 1f))
+  it should "give the view's coordinates one per dimension of the view" in:
+    val sizes = byViewCoordinates(p => Color(p.size / ColourDivisor, 0f, 0f, 1f))
     colours(cpuMesh(ObjectSpec("tesseract", colouring = sizes))).foreach(
       _.head shouldBe 4f / ColourDivisor
     )
@@ -87,6 +92,60 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
       "tesseract", projection = Some(ProjectionSpec(5)), colouring = sizes
     )
     colours(cpuMesh(lifted)).foreach(_.head shouldBe 5f / ColourDivisor)
+
+  it should "give the object's own coordinates, 4 of them even in a 5D view" in:
+    val sizes = byObjectCoordinates(p => Color(p.size / ColourDivisor, 0f, 0f, 1f))
+    val lifted = ObjectSpec(
+      "tesseract", projection = Some(ProjectionSpec(5)), colouring = sizes
+    )
+    colours(cpuMesh(lifted)).foreach(_.head shouldBe 4f / ColourDivisor)
+
+  it should "paint the object-frame colours on the object, so a turn moves them with it" in:
+    // x / size + 0.5 is 0 or 1 at the vertices: the colour of a vertex is its own x
+    val painted = ObjectSpec("tesseract", colouring = byObjectCoordinates(p =>
+      Color(unit(p(0) + 0.5f), 0f, 0f, 1f)))
+    val turned = painted.copy(projection = Some(Projection4DSpec(rotXW = 33f, rotYW = 21f)))
+    // the same vertices in the same order, whatever the turn: the colours are the same
+    colours(cpuMesh(turned)) shouldBe colours(cpuMesh(painted))
+    // the view-frame colours are not: they follow the turned coordinates
+    val fixed = painted.copy(colouring = byViewCoordinates(p => Color(unit(p(0) + 0.5f), 0f, 0f, 1f)))
+    colours(cpuMesh(fixed.copy(projection = turned.projection))) should not be
+      colours(cpuMesh(fixed))
+
+  it should "see the object-frame coordinates in units of size, +-0.5 at the vertices" in:
+    val spec = ObjectSpec(
+      "tesseract", size = SpecSize, projection = Some(Projection4DSpec(rotXW = 17f)),
+      colouring = byObjectCoordinates(p =>
+        Color(unit(p(0) + 0.5f), unit(p(3) + 0.5f), 0f, 1f))
+    )
+    colours(cpuMesh(spec)).foreach { colour =>
+      colour.take(2).foreach(c => math.min(c, 1f - c) shouldBe 0f +- Tolerance)
+    }
+
+  "A colouring that fails" should "name the object, the kind and the argument" in:
+    val spec = ObjectSpec(
+      "tesseract", size = 2f, colouring = byViewCoordinates(p => Color(p(3) * 9f, 0f, 0f, 1f))
+    )
+    val message = intercept[menger.common.ConfigurationException](MeshFactory.create(spec))
+      .getMessage
+    message should include("colouring of tesseract (viewCoordinates)")
+    message should include("p=(")
+
+  it should "name an index past the end of the argument" in:
+    val spec = ObjectSpec(
+      "tesseract", colouring = byObjectCoordinates(p => Color(p(4), 0f, 0f, 1f))
+    )
+    val message = intercept[menger.common.ConfigurationException](MeshFactory.create(spec))
+      .getMessage
+    message should include("colouring of tesseract (objectCoordinates)")
+    message should include("(4 values)")
+
+  it should "name a colour that is not a number" in:
+    val spec = ObjectSpec(
+      "tesseract", colouring = byViewCoordinates(_ => Color(Float.NaN, 0f, 0f, 1f))
+    )
+    intercept[menger.common.ConfigurationException](MeshFactory.create(spec)).getMessage should
+      include("colouring of tesseract")
 
   "A coloured n-sponge" should "be given the eye distance of every stage, the highest dimension first" in:
     val view = ProjectionSpec(SixDimensions, eye = 4f, screen = 1f)
@@ -114,7 +173,7 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
   it should "colour the hole caps of a fractional level too" in:
     val spec = ObjectSpec(
       "n-sponge", level = Some(1f), dimension = Some(5), projection = Some(ProjectionSpec(5)),
-      colouring = byCoordinates(_ => Color(0.5f, 0.5f, 0.5f, 1f))
+      colouring = byViewCoordinates(_ => Color(0.5f, 0.5f, 0.5f, 1f))
     )
     val caps = NdSpongeScene.triangleMesh(spec, holeCaps = true)
     caps.vertexStride shouldBe Stride
@@ -123,14 +182,14 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
   "A hypercube with a colouring" should "be coloured through its view, as every other nD mesh" in:
     val spec = ObjectSpec(
       "n-cube", dimension = Some(5), projection = Some(ProjectionSpec(5)),
-      colouring = byCoordinates(p => Color(0.5f + p(4) / 2f, 0f, 0f, 1f))
+      colouring = byViewCoordinates(p => Color(unit(0.5f + p(4) / 2f), 0f, 0f, 1f))
     )
     val mesh = MeshFactory.create(spec)
     mesh.vertexStride shouldBe Stride
     colours(mesh).map(_.head).distinct.size should be > 1
 
   "A spec with a colouring" should "never be updated in place" in:
-    val coloured = ObjectSpec("tesseract", colouring = byCoordinates(wTint))
+    val coloured = ObjectSpec("tesseract", colouring = byViewCoordinates(wTint))
     val turned = coloured.copy(projection = Some(Projection4DSpec(rotXW = 42f)))
     TrackedMesh4D.canUpdateInPlace(List(coloured), List(turned)) shouldBe false
     val plain = ObjectSpec("tesseract")

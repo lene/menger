@@ -33,6 +33,17 @@ class FrameChangeSuite extends AnyFlatSpec with Matchers:
     val deeper = sponge.copy(level = Some(3f))
     FrameChange.classify(Some(geometry()), geometry(List(deeper))) shouldBe FrameChange.Rebuild
 
+  // menger#192: a colouring holds a function, which compares by reference.
+  it should "leave a frame whose coloured object uses the same colouring instance alone" in:
+    val colouring = menger.dsl.Colouring.eyeDistances(_ => menger.dsl.Color.White)
+    def frame = geometry(List(menger.dsl.Tesseract(colouring = Some(colouring)).toObjectSpec))
+    FrameChange.classify(Some(frame), frame) shouldBe FrameChange.Unchanged
+
+  it should "rebuild a frame whose coloured object has a colouring made anew" in:
+    def frame = geometry(List(menger.dsl.Tesseract(colouring =
+      Some(menger.dsl.Colouring.eyeDistances(_ => menger.dsl.Color.White))).toObjectSpec))
+    FrameChange.classify(Some(frame), frame) shouldBe FrameChange.Rebuild
+
   it should "rebuild when an object is added or removed" in:
     FrameChange.classify(Some(geometry()), geometry(List(sponge, sponge))) shouldBe
       FrameChange.Rebuild

@@ -1285,7 +1285,7 @@ test_t_animation() {
     # A per-vertex colouring of a projected nD object (menger#192): a tesseract coloured by w
     # (the CPU projection, since the colour has no GPU path) and a 5D sponge coloured by its eye
     # distance at the two down-projections, d(0) and d(1).
-    run_test "DSL ColouredTesseract (coordinates colouring, w red to blue)" \
+    run_test "DSL ColouredTesseract (view and object coordinates colourings)" \
         --scene examples.dsl.ColouredTesseract
     run_test "DSL ColouredPenteractSponge (eye distance colouring, two stages)" \
         --scene examples.dsl.ColouredPenteractSponge

@@ -241,8 +241,9 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
         |    objects = List(
-        |      Tesseract(colouring = Some(Colouring.coordinates(p => Color(0.5f, 0.5f, 0.5f, 1f)))),
+        |      Tesseract(colouring = Some(Colouring.objectCoordinates(p => Color(0.5f, 0.5f, 0.5f, 1f)))),
         |      Hypercube(5, colouring = Some(Colouring.eyeDistances(d => Color(0.2f, 0.4f, 0.6f)))),
+        |      Tesseract(colouring = Some(Colouring.viewCoordinates(p => Color(0.1f, 0.1f, 0.1f)))),
         |      Tesseract()
         |    ),
         |    lights  = List()
@@ -252,7 +253,45 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.Ok
     result.snapshots.head.objects.map(_.colouring) shouldBe
-      List(Some("coordinates"), Some("eyeDistances"), None)
+      List(Some("objectCoordinates"), Some("eyeDistances"), Some("viewCoordinates"), None)
+
+  // menger#192: the agent gets the error of a colouring that throws at validation, not at render
+  it should "find a colouring that computes a component outside [0, 1], naming object and argument" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object BadColouringScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(
+        |      Tesseract(colouring = Some(Colouring.viewCoordinates(p => Color(p(3) * 9f, 0f, 0f))))
+        |    ),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.LintFindings
+    result.findings.map(_.invariant) should contain(SceneValidator.ColouringInvariant)
+    result.messages.mkString(" ") should (
+      include("colouring of tesseract (viewCoordinates)") and include("p=(")
+    )
+
+  it should "find a colouring that indexes past the end of the coordinates of a sponge" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object BadSpongeColouringScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(
+        |      TesseractSponge(level = 2f, colouring = Some(Colouring.objectCoordinates(p => Color(p(4), 0f, 0f))))
+        |    ),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.LintFindings
+    result.messages.mkString(" ") should include("colouring of tesseract-sponge (objectCoordinates)")
 
   it should "refuse a Hypercube with a projection of fewer dimensions, naming both" in:
     val file = writeTempScene(

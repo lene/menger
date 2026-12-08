@@ -58,8 +58,9 @@ case class PerspectiveChain[N <: Int & Singleton](stages: Seq[Projection])(using
     }.map(toVector3)
 
   /** `project` that also reports the point as the first stage receives it and its eye distance
-    * at every stage (menger#192); `None` where `project` is. */
-  def trace(point: Vector[N]): Option[VertexTrace] =
+    * at every stage (menger#192); `None` where `project` is. `objectCoordinates` is the point
+    * in the object's own frame, which the trace carries along. */
+  def trace(point: Vector[N], objectCoordinates: IndexedSeq[Float]): Option[VertexTrace] =
     val received = point.toIndexedSeq
     val start = Option((received, IndexedSeq.empty[Float]))
     stages.foldLeft(start) { (state, stage) =>
@@ -69,7 +70,7 @@ case class PerspectiveChain[N <: Int & Singleton](stages: Seq[Projection])(using
           (PerspectiveChain.dropLast(coordinates, stage),
             distances :+ PerspectiveChain.eyeDistance(coordinates, stage))
         )
-    }.map((projected, distances) => VertexTrace(toVector3(projected), received, distances))
+    }.map((projected, distances) => VertexTrace(toVector3(projected), objectCoordinates, received, distances))
 
   private def toVector3(coordinates: IndexedSeq[Float]): Vector[3] = Vector[3](coordinates*)
 

@@ -438,14 +438,20 @@ Tesseract(
 and alpha and is interpolated across each face (alpha 0 is transparent, 1 opaque; every component
 of the `Color` is in [0, 1], so a colouring darkens or fades the material, never brightens it:
 use a light material). The IFS fractals (`Menger4D`, the gaskets) and the 3D objects have no
-`colouring` parameter. There are two constructors, both functions of the vertex's way through the
-projection, in units of the object's `size` (as the view's eye and screen are):
+`colouring` parameter. There are three constructors, all functions of the vertex's way through
+the projection, in units of the object's `size` (as the view's eye and screen are):
 
 ```scala
-// R, G, B from the vertex's coordinates before projection: p(0) x, p(1) y, p(2) z, p(3) w,
-// p(4) v, ... (a tesseract's w runs from about -1 to 1, whatever its size)
+// colours painted on the object, turning with it: p is the vertex in the object's own frame,
+// p(0) x, p(1) y, p(2) z, p(3) w, p(4) v, ... (a tesseract's w runs from about -1 to 1,
+// whatever its size)
 Tesseract(size = 1.8f, material = Some(Material.Matte),
-  colouring = Some(Colouring.coordinates(p => Color(0.5f - p(3) / 2f, 0.3f, 0.5f + p(3) / 2f))))
+  colouring = Some(Colouring.objectCoordinates(p => Color(0.5f + p(0), 0.5f + p(1), 0.5f + p(3)))))
+
+// colours fixed in space, the object turning through them: p is what the first projection
+// stage receives, after the view's rotations
+Tesseract(size = 1.8f, material = Some(Material.Matte),
+  colouring = Some(Colouring.viewCoordinates(p => Color(0.5f - p(3) / 2f, 0.3f, 0.5f + p(3) / 2f))))
 
 // from the eye distance at each down-projection: d(0) at the first projection applied (from the
 // highest dimension), d.last at the 4D to 3D projection
@@ -453,26 +459,54 @@ HypercubeSponge(5, 1f, material = Some(Material.Matte),
   colouring = Some(Colouring.eyeDistances(d => Color(1f - d(0) / 6f, 1f - d(1) / 6f, 0.6f))))
 ```
 
-- **Coordinates:** `p` is what the first projection stage receives, so after the view's rotations
-  (the colours change as the view turns) and the object's `scale`, before any projection. It has
-  one entry per dimension of the view: 4 for the default view of a 4D object, N for a
-  `ProjectionSpec(N)`, which also holds the zero coordinates a 4D object has beyond w.
-- **Eye distances:** the eye distance at a projection stage is that stage's eye minus the
-  coordinate the stage drops (`eye - w` for 4D to 3D, the `eyeW - depth` denominator of the
-  perspective factor), in units of `size` like the eye itself. `d` has one entry per stage,
-  `d(0)` the first stage applied, which drops the highest axis; a stage after the first sees
-  coordinates already scaled by the stages before. A vertex at or behind a stage's eye is not
-  drawn, so every `d` is positive; the nearer the eye, the smaller `d` and the more the stage
-  magnifies the vertex.
-- A `Color` outside [0, 1] throws when the vertex is coloured (building the mesh fails): clamp
-  what the function computes.
-- A colouring needs the CPU projection. An object with one is rebuilt, never moved in place,
-  whenever its view changes, so a rotating object is recoloured every frame, as a `Hypercube` or
-  `HypercubeSponge` already is; its vertices take 16 bytes more of GPU memory each.
+- **Object coordinates (`Colouring.objectCoordinates`):** `p` is the vertex in the object's own
+  frame: after the object's per-axis `scale`, before the view's rotations and any lift into a
+  higher dimension. It has the object's own dimension many entries (4 for a `Tesseract`, even in
+  a `ProjectionSpec(5)`, N for a `Hypercube(N)`), so `p(4)` of a tesseract is an error. The
+  colours stay on the object: they turn with it.
+- **View coordinates (`Colouring.viewCoordinates`):** `p` is what the first projection stage
+  receives, after the view's rotations (the colours change as the view turns) and the object's
+  `scale`, before any projection. It has one entry per dimension of the view: 4 for the default
+  view of a 4D object, N for a `ProjectionSpec(N)`, which also holds the zero coordinates a 4D
+  object has beyond w.
+- **Eye distances (`Colouring.eyeDistances`):** the eye distance at a projection stage is that
+  stage's eye minus the coordinate the stage drops (`eye - w` for 4D to 3D, the `eyeW - depth`
+  denominator of the perspective factor), in units of `size` like the eye itself. `d` has one
+  entry per stage, `d(0)` the first stage applied, which drops the highest axis; a stage after
+  the first sees coordinates already scaled by the stages before. A vertex at or behind a
+  stage's eye is not drawn, so every `d` is positive; the nearer the eye, the smaller `d` and
+  the more the stage magnifies the vertex.
+- **The function** must be pure. It runs once per face corner on the 4D polytopes,
+  `TesseractSponge` and `Hypercube` (the faces do not share their corners there), once per vertex
+  on `HypercubeSponge`. It is not given a vertex index; memoise per vertex yourself if it is
+  expensive.
+- **Errors:** a `Color` outside [0, 1] or not a number, or an index past the end of `p`, fails
+  the build of the mesh with the object, the constructor and the argument in the message, for
+  example `colouring of tesseract (objectCoordinates): ... at p=(0.5, 0.5, -0.5, 0.5) (4
+  values)`. The scene validator builds a coloured object at the sampled times and reports the
+  same message as a `colouring` finding (level 1 at most for a sponge). Clamp what the function
+  computes.
+- **Cost:** a colouring needs the CPU projection. An object with one is rebuilt, never moved in
+  place, whenever its view changes, so a rotating object is recoloured every frame, as a
+  `Hypercube` or `HypercubeSponge` already is, and one coloured object takes every 4D object of
+  the scene off the GPU fast path (a rotation rebuilds the scene). Its vertices take 16 bytes
+  more of GPU memory each. With `edgeRadius`, only the faces are coloured: the edge tubes use
+  the edge material.
+- **Animations:** a frame in which nothing about the object changed (a camera flight) is not
+  rebuilt only if its colouring is the same instance as in the previous frame, because a
+  function is compared by reference. Define it once, outside the scene function:
+
+  ```scala
+  val colouring = Colouring.eyeDistances(d => Color(1f - d(0) / 6f, 0.4f, 0.6f))
+  def scene(t: Float): Scene = Scene(..., objects = List(Tesseract(colouring = Some(colouring))))
+  ```
+
+  A lambda written inside `scene(t)` is a new function every frame: that rebuilds the object
+  every frame.
 - The scene validator accepts a scene with a colouring; its snapshot records `colouring` as
-  `"coordinates"` or `"eyeDistances"`, not the function.
-- Examples: `ColouredTesseract` (w from red to blue) and `ColouredPenteractSponge`
-  (the eye distances of the two stages).
+  `"objectCoordinates"`, `"viewCoordinates"` or `"eyeDistances"`, not the function.
+- Examples: `ColouredTesseract` (a tesseract coloured by view coordinates beside one coloured by
+  object coordinates) and `ColouredPenteractSponge` (the eye distances of the two stages).
 
 **Hypercube (the cube of 4 to 8 dimensions):**
 

@@ -5,35 +5,52 @@ import scala.language.implicitConversions
 import menger.dsl._
 
 /**
- * Example: a tesseract coloured per vertex by its w coordinate (menger#192).
+ * Example: two tesseracts coloured per vertex (menger#192).
  *
- * `Colouring.coordinates` gives the colour function the vertex's coordinates before projection,
- * `p(0)` x to `p(3)` w, after the view's rotation and in units of the tesseract's `size`, so w
- * runs from about -1 to 1. The colour multiplies the material's: here a white matte one, so the
- * tesseract shows the colour itself, blue on the side near the eye (w towards the eye is
- * positive) and red on the far side, with the colours blending across each face.
+ * The colour function multiplies the material's colour: both have a white matte one, so each
+ * shows the colour itself, blending across every face.
+ *
+ * The left one is coloured by `Colouring.viewCoordinates`, the vertex's coordinates `p` as the
+ * projection receives them, after the view's rotation and in units of the tesseract's `size`:
+ * w runs from about -1 to 1, red on the far side (w towards the eye is positive) to blue on the
+ * near side, and the colours stay where they are in space as the tesseract turns through them.
+ *
+ * The right one is coloured by `Colouring.objectCoordinates`, the vertex in the tesseract's own
+ * frame before any rotation: x, y and z give red, green and blue, painted on the tesseract so
+ * that they turn with it.
  *
  * Usage: --scene examples.dsl.ColouredTesseract
  */
 object ColouredTesseract:
   private val wRange = 2f
   private val green = 0.35f
-  private val size = 1.8f
+  private val size = 1.5f
+  private val offset = 1.7f
+  // an own-frame coordinate is in -0.5 to 0.5 in units of size
+  private val unitCentre = 0.5f
 
   private def unit(x: Float): Float = math.min(1f, math.max(0f, x))
 
   // 0 at w = -1 and 1 at w = 1
   private def nearness(w: Float): Float = unit((w + 1f) / wRange)
 
-  val colouring = Colouring.coordinates(p =>
+  val byDepth = Colouring.viewCoordinates(p =>
     Color(1f - nearness(p(3)), green, nearness(p(3)), 1f)
   )
 
+  val painted = Colouring.objectCoordinates(p =>
+    Color(unit(p(0) + unitCentre), unit(p(1) + unitCentre), unit(p(2) + unitCentre), 1f)
+  )
+
+  private val material = Some(Material.Matte.copy(color = Color.White))
+
   val scene = Scene(
-    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+    camera = Camera(position = (0f, 2f, 6.5f), lookAt = (0f, 0f, 0f)),
     objects = List(
-      Tesseract(material = Some(Material.Matte.copy(color = Color.White)), size = size,
-        colouring = Some(colouring))
+      Tesseract(pos = Vec3(-offset, 0f, 0f), material = material, size = size,
+        colouring = Some(byDepth)),
+      Tesseract(pos = Vec3(offset, 0f, 0f), material = material, size = size,
+        colouring = Some(painted))
     ),
     lights = List(
       Directional(direction = (1f, -1f, -1f), intensity = 1.5f),

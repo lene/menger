@@ -54,12 +54,13 @@ final case class IndexedMeshN(dimension: Int, vertices: Array[Float], quads: Arr
     project: IndexedSeq[Float] => Option[Vector[3]],
     center: Vector[3]
   ): TriangleMeshData =
-    val projected = projectedVertices(size, scales, project)
+    val projected = projectedVertices(size, scales, (_, coordinates) => project(coordinates))
     triangulated(projected, keptFaces(projected), center)
 
   /** The same triangles with a colour per vertex from `colourOf` (menger#192): a stride-12
     * mesh. `trace` is `project` with the vertex's way through the view; a vertex is traced and
-    * coloured once, however many faces use it. */
+    * coloured once, however many faces use it, and only its position and four colour floats are
+    * kept. */
   def toColouredTriangleMesh(
     size: Float,
     scales: IndexedSeq[Float],
@@ -67,24 +68,39 @@ final case class IndexedMeshN(dimension: Int, vertices: Array[Float], quads: Arr
     colourOf: VertexTrace => Color,
     center: Vector[3]
   ): TriangleMeshData =
-    val traced = projectedVertices(size, scales, trace)
-    val projected = traced.map(_.map(_.position))
+    val components = TriangleMeshData.ColourComponents
+    val vertexColours = new Array[Float](vertexCount * components)
+    val projected = projectedVertices(size, scales, (vertex, coordinates) =>
+      trace(coordinates).map { traced =>
+        val _ = colourOf(traced).toRGBAArray.copyToArray(vertexColours, vertex * components)
+        traced.position
+      }
+    )
     val kept = keptFaces(projected)
-    if kept.isEmpty then triangulated(projected, kept, center)
+    val mesh = triangulated(projected, kept, center)
+    if kept.isEmpty then mesh
     else
-      val colours = traced.map(_.map(colourOf(_).toRGBAArray))
-      val perCorner = kept.flatMap(cornerIndices(_).flatMap(vertex => colours(vertex).toSeq.flatten))
-      TriangleMeshData.withColours(triangulated(projected, kept, center), perCorner.toArray)
+      val colours = new Array[Float](kept.size * IndexedMeshN.CornersPerFace * components)
+      kept.zipWithIndex.foreach { (face, slot) =>
+        cornerIndices(face).zipWithIndex.foreach { (vertex, corner) =>
+          System.arraycopy(
+            vertexColours, vertex * components,
+            colours, (slot * IndexedMeshN.CornersPerFace + corner) * components, components
+          )
+        }
+      }
+      TriangleMeshData.withColours(mesh, colours)
 
-  private def projectedVertices[A](
-    size: Float, scales: IndexedSeq[Float], project: IndexedSeq[Float] => Option[A]
-  ): Array[Option[A]] =
+  private def projectedVertices(
+    size: Float, scales: IndexedSeq[Float],
+    project: (Int, IndexedSeq[Float]) => Option[Vector[3]]
+  ): Array[Option[Vector[3]]] =
     require(
       scales.size == dimension,
       s"need one scale per axis: $dimension axes, got ${scales.size} scales"
     )
     Array.tabulate(vertexCount) { vertex =>
-      project(IndexedSeq.tabulate(dimension) { axis =>
+      project(vertex, IndexedSeq.tabulate(dimension) { axis =>
         vertices(vertex * dimension + axis) * size * scales(axis)
       })
     }

@@ -51,20 +51,33 @@
 - A user-defined colour per vertex of a projected nD object (Sprint 38 grid cell, lene/menger#192;
   scope decided by user 2026-12-06: "R = R(x, y, z, w...), G = G(x, y, z, ...), ..., A = A(x, y, z,
   w, ...) before projection. Add in eye distance for each downprojection as a separate way to
-  define a coloration"). `colouring = Some(Colouring.coordinates(p => Color(...)))` gives the
-  function the vertex's coordinates before projection (`p(0)` x ... `p(3)` w, `p(4)` v, ..., after
-  the view's rotations, in units of `size`); `Colouring.eyeDistances(d => Color(...))` gives it the
-  eye distance at each down-projection (`d(0)` at the first one applied, from the highest
-  dimension; a stage's eye minus the coordinate it drops, `eye - w` for 4D to 3D, in units of
-  `size`). The colour multiplies the material's colour and alpha, per vertex and interpolated
-  across a face (alpha 0 transparent, 1 opaque). `Tesseract`, the five other 4D polytopes,
-  `TesseractSponge`, `Hypercube` and `HypercubeSponge` take it; the IFS fractals and the 3D
-  objects have no `colouring` parameter. It forces the CPU projection (the GPU projection has no
-  per-vertex colour): the object is rebuilt, never moved in place, whenever its view changes, so
-  an animation recolours it every frame, and its mesh has 12 floats per vertex (`menger-common`
-  0.4.2, `optix-jni` 0.5.10). Scene snapshots record `colouring` as `"coordinates"` or
-  `"eyeDistances"`. New examples `ColouredTesseract` and `ColouredPenteractSponge`, with their
-  integration and manual tests.
+  define a coloration"; the coordinate frames decided 2026-12-08). `colouring =
+  Some(Colouring.objectCoordinates(p => Color(...)))` gives the function the vertex in the
+  object's own frame (`p(0)` x ... `p(3)` w, `p(4)` v, ..., after the object's `scale`, before the
+  view's rotations, in units of `size`, the object's own dimension many entries: the colours turn
+  with the object); `Colouring.viewCoordinates` gives it the coordinates as the first projection
+  stage receives them (after the view's rotations, one per dimension of the view: the colours stay
+  fixed in space); `Colouring.eyeDistances(d => Color(...))` gives it the eye distance at each
+  down-projection (`d(0)` at the first one applied, from the highest dimension; a stage's eye
+  minus the coordinate it drops, `eye - w` for 4D to 3D, in units of `size`). The colour
+  multiplies the material's colour and alpha, per vertex and interpolated across a face (alpha 0
+  transparent, 1 opaque). `Tesseract`, the five other 4D polytopes, `TesseractSponge`,
+  `Hypercube` and `HypercubeSponge` take it; the IFS fractals and the 3D objects have no
+  `colouring` parameter. The function must be pure and runs once per face corner (once per vertex
+  on `HypercubeSponge`); a component outside [0, 1], NaN or an index past the end of `p` fails the
+  mesh build with the object, the constructor and the argument in the message, and the scene
+  validator reports it as a `colouring` finding. It forces the CPU projection (the GPU projection
+  has no per-vertex colour): the object is rebuilt, never moved in place, whenever its view
+  changes, so an animation recolours it every frame, and **one coloured object takes every 4D
+  object of the scene off the GPU fast path** (a rotation rebuilds the scene). A frame whose
+  object did not change (a camera flight) is not rebuilt if the colouring is the same instance
+  every frame: define it once outside the scene function, a lambda created inside it counts as a
+  change. With `edgeRadius` only the faces are coloured. Its mesh has 12 floats per vertex
+  (`menger-common` 0.4.2, `optix-jni` 0.5.10). Scene snapshots record `colouring` as
+  `"objectCoordinates"`, `"viewCoordinates"` or `"eyeDistances"` (validator result schema 2.1.0);
+  the manifest is 4.1.0 (additive: the field and the `Colouring` constructors in the conventions).
+  menger-scene-agent regenerates its manifest and corpus. New examples `ColouredTesseract` and
+  `ColouredPenteractSponge`, with their integration and manual tests.
 
 - `Material.Steel` and `Material.Ruby` presets (lene/menger#67; the scene agent used `Chrome` and a
   red-tinted `Glass` instead). `Steel` is the satin grey metal of the dimension ladder

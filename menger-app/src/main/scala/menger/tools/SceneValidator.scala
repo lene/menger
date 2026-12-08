@@ -106,7 +106,9 @@ object SceneValidator extends LazyLogging:
   //        menger#163).
   // 2.0.0: snapshot objects carry `scale`, and the snapshot's `projection` has no `wScale`
   //        (breaking; menger#164).
-  val SchemaVersion = "2.0.0"
+  // 2.1.0: snapshot objects carry `colouring`, the kind of a vertex colouring (additive;
+  //        menger#192), and a `colouring` finding names a colouring that throws.
+  val SchemaVersion = "2.1.0"
 
   /** `messages` stays first-class and unchanged -- it is what the existing consumers read.
     * `findings`, `scene`, `schemaVersion`, `snapshots`, `cameraPath` and `loadError` are
@@ -302,7 +304,8 @@ object SceneValidator extends LazyLogging:
         val overBudget = costFindings(scene)
         if overBudget.nonEmpty then overBudget
         else geometricFindings(scene) ++ buildFindings(scene) ++ assetPathFindings(scene) ++
-          parametricSurfaceFindings(scene) ++ opaqueOnlyFindings(scene)
+          parametricSurfaceFindings(scene) ++ opaqueOnlyFindings(scene) ++
+          colouringFindings(scene)
     }.distinct
     val snapshots = evaluated.flatMap {
       case (t, Right(scene)) => SceneSnapshot.of(t, scene)
@@ -422,6 +425,27 @@ object SceneValidator extends LazyLogging:
   private def placementOf(spec: ObjectSpec): String = (spec.p0, spec.p1) match
     case (Some(p0), Some(p1)) => s"p0 $p0, p1 $p1"
     case _                    => s"pos (${spec.x}, ${spec.y}, ${spec.z})"
+
+  private[tools] val ColouringInvariant = "colouring"
+
+  /** The highest level a coloured sponge is probed at: level 1 has every kind of vertex a
+    * sponge has (the corners and the third points of each edge), and a probe must stay cheap at
+    * every sampled t of an animation. */
+  private val ColouringProbeMaxLevel = 1f
+
+  /** A colouring that throws (a component outside [0, 1] or not a number, an index past the end
+    * of its argument) is found here, not when the render window builds the mesh: the colouring
+    * of every coloured object is evaluated over the vertices of its mesh, at level 0 or 1 for a
+    * sponge. The mesh is built by the code the renderer uses, so the error is the one it would
+    * report (menger#192). */
+  private[tools] def colouringFindings(scene: Scene): List[InvariantFinding] =
+    given ProfilingConfig = ProfilingConfig.disabled
+    sceneObjectSpecs(scene).filter(_.colouring.isDefined).flatMap { spec =>
+      val probe = spec.copy(level = spec.level.map(l => math.min(l.floor, ColouringProbeMaxLevel)))
+      Try(MeshFactory.create(probe)).failed.toOption.map(error =>
+        InvariantFinding(ColouringInvariant, Option(error.getMessage).getOrElse(error.toString))
+      )
+    }
 
   private val BuildInvariant = "scene-build"
 

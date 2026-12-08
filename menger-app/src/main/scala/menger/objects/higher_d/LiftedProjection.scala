@@ -11,7 +11,7 @@ final class LiftedProjection private (
   val dimension: Int,
   projectLifted: IndexedSeq[Float] => Vector[3],
   clipLifted: IndexedSeq[Float] => Option[Vector[3]],
-  traceLifted: IndexedSeq[Float] => Option[VertexTrace]
+  traceLifted: (IndexedSeq[Float], IndexedSeq[Float]) => Option[VertexTrace]
 ):
 
   /** Unclipped, like `Projection.apply`: a point at or behind a stage's eye is not valid. */
@@ -26,10 +26,10 @@ final class LiftedProjection private (
   def project(coordinates: IndexedSeq[Float]): Option[Vector[3]] =
     clipLifted(LiftedProjection.lift(coordinates, dimension))
 
-  /** `project`, with the turned coordinates and the eye distance of every stage (menger#192);
-    * the coordinates have `dimension` entries. */
+  /** `project`, with the point as given (the object's own coordinates), the turned coordinates
+    * (`dimension` entries) and the eye distance of every stage (menger#192). */
   def trace(coordinates: IndexedSeq[Float]): Option[VertexTrace] =
-    traceLifted(LiftedProjection.lift(coordinates, dimension))
+    traceLifted(coordinates, LiftedProjection.lift(coordinates, dimension))
 
 object LiftedProjection:
   private val SourceDimension = 4
@@ -59,5 +59,5 @@ object LiftedProjection:
       dimension,
       lifted => chain(turned(lifted)),
       lifted => chain.project(turned(lifted)),
-      lifted => chain.trace(turned(lifted))
+      (own, lifted) => chain.trace(turned(lifted), own)
     )

@@ -103,3 +103,14 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
       (true, 1)
     attempt(safe, reaching) shouldBe (false, 0)
     attempt(reaching, safe) shouldBe (false, 0)
+
+  // menger#192: a coloured mesh is CPU-projected and has no slot to update either.
+  it should "not take the fast path for a coloured object, nor update anything" in:
+    val coloured = ObjectSpec(
+      objectType = "tesseract",
+      colouring = Some(menger.spec.ColouringSpec.EyeDistances(_ => menger.common.Color(1f, 1f, 1f, 1f)))
+    )
+    val turned = coloured.copy(projection = Some(Projection4DSpec(rotXW = 20f)))
+    attempt(coloured, turned) shouldBe (false, 0)
+    val plain = ObjectSpec(objectType = "tesseract")
+    attempt(plain, plain.copy(projection = Some(Projection4DSpec(rotXW = 20f)))) shouldBe (true, 1)

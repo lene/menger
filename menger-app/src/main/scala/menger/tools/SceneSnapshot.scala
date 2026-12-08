@@ -77,8 +77,8 @@ object SceneSnapshot:
     scale: Option[List[Float]] = None,
     // The n-sponge's k (HypercubeSponge.maxCentreCoordinates, menger#166).
     maxCentreCoordinates: Option[Int] = None,
-    // The kind of the object's vertex colouring, "coordinates" or "eyeDistances" (menger#192);
-    // the colour function itself is code and cannot be recorded.
+    // The kind of the object's vertex colouring, "objectCoordinates", "viewCoordinates" or
+    // "eyeDistances" (menger#192); the colour function itself is code and cannot be recorded.
     colouring: Option[String] = None
   ) derives ReadWriter
 

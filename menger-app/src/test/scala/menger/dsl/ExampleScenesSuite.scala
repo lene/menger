@@ -458,16 +458,19 @@ class ExampleScenesSuite extends AnyFlatSpec with Matchers:
     end.length shouldBe start.length
     start.zip(end).foreach((a, b) => a shouldBe b +- 1e-4f)
 
-  it should "load ColouredTesseract with a coordinates colouring, drawn as a coloured CPU mesh (menger#192)" in:
+  it should "load ColouredTesseract with a view and an object coordinates colouring, drawn as coloured CPU meshes (menger#192)" in:
     given ProfilingConfig = ProfilingConfig.disabled
     val scene = extractStaticScene(SceneLoader.load("examples.dsl.ColouredTesseract"))
-    val spec = scene.objects.head.toObjectSpec
-    spec.colouring.map(_.kind) shouldBe Some("coordinates")
-    val mesh = MeshFactory.create(spec)
-    mesh.vertexStride shouldBe menger.common.TriangleMeshData.VertexStrideWithColour
-    val reds = mesh.vertices.grouped(mesh.vertexStride).map(_(8)).toSeq
-    reds.min should be < 0.3f
-    reds.max should be > 0.7f
+    val specs = scene.objects.map(_.toObjectSpec)
+    specs.map(_.colouring.map(_.kind)) shouldBe
+      List(Some("viewCoordinates"), Some("objectCoordinates"))
+    specs.foreach { spec =>
+      val mesh = MeshFactory.create(spec)
+      mesh.vertexStride shouldBe menger.common.TriangleMeshData.VertexStrideWithColour
+      val reds = mesh.vertices.grouped(mesh.vertexStride).map(_(8)).toSeq
+      reds.min should be < 0.3f
+      reds.max should be > 0.7f
+    }
 
   it should "load ColouredPenteractSponge with an eye distances colouring, one distance per stage (menger#192)" in:
     given ProfilingConfig = ProfilingConfig.disabled
