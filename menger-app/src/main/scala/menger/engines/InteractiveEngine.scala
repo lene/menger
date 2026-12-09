@@ -143,11 +143,17 @@ class InteractiveEngine(
   // to. It returned to the first load's specs, undoing every reload.
   private val lastFileSpecs = new AtomicReference(objectSpecs)
 
+  // What the window holds of the 4D view, for the tests.
+  private[engines] def eyeWSteps: Int = interactive4DOffset.get().eyeWSteps
+  private[engines] def shownSpecs: Option[List[ObjectSpec]] = currentObjectSpecs.get()
+
   // Keyboard handler for 4D rotation (initialized in finalizeCreate)
   private val keyHandler = new AtomicReference[Option[OptiXKeyHandler]](None)
 
-  // Track if we have 4D objects (projected triangle mesh OR menger4d OR sierpinski4d OR hexadecachoron4d) that need rebuild on rotation
-  private lazy val has4DObjects: Boolean =
+  // Whether the scene shown has 4D objects (projected triangle mesh OR menger4d OR sierpinski4d
+  // OR hexadecachoron4d) that need a rebuild on rotation. Asked at every event, not once: a
+  // reload can change it, and Shift+drag was then ignored or rebuilt per drag event (menger#108).
+  private[engines] def has4DObjects: Boolean =
     currentObjectSpecs.get().exists(_.exists(spec => TypeRegistry.is4DFastPathType(spec.objectType)))
 
   /** Per-spec instanceId mapping for the instanced-4D (IFS) rotation fast path.

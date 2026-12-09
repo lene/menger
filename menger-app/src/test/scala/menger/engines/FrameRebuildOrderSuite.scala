@@ -12,8 +12,10 @@ import menger.config.TAnimationConfig
 import menger.dsl.Camera
 import menger.dsl.Scene
 import menger.dsl.Sphere
+import menger.objects.higher_d.RotationProjectionParameters
 import menger.optix.OptiXRendererWrapper
 import menger.spec.ObjectSpec
+import menger.spec.Projection4DSpec
 import org.scalamock.scalatest.MockFactory
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -62,9 +64,45 @@ class FrameRebuildOrderSuite extends AnyFlatSpec with Matchers with MockFactory:
 
     result.failed.get.getMessage should include("scene over budget")
 
-  private final class InteractiveRebuildFixture(held: OptiXRenderer)
-      extends InteractiveEngine(OptiXEngineConfig.Testing.copy(
-        scene = SceneConfig.multiObject(List(ObjectSpec("sphere"))))):
+  // menger#108: a reload changes what the window shows; Shift+drag follows what it shows now.
+  "InteractiveEngine.has4DObjects" should "follow a reload that adds 4D objects" in:
+    val engine = InteractiveRebuildFixture(renderer())
+    engine.has4DObjects shouldBe false
+
+    engine.adopt(List(ObjectSpec("tesseract")))
+
+    engine.has4DObjects shouldBe true
+
+  it should "follow a reload that removes them" in:
+    val engine = InteractiveRebuildFixture(renderer(), List(ObjectSpec("tesseract")))
+    engine.has4DObjects shouldBe true
+
+    engine.adopt(List(ObjectSpec("sphere")))
+
+    engine.has4DObjects shouldBe false
+
+  // menger#139: the window's Shift+scroll steps of eye-w are kept in the offset a reload applies
+  // to the file's new specs again, as its rotation is. The scene is over budget so that the
+  // rebuild of the event touches no renderer.
+  "InteractiveEngine.handleEvent" should "record a Shift+scroll step, which a reload keeps" in:
+    val tesseracts = List.fill(2)(ObjectSpec(objectType = "tesseract-sponge", level = Some(5f)))
+    val engine = InteractiveRebuildFixture(renderer(), tesseracts)
+    val eyeW = (e: InteractiveRebuildFixture) =>
+      e.shownSpecs.get.head.projection4D.getOrElse(Projection4DSpec.default).eyeW
+    val atStart = eyeW(engine)
+
+    engine.handleEvent(RotationProjectionParameters(0, 0, 0, eyeW = Some(65f)))
+    engine.eyeWSteps shouldBe 1
+    val scrolled = eyeW(engine)
+    scrolled should be > atStart
+
+    engine.adopt(tesseracts)
+    eyeW(engine) shouldBe scrolled
+
+  private final class InteractiveRebuildFixture(
+    held: OptiXRenderer, initial: List[ObjectSpec] = List(ObjectSpec("sphere"))
+  ) extends InteractiveEngine(
+      OptiXEngineConfig.Testing.copy(scene = SceneConfig.multiObject(initial))):
     override protected val rendererWrapper: OptiXRendererWrapper = wrapperAround(held)
 
     def adopt(specs: List[ObjectSpec]): Unit =
