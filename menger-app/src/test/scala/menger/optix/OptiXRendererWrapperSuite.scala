@@ -86,3 +86,14 @@ class OptiXRendererWrapperSuite extends AnyFlatSpec with Matchers with MockFacto
     val wrapper = wrapperWith(renderer)
     wrapper.renderer // force lazy creation so the renderer is cached
     wrapper.dispose()
+
+  // The native state of a renderer that initialized but is not available would leak: the wrapper
+  // never stored it, so nothing else could dispose it.
+  "renderer" should "dispose a renderer that initialized but is not available" in:
+    val half = mock[OptiXRenderer]
+    (half.initialize(_: Int)).expects(*).returning(true).once()
+    (half.ensureAvailable _).expects().throwing(OptiXNotAvailableException("unavailable")).once()
+    (half.dispose _).expects().once()
+    val wrapper = new OptiXRendererWrapper:
+      override protected def newRenderer: OptiXRenderer = half
+    an[OptiXNotAvailableException] should be thrownBy wrapper.renderer

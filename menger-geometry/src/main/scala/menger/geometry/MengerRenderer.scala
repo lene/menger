@@ -56,6 +56,12 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     registerCustomGeometry(ptxBytes, "__intersection__hexadecachoron4d", "__closesthit__hexadecachoron4d",
       "__closesthit__hexadecachoron4d_shadow", "__anyhit__hexadecachoron4d_shadow")
 
+  /** Registers the three 4D types now rather than at the first instance of each. Registration
+    * compiles the types' shader module, which takes seconds on a cold OptiX cache: done here it
+    * can happen before a window opens (menger#146) instead of on its first frame. */
+  def registerAllGeometryTypes(): Unit =
+    val _ = (menger4dType, sierpinski4dType, hexadecachoron4dType)
+
   // Immutable per-instance fields, kept so a projection update can rebuild the blob
   // (only eye/screen/rotation change per frame). lastWord is the struct's trailing
   // 4 bytes: dist_threshold (int) for menger4d, hit_bias (float bits) for the others.

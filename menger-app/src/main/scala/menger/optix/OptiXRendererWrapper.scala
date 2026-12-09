@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 import scala.jdk.OptionConverters._
+import scala.util.Failure
 import scala.util.Try
 
 import com.typesafe.scalalogging.LazyLogging
@@ -49,9 +50,16 @@ class OptiXRendererWrapper(maxInstances: Int = 64) extends LazyLogging with Auto
       logger.error(msg)
       Fail.environment(msg)
 
-    val r = MengerRenderer()
+    val r = newRenderer
     r.initialize(maxInstances)
-    r.ensureAvailable()  // Throws OptiXNotAvailableException on failure - caught by Main
+    // Throws OptiXNotAvailableException on failure - caught by Main. The renderer is not stored
+    // then, so nothing else would ever dispose its native state.
+    Try(r.ensureAvailable()).recoverWith { case failure =>
+      val _ = Try(r.dispose())
+      Failure(failure)
+    }.get
+
+  protected def newRenderer: OptiXRenderer = MengerRenderer()
 
   /** Renders a frame. `None` on failure — a failed render must not masquerade as a valid
     * (empty) frame. Robust to both the current pinned optix-jni (returns null on failure) and

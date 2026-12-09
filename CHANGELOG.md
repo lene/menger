@@ -461,6 +461,14 @@
 
 ### Fixed
 
+- A window no longer freezes on a cold start (lene/menger#146). The OptiX shaders (34-40 s on an
+  empty cache) were compiled by the first frame, on the window's GL thread, so the desktop showed
+  "not responding" and its dialog took the keyboard and mouse. They now compile before the window
+  opens, including the 4D types' module and the denoiser, and the terminal says so when that takes
+  more than a few seconds ("compiling the OptiX shaders (about 35 s on a cold cache)..."). A warm
+  cache prints nothing. Headless runs are unchanged. With OptiX's cache disabled or unwritable the
+  compile is paid twice, before the window and in it.
+
 - `sponge-recursive-ias` no longer draws the walls where two cubes touch (lene/menger#210, AD-39).
   It drew every face of its 20^level cubes, so face-adjacent cubes gave coincident faces (48 /
   1,344 / 29,952 at levels 1 / 2 / 3) that showed as pale line grids in glass. It now draws

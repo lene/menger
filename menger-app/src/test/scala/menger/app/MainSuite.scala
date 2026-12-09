@@ -2,11 +2,17 @@ package menger.app
 
 import scala.jdk.CollectionConverters._
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import menger.cli.MengerCLIOptions
+import menger.common.ImageSize
 import menger.engines.InteractiveEngine
 import menger.engines.PreviewEngine
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import org.slf4j.LoggerFactory
 
 class MainSuite extends AnyFlatSpec with Matchers:
 
@@ -209,3 +215,46 @@ class MainSuite extends AnyFlatSpec with Matchers:
       Seq("--objects", "type=sphere", "--headless", "--save-name", "warm-up-test.png"))
     Main.startWindow(options, () => steps += "warm-up", () => steps += "window")
     steps.toList shouldBe List("window")
+
+  // The wiring of launchInProcess: it opens the window through openWindow, whose default warm-up
+  // is the real one. Observed by what the warm-up logs, since it needs no display to run.
+  "openWindow" should "run the OptiX warm-up before it starts the window" in:
+    // the package's logger: the warm-up's own logger is its child and logs through it
+    val warmUpLog = LoggerFactory.getLogger("menger.optix") match
+      case logger: Logger => logger
+      case other => fail(s"expected a Logback logger, got ${other.getClass.getName}")
+    val appender = new ListAppender[ILoggingEvent]
+    val previousLevel = warmUpLog.getLevel
+    warmUpLog.setLevel(Level.DEBUG)
+    appender.start()
+    warmUpLog.addAppender(appender)
+    val seenWhenStarted = scala.collection.mutable.ListBuffer.empty[String]
+    try
+      val options = MengerCLIOptions(Seq("--objects", "type=sphere"))
+      Main.openWindow(
+        Main.createEngine(options), options,
+        start = () => seenWhenStarted ++= appender.list.asScala.map(_.getFormattedMessage)
+      )
+    finally
+      warmUpLog.detachAppender(appender)
+      warmUpLog.setLevel(previousLevel)
+    seenWhenStarted.exists(_.contains("OptiX warm-up")) shouldBe true
+
+  it should "warm up for the window's size, undenoised unless the engine denoises" in:
+    val warmedUp = scala.collection.mutable.ListBuffer.empty[(Boolean, ImageSize)]
+    val options = MengerCLIOptions(
+      Seq("--objects", "type=sphere", "--width", "320", "--height", "200"))
+    Main.openWindow(
+      Main.createEngine(options), options, start = () => (),
+      warmUp = (denoise, size) => warmedUp += ((denoise, size))
+    )
+    warmedUp.toList shouldBe List((false, ImageSize(320, 200)))
+
+  it should "warm up with denoising when the engine denoises its frames" in:
+    val warmedUp = scala.collection.mutable.ListBuffer.empty[Boolean]
+    val options = MengerCLIOptions(Seq("--objects", "type=sphere", "--denoise"))
+    Main.openWindow(
+      Main.createEngine(options), options, start = () => (),
+      warmUp = (denoise, _) => warmedUp += denoise
+    )
+    warmedUp.toList shouldBe List(true)

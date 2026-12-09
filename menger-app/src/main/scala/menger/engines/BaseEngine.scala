@@ -35,6 +35,8 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     * scene-build to honour render-quality flags such as `--gpu-project-4d`. */
   protected def renderConfig: RenderConfig
   protected def denoiseMode: DenoiseMode = DenoiseMode.Off
+  /** The denoising the engine's frames use: what a window's warm-up must prepare (menger#146). */
+  def framesDenoiseMode: DenoiseMode = denoiseMode
   protected def accumulationFrames: Int = 1
   // The ambient model to set; None leaves the renderer's own default (occlusion).
   protected def ambient: Option[Ambient] = None

@@ -17,6 +17,7 @@ import menger.cli.MengerCLIOptions
 import menger.cli.MengerExitException
 import menger.common.Const
 import menger.common.FogConfig
+import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.config.CameraConfig
@@ -29,6 +30,7 @@ import menger.config.TAnimationConfig
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.engines.AnimationEngine
+import menger.engines.BaseEngine
 import menger.engines.CliAnimationEngine
 import menger.engines.InteractiveEngine
 import menger.engines.PreviewEngine
@@ -124,19 +126,15 @@ object Main:
     val rendering = createEngine(opts)
     rendering match
       case app: ApplicationListener =>
-        // After the lock: the warm-up renders on the GPU the lock guards.
-        def openWindow(): Unit =
-          startWindow(
-            opts,
-            () => OptiXWarmUp.run(notice = System.err.println),
-            () => Lwjgl3Application(app, config)
-          )
+        // The warm-up runs inside the lock where there is one (the interactive window and the
+        // real-time preview); a batch engine holds none and renders on the GPU unlocked too.
+        def open(): Unit = openWindow(rendering, opts, () => Lwjgl3Application(app, config))
         acquireLockIfNeeded(rendering, opts) match
           case Some(Left(reason)) => reportRefusedAndExit(reason)
           case Some(Right(lock)) =>
-            try openWindow()
+            try open()
             finally lock.close()
-          case None => openWindow()
+          case None => open()
       case _ => Fail.internal("Engine must implement ApplicationListener")
 
   /** menger#146: the OptiX shaders compile in `warmUp`, before `start` opens the window -- done
@@ -147,6 +145,21 @@ object Main:
   def startWindow(opts: MengerCLIOptions, warmUp: () => Unit, start: () => Unit): Unit =
     if !opts.headless() then warmUp()
     start()
+
+  /** `launchInProcess`'s way to a window: the warm-up for `rendering`'s frames (its denoising,
+    * the window's size) and then `start`. The warm-up is a parameter only so a test can see what
+    * it was given; the default is the one that runs. */
+  def openWindow(
+    rendering: RenderEngine, opts: MengerCLIOptions, start: () => Unit,
+    warmUp: (Boolean, ImageSize) => Unit = warmUpOptiX
+  ): Unit =
+    val denoise = rendering match
+      case engine: BaseEngine => engine.framesDenoiseMode == DenoiseMode.Final
+      case _ => false
+    startWindow(opts, () => warmUp(denoise, ImageSize(opts.width(), opts.height())), start)
+
+  private def warmUpOptiX(denoise: Boolean, windowSize: ImageSize): Unit =
+    OptiXWarmUp.run(denoise, windowSize, notice = System.err.println)
 
   /** Reuses `SceneValidator`'s SA-AD-5 tagged-result JSON shape rather than inventing a second
     * "refused" contract -- one tagged-result vocabulary across the validation gauntlet and
