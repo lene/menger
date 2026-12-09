@@ -38,6 +38,7 @@ import menger.engines.SceneConverter
 import menger.engines.SceneFailure
 import menger.engines.VideoEngine
 import menger.failure.Fail
+import menger.optix.OptiXWarmUp
 import menger.scene.RestrictedClasspath
 import menger.tools.SceneValidator
 import org.slf4j.LoggerFactory
@@ -123,13 +124,29 @@ object Main:
     val rendering = createEngine(opts)
     rendering match
       case app: ApplicationListener =>
+        // After the lock: the warm-up renders on the GPU the lock guards.
+        def openWindow(): Unit =
+          startWindow(
+            opts,
+            () => OptiXWarmUp.run(notice = System.err.println),
+            () => Lwjgl3Application(app, config)
+          )
         acquireLockIfNeeded(rendering, opts) match
           case Some(Left(reason)) => reportRefusedAndExit(reason)
           case Some(Right(lock)) =>
-            try Lwjgl3Application(app, config)
+            try openWindow()
             finally lock.close()
-          case None => Lwjgl3Application(app, config)
+          case None => openWindow()
       case _ => Fail.internal("Engine must implement ApplicationListener")
+
+  /** menger#146: the OptiX shaders compile in `warmUp`, before `start` opens the window -- done
+    * on the window's GL thread, a cold compile (34-40 s) makes the desktop declare the window
+    * "not responding" and take its input. A headless run opens no visible window and is left
+    * as it was. Both steps are parameters so the order is unit-testable without a GPU or a
+    * display. */
+  def startWindow(opts: MengerCLIOptions, warmUp: () => Unit, start: () => Unit): Unit =
+    if !opts.headless() then warmUp()
+    start()
 
   /** Reuses `SceneValidator`'s SA-AD-5 tagged-result JSON shape rather than inventing a second
     * "refused" contract -- one tagged-result vocabulary across the validation gauntlet and

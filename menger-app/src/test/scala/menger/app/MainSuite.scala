@@ -195,3 +195,17 @@ class MainSuite extends AnyFlatSpec with Matchers:
     val json = Main.refusedResultJson("render lock already held: /tmp/menger-render.lock")
     json should include("\"refused\"")
     json should include("render lock already held: /tmp/menger-render.lock")
+
+  // menger#146: the shader compile must finish before the window opens, not on its GL thread.
+  "startWindow" should "warm up the renderer before the window opens" in:
+    val steps = scala.collection.mutable.ListBuffer.empty[String]
+    val options = MengerCLIOptions(Seq("--objects", "type=sphere"))
+    Main.startWindow(options, () => steps += "warm-up", () => steps += "window")
+    steps.toList shouldBe List("warm-up", "window")
+
+  it should "leave a headless run without a warm-up" in:
+    val steps = scala.collection.mutable.ListBuffer.empty[String]
+    val options = MengerCLIOptions(
+      Seq("--objects", "type=sphere", "--headless", "--save-name", "warm-up-test.png"))
+    Main.startWindow(options, () => steps += "warm-up", () => steps += "window")
+    steps.toList shouldBe List("window")
