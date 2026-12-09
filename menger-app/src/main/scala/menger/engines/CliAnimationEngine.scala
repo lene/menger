@@ -83,28 +83,40 @@ class CliAnimationEngine(
     environment.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
     environment.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
     // --env-map, as the single frame sets it (menger#139); the command line has no IBL option.
-    IblSetup.uploadEnvMap(renderer, textureDir, environment.envMap)
+    applyFirstSky(renderer, environment.envMap)
     GdxRuntime.setContinuousRendering(true)
+
+  // The command line has no IBL option: only the caustics and the env map are to be restored.
+  private val heldAfterReinitialize =
+    ReinitRestore.Held(config.caustics, environment.envMap, IblSetup.Lighting.Off)
+
+  // The clear wiped the planes too (real IAS instances, Sprint 36 H3.1), so they are re-added
+  // after every rebuild, not just at create(); a builder's reinitialize drops the lights.
+  private def configureAfterRebuild(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+    PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
+    sceneConfigurator.configureLights(renderer)
+    environment.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
+    environment.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
 
   /** Brings the renderer to the frame. A frame whose objects did not change (an animation that
     * holds still for a while) touches no instance (menger#86); a frame that failed to build is
     * never that base. A frame that cannot be built is logged and rendered with what the
     * renderer holds. */
-  private def prepareFrame(frame: Int, size: ImageSize): Unit =
+  private[engines] def prepareFrame(frame: Int, size: ImageSize): Unit =
     val animatedSpecs = baseSpecs.map(spec => animSpec.applyToSpec(spec, frame))
     val renderer = rendererWrapper.renderer
     configureOutputMode(renderer)
     val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
       animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
     if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
-      val rebuilt = FrameRebuild.run(
-        precheck = withinBudget(animatedSpecs, accumulationFrames),
-        clear = clearScene(renderer),
-        build = buildSceneFromSpecs(animatedSpecs, renderer),
-        // Planes are real IAS instances (Sprint 36 H3.1): the clear wiped them too, so they are
-        // re-added after every rebuild, not just at create().
-        configure = _ => PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
-      )
+      // A builder that grows the renderer drops what create() set: it is set again (menger#139).
+      val rebuilt = restoring(renderer, heldAfterReinitialize, engineFrameSettings)(_ => ()):
+        FrameRebuild.run(
+          precheck = withinBudget(animatedSpecs, accumulationFrames),
+          clear = clearScene(renderer),
+          build = buildSceneFromSpecs(animatedSpecs, renderer),
+          configure = _ => configureAfterRebuild(renderer)
+        )
       rebuilt.result.failed.foreach(e =>
         logger.error(FrameBuildFailure.message(s"frame $frame", e), e))
       lastGeometry.set(Option.when(rebuilt.result.isSuccess)(geometry))

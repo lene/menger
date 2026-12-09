@@ -2,6 +2,7 @@ package menger.engines
 
 import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.OptiXRenderer
+import menger.config.EnvironmentConfig
 import menger.config.IblSunExclusion
 import menger.engines.scene.TextureManager
 import menger.video.EnvMapVideo
@@ -67,15 +68,40 @@ object IblSetup extends LazyLogging:
       uploadEnvMaps(renderer, textureDir, envMap, envMapVideo, renderT)
     Some(wanted)
 
+  /** A scene's image-based lighting, whichever configuration it comes from: the animated
+    * engines hold `SceneConfigs`, the window and the CLI animation an `EnvironmentConfig`. An
+    * env-map video also sets it (off, unless asked for). */
+  final case class Lighting(
+    enabled: Boolean,
+    strength: Float,
+    samples: Int,
+    sunExclusion: Option[IblSunExclusion],
+    envMapVideo: Boolean
+  ):
+    def applyTo(renderer: OptiXRenderer): Unit =
+      if enabled || envMapVideo then
+        renderer.setIBL(enabled = enabled, strength = strength, samples = samples)
+        applySunExclusion(renderer, sunExclusion)
+
+  object Lighting:
+    /** For a path that has no lighting to set (the command line has no IBL option). */
+    val Off: Lighting = Lighting(
+      enabled = false, strength = 1f, samples = 1, sunExclusion = None, envMapVideo = false
+    )
+
+    def of(configs: SceneConverter.SceneConfigs): Lighting = Lighting(
+      configs.iblEnabled, configs.iblStrength, configs.iblSamples, configs.iblSunExclusion,
+      configs.envMapVideo.nonEmpty
+    )
+
+    def of(environment: EnvironmentConfig): Lighting = Lighting(
+      environment.iblEnabled, environment.iblStrength, environment.iblSamples,
+      environment.iblSunExclusion, environment.envMapVideo.nonEmpty
+    )
+
   /** The scene's image-based lighting; an env-map video also sets it (off, unless asked for). */
   def applySceneIBL(renderer: OptiXRenderer, configs: SceneConverter.SceneConfigs): Unit =
-    if configs.iblEnabled || configs.envMapVideo.nonEmpty then
-      renderer.setIBL(
-        enabled  = configs.iblEnabled,
-        strength = configs.iblStrength,
-        samples  = configs.iblSamples
-      )
-      applySunExclusion(renderer, configs.iblSunExclusion)
+    Lighting.of(configs).applyTo(renderer)
 
   /** The scene's env map and image-based lighting, as the animation export sets them. */
   def applyEnvironment(

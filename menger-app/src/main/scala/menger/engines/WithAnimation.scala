@@ -63,9 +63,6 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   // The geometry the renderer holds, after a frame that built it successfully (menger#86).
   private val lastGeometry: AtomicReference[Option[FrameChange.Geometry]] =
     new AtomicReference(None)
-  // The sky the renderer holds: set again only when a builder's reinitialize dropped it or the
-  // scene's env map changed, not on every rebuild (an HDR is re-read from disk), menger#198.
-  private val appliedSky: AtomicReference[Option[IblSetup.Sky]] = new AtomicReference(None)
   private val videoTextureState: AtomicReference[Option[WithAnimation.VideoTextureState]] =
     new AtomicReference(None)
   private val envMapVideoState: AtomicReference[Option[WithAnimation.EnvMapVideoState]] =
@@ -92,9 +89,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     configureOutputMode(renderer)
     PlaneConfigurer.configurePlanes(renderer, firstFrameConfigs.planes.toArray)
     // The static map first: an env-map video, set next, replaces it as the background.
-    appliedSky.set(IblSetup.applySky(
-      renderer, textureDir, firstFrameConfigs.envMap, None, 0f, appliedSky.get
-    ))
+    applyFirstSky(renderer, firstFrameConfigs.envMap)
     configureEnvMapVideoForFrame(
       firstFrameConfigs,
       firstSpecs,
@@ -161,41 +156,25 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     cameraState.applySceneCamera(renderer, configs.camera)
     cameraState.updateCameraAspectRatio(renderer, size)
 
-  private def frameSettingsFor(
-    configs: SceneConverter.SceneConfigs
-  ): ReinitRestore.FrameSettings =
-    ReinitRestore.FrameSettings(
-      configs.render.getOrElse(renderConfig),
-      denoiseModeFor(configs),
-      configs.accumulationFrames,
-      ambientFor(configs)
-    )
-
-  /** Runs `rebuild`, a build that may reinitialize the renderer (which drops the frame's
-    * settings, the caustics, the env map and the lighting, menger#198), then sets again what
-    * the reinitialize dropped. The capacity is read before the build: it is how the
-    * reinitialize is recognised. */
+  /** `rebuild` with what a reinitialize in it drops set again (`BaseEngine.restoring`), and the
+    * env-map video, which the renderer's recreation orphaned, uploaded into the new renderer. */
   private[engines] def restoringAfter[A](
     renderer: OptiXRenderer,
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
     t: Float
   )(rebuild: => A): A =
-    val capacityBefore = renderer.maxInstances
-    val result = rebuild
-    appliedSky.set(ReinitRestore.restore(
-      renderer, textureDir, configs, frameSettingsFor(configs), capacityBefore, appliedSky.get
-    ) { reinitialized =>
-      // The video's texture index belongs to the renderer that was recreated.
-      replaceEnvMapVideoState(
-        WithAnimation.envMapVideoStateAfter(envMapVideoState.get, reinitialized)
-      )
-      configureEnvMapVideoForFrame(configs, newSpecs, renderer, t).recover {
-        case e: Exception =>
-          logger.error(s"Failed to update environment-map video for t=$t: ${e.getMessage}", e)
-      }
-    })
-    result
+    restoring(renderer, ReinitRestore.Held.of(configs), frameSettingsFor(configs)) {
+      reinitialized =>
+        // The video's texture index belongs to the renderer that was recreated.
+        replaceEnvMapVideoState(
+          WithAnimation.envMapVideoStateAfter(envMapVideoState.get, reinitialized)
+        )
+        configureEnvMapVideoForFrame(configs, newSpecs, renderer, t).recover {
+          case e: Exception =>
+            logger.error(s"Failed to update environment-map video for t=$t: ${e.getMessage}", e)
+        }
+    }(rebuild)
 
   private def tryVideoFastPath(
     configs: SceneConverter.SceneConfigs,

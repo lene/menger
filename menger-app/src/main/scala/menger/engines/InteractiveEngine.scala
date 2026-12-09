@@ -67,7 +67,7 @@ class InteractiveEngine(
   override protected def textureDir: String = execution.textureDir
 
   /** Renderer-visible scene state F5's live reload swaps without touching the camera or 4D
-    * rotation state: everything `applyRendererState` sets, plus render/denoise/accumulation
+    * rotation state: everything `restoreRendererState` sets, plus render/denoise/accumulation
     * config and the lights baked into `SceneConfigurator`. `environment.envMap`/`envMapVideo`
     * are carried through unchanged across a reload -- re-uploading a changed environment map
     * isn't supported yet (see CHANGELOG). */
@@ -338,6 +338,7 @@ class InteractiveEngine(
       if withinBudget(objectSpecs, accumulationFrames).isSuccess
       then requiredMaxInstancesFor(objectSpecs)
       else execution.maxInstances
+    val capacityBefore = renderer.maxInstances
     val sized = Try:
       if requiredMax > execution.maxInstances then InstanceCapacity.grow(renderer, requiredMax)
     // Lights/planes/camera are configured AFTER the scene builds, not before. Some builders
@@ -355,8 +356,7 @@ class InteractiveEngine(
         Try {
           PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
           sceneConfigurator.configureCamera(renderer)
-          applyRendererState(renderer)
-          applyEnvironmentMaps(renderer)
+          restoreRendererState(renderer, capacityBefore, settingsChanged = true)
           if crossVisible.get then addCrossGeometry(renderer)
           finalizeCreate()
         }
@@ -373,36 +373,29 @@ class InteractiveEngine(
 
   override protected def eventsFor: Option[java.io.File] = watchScenePath
 
-  /** Renderer state a builder's `renderer.reinitialize` discards (TesseractEdgeSceneBuilder
-    * reinitializes when it needs more than 64 instances). Applied after the initial build and
-    * again after every rebuild -- a rebuild that skipped it lost the lights, so interactive 4D
-    * rotation of edge-rendered objects turned the scene dark (usability review 2026-09, F22). */
-  private def applyRendererState(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+  /** What a build leaves the renderer without or with stale values of: set by the one restore
+    * every engine uses ([[ReinitRestore]]) after the initial build and after every rebuild -- a
+    * rebuild that skipped it lost the lights, so interactive 4D rotation of edge-rendered
+    * objects turned the scene dark (usability review 2026-09, F22), and the sky of a live reload
+    * (menger#139). `settingsChanged` is a reload, which brings new values of the settings, the
+    * caustics and the lighting; otherwise they are set only if a builder's `reinitialize` (see
+    * `capacityBefore`) dropped them. The lights, background and fog are cheap and always set:
+    * the lights are the window's `SceneConfigurator`'s, which a reload replaces. */
+  private def restoreRendererState(
+    renderer: io.github.lene.optix.OptiXRenderer, capacityBefore: Int, settingsChanged: Boolean
+  ): Unit =
+    val firstSky = skyApplied.isEmpty
+    restoreAfterBuild(
+      renderer, ReinitRestore.Held.of(environment, reloadable.get().caustics),
+      engineFrameSettings, capacityBefore, force = settingsChanged
+    ) { reinitialized =>
+      // The video's texture is gone with the renderer that was recreated.
+      if reinitialized || firstSky then
+        IblSetup.uploadEnvMapVideo(renderer, textureDir, environment.envMapVideo, renderT)
+    }
     sceneConfigurator.configureLights(renderer)
-    renderer.setRenderConfig(renderConfig)
-    CausticsSetup(renderer, reloadable.get().caustics)
-    configureOutputMode(renderer)
     environment.background.foreach(sceneConfigurator.setBackgroundColor(renderer, _))
     environment.fog.foreach(sceneConfigurator.setFog(renderer, _))
-    if environment.iblEnabled then
-      renderer.setIBL(
-        enabled  = true,
-        strength = environment.iblStrength,
-        samples  = environment.iblSamples
-      )
-      IblSetup.applySunExclusion(renderer, environment.iblSunExclusion)
-
-  // The sky the renderer holds: set again only when a builder's reinitialize dropped it or the
-  // scene's env map changed, not on every rebuild (an HDR is re-read from disk).
-  private val appliedSky = new AtomicReference[Option[IblSetup.Sky]](None)
-
-  /** The sky: the env map and the env-map video. A builder's `renderer.reinitialize` drops it, and
-    * a live reload then rendered the scene without its sky (menger#139). */
-  private def applyEnvironmentMaps(renderer: io.github.lene.optix.OptiXRenderer): Unit =
-    appliedSky.set(IblSetup.applySky(
-      renderer, config.execution.textureDir, environment.envMap, environment.envMapVideo, renderT,
-      appliedSky.get
-    ))
 
   private def addCrossGeometry(renderer: io.github.lene.optix.OptiXRenderer): Unit =
     val length    = config.cross.length
@@ -517,13 +510,14 @@ class InteractiveEngine(
       case Success(configs) =>
         val previous = reloadPoint
         applyReloaded(configs)
-        rebuildScene() match
+        rebuildScene(settingsChanged = true) match
           case Success(_) =>
             applyFileCameraIfChanged(configs.camera)
             reloaded("scene", s"${configs.scene.objectSpecs.map(_.size).getOrElse(0)} object(s)")
           case Failure(e) =>
             restore(previous)
-            rebuildScene().failed.foreach(again => frameFailed("restoring the previous scene", again))
+            rebuildScene(settingsChanged = true).failed.foreach(again =>
+              frameFailed("restoring the previous scene", again))
             reloadFailed(file, SceneFailure.of(e).prefixed("the new scene did not build"))
         renderResources.markNeedsRender()
         GdxRuntime.requestRendering()
@@ -691,10 +685,11 @@ class InteractiveEngine(
     * its fast-path cache) as it was, and the configuring after the build is in the `Try` too.
     * Only the budget: a rotation or the cross changes no spec the builders refused before, and
     * their own check counts the edges, which is slow (the reload runs it, [[precheck]]). */
-  private[engines] def rebuildScene(): Try[Unit] =
+  private[engines] def rebuildScene(settingsChanged: Boolean = false): Try[Unit] =
     currentObjectSpecs.get() match
       case Some(specs) =>
         val renderer    = rendererWrapper.renderer
+        val capacityBefore = renderer.maxInstances
         val savedEye    = cameraController.currentEye
         val savedLookAt = cameraController.currentLookAt
         val savedUp     = cameraController.currentUp
@@ -709,8 +704,7 @@ class InteractiveEngine(
             // Planes are now real IAS instances (Sprint 36 H3.1) — clearAllInstances above
             // wiped them too, so they must be re-added on every rebuild, not just at create().
             PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
-            applyRendererState(renderer)
-            applyEnvironmentMaps(renderer)
+            restoreRendererState(renderer, capacityBefore, settingsChanged)
             if crossVisible.get then addCrossGeometry(renderer)
             cameraState.updateCamera(
               renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)

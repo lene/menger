@@ -211,3 +211,36 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setAmbient _).expects(*).never()
 
     ReinitRestore.FrameSettings(RenderConfig(), DenoiseMode.Off, 1, None).applyTo(renderer)
+
+  // menger#139: the window and the CLI animation hold an EnvironmentConfig, not SceneConfigs.
+  "ReinitRestore.Held" should "take the env map and the lighting of an EnvironmentConfig" in:
+    val cone = IblSunExclusion(menger.common.Vector[3](0f, 0.6f, 0.8f), 2f)
+    val environment = menger.config.EnvironmentConfig(
+      envMap = Some(sky), iblEnabled = true, iblStrength = 0.5f, iblSamples = 4,
+      iblSunExclusion = Some(cone)
+    )
+
+    ReinitRestore.Held.of(environment, caustics) shouldBe ReinitRestore.Held(
+      caustics, Some(sky), IblSetup.Lighting(true, 0.5f, 4, Some(cone), envMapVideo = false)
+    )
+
+  "ReinitRestore.restore" should "set the settings, caustics and lighting of a reload that did not reinitialize" in:
+    val scene = configs()
+    val renderer = rendererWithCapacity(StartCapacity)
+    (renderer.setRenderConfig _).expects(*).once()
+    (renderer.setDenoisingEnabled _).expects(*).once()
+    (renderer.setAccumulationFrames _).expects(*).once()
+    (renderer.setAmbient _).expects(*).once()
+    (renderer.setCausticsConfig _).expects(caustics.config).once()
+    (renderer.setCausticsIntensity _).expects(*).once()
+    (renderer.uploadTextureFromFile _).expects(*).never()
+    (renderer.setIBL _).expects(true, scene.iblStrength, scene.iblSamples).once()
+    (renderer.clearIBLSunExclusion _).expects().once()
+
+    ReinitRestore.restore(
+      renderer, ".", ReinitRestore.Held.of(scene), settings, StartCapacity,
+      appliedAt(StartCapacity), force = true
+    )(_ => ())
+
+  "IblSetup.Lighting.Off" should "set nothing" in:
+    IblSetup.Lighting.Off.applyTo(mock[OptiXRenderer])

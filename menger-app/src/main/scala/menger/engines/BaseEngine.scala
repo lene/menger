@@ -1,6 +1,7 @@
 package menger.engines
 
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 import scala.util.Failure
 import scala.util.Try
@@ -54,6 +55,60 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
 
   protected def applyAmbient(renderer: OptiXRenderer, model: Option[Ambient]): Unit =
     model.foreach(a => renderer.setAmbient(AmbientMapping.toModel(a)))
+
+  /** The settings a frame of `configs` sets before its build, for the engines whose scene
+    * brings its own per frame. */
+  protected def frameSettingsFor(
+    configs: SceneConverter.SceneConfigs
+  ): ReinitRestore.FrameSettings =
+    ReinitRestore.FrameSettings(
+      configs.render.getOrElse(renderConfig),
+      denoiseModeFor(configs),
+      configs.accumulationFrames,
+      ambientFor(configs)
+    )
+
+  /** The settings of an engine that has one set for all its frames (or until a reload). */
+  protected def engineFrameSettings: ReinitRestore.FrameSettings =
+    ReinitRestore.FrameSettings(renderConfig, denoiseMode, accumulationFrames, ambient)
+
+  // The sky the renderer holds: set again only when a builder's reinitialize dropped it or the
+  // scene's env map changed, not on every rebuild (an HDR is re-read from disk), menger#198.
+  private val appliedSky = new AtomicReference[Option[IblSetup.Sky]](None)
+
+  protected def skyApplied: Option[IblSetup.Sky] = appliedSky.get
+
+  /** The static env map of the first scene. An env-map video, set after it, replaces it as the
+    * background. */
+  protected def applyFirstSky(renderer: OptiXRenderer, envMap: Option[String]): Unit =
+    appliedSky.set(IblSetup.applySky(renderer, textureDir, envMap, None, 0f, appliedSky.get))
+
+  /** Sets what the renderer lost in a build that started with `capacityBefore` instances, or got
+    * new values of (`force`): the one way every engine does it, see [[ReinitRestore]]. */
+  protected def restoreAfterBuild(
+    renderer: OptiXRenderer,
+    held: ReinitRestore.Held,
+    settings: ReinitRestore.FrameSettings,
+    capacityBefore: Int,
+    force: Boolean = false
+  )(configureEnvMapVideo: Boolean => Unit): Unit =
+    appliedSky.set(ReinitRestore.restore(
+      renderer, textureDir, held, settings, capacityBefore, appliedSky.get, force
+    )(configureEnvMapVideo))
+
+  /** Runs `rebuild`, a build that may reinitialize the renderer (which drops the frame's
+    * settings, the caustics, the env map and the lighting, menger#198), then sets again what
+    * the reinitialize dropped. The capacity is read before the build: it is how the
+    * reinitialize is recognised. */
+  protected def restoring[A](
+    renderer: OptiXRenderer,
+    held: ReinitRestore.Held,
+    settings: ReinitRestore.FrameSettings
+  )(configureEnvMapVideo: Boolean => Unit)(rebuild: => A): A =
+    val capacityBefore = renderer.maxInstances
+    val result = rebuild
+    restoreAfterBuild(renderer, held, settings, capacityBefore)(configureEnvMapVideo)
+    result
 
   // Override in concrete engines that need auto-adjustment (e.g. InteractiveEngine)
   protected def computeEffectiveMaxInstances(builder: SceneBuilder, specs: List[ObjectSpec]): Int =

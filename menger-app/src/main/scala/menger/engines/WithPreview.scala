@@ -73,9 +73,6 @@ trait WithPreview extends RenderEngine with LazyLogging:
   private val lastPlanes = new AtomicReference[List[menger.config.PlaneConfig]](List.empty)
   // The geometry the renderer holds, after a frame that built it successfully (menger#86).
   private val lastGeometry = new AtomicReference[Option[FrameChange.Geometry]](None)
-  // The sky the renderer holds: set again only when a builder's reinitialize dropped it or the
-  // scene's env map changed, not on every rebuild (an HDR is re-read from disk), menger#198.
-  private val appliedSky = new AtomicReference[Option[IblSetup.Sky]](None)
   // Frames whose scene failed to build -- the window then shows the previous frame, so say so
   // in the title (menger#54).
   private val failedFrames = new AtomicInteger(0)
@@ -119,30 +116,14 @@ trait WithPreview extends RenderEngine with LazyLogging:
           f"render ${seconds(renderNanos)}%.1f s; ${HeapUsage.describe()}"
       )
 
-  private def frameSettingsFor(
-    configs: SceneConverter.SceneConfigs
-  ): ReinitRestore.FrameSettings =
-    ReinitRestore.FrameSettings(
-      configs.render.getOrElse(renderConfig),
-      denoiseModeFor(configs),
-      configs.accumulationFrames,
-      ambientFor(configs)
-    )
-
-  /** Runs `rebuild`, a build that may reinitialize the renderer (which drops the frame's
-    * settings, the caustics, the env map and the lighting, menger#198), then sets again what
-    * the reinitialize dropped. The capacity is read before the build: it is how the
-    * reinitialize is recognised. An env-map video is not played in the preview. */
+  /** `rebuild` with what a reinitialize in it drops set again (`BaseEngine.restoring`). An
+    * env-map video is not played in the preview. */
   private[engines] def restoringAfter[A](
     renderer: io.github.lene.optix.OptiXRenderer,
     configs: SceneConverter.SceneConfigs
   )(rebuild: => A): A =
-    val capacityBefore = renderer.maxInstances
-    val result = rebuild
-    appliedSky.set(ReinitRestore.restore(
-      renderer, textureDir, configs, frameSettingsFor(configs), capacityBefore, appliedSky.get
-    )(_ => ()))
-    result
+    restoring(renderer, ReinitRestore.Held.of(configs), frameSettingsFor(configs))(_ => ())(
+      rebuild)
 
   private def startT: Double = previewConfig.startT.toDouble
   private def endT: Double = previewConfig.endT.toDouble
@@ -243,9 +224,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
     PlaneConfigurer.configurePlanes(renderer, firstFrameConfigs.planes.toArray)
     // The sky and its lighting as the export renders them (menger#139); an env-map video is
     // not played in the preview.
-    appliedSky.set(IblSetup.applySky(
-      renderer, textureDir, firstFrameConfigs.envMap, None, 0f, appliedSky.get
-    ))
+    applyFirstSky(renderer, firstFrameConfigs.envMap)
     IblSetup.applySceneIBL(renderer, firstFrameConfigs)
     GdxRuntime.setContinuousRendering(false)
     updateTitle()
