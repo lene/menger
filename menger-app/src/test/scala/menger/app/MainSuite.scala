@@ -10,6 +10,7 @@ import menger.cli.MengerCLIOptions
 import menger.common.ImageSize
 import menger.engines.InteractiveEngine
 import menger.engines.PreviewEngine
+import menger.engines.scene.GPURequired
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import org.slf4j.LoggerFactory
@@ -216,9 +217,15 @@ class MainSuite extends AnyFlatSpec with Matchers:
     Main.startWindow(options, () => steps += "warm-up", () => steps += "window")
     steps.toList shouldBe List("window")
 
+  // Suites run in parallel and others (OptiXWarmUpSuite) log the same lines: only this thread's count.
+  private def ownMessages(appender: ListAppender[ILoggingEvent]): List[String] =
+    appender.list.asScala.toList
+      .filter(_.getThreadName == Thread.currentThread.getName)
+      .map(_.getFormattedMessage)
+
   // The wiring of launchInProcess: it opens the window through openWindow, whose default warm-up
   // is the real one. Observed by what the warm-up logs, since it needs no display to run.
-  "openWindow" should "run the OptiX warm-up before it starts the window" in:
+  "openWindow" should "run the OptiX warm-up before it starts the window" taggedAs GPURequired in:
     // the package's logger: the warm-up's own logger is its child and logs through it
     val warmUpLog = LoggerFactory.getLogger("menger.optix") match
       case logger: Logger => logger
@@ -233,7 +240,7 @@ class MainSuite extends AnyFlatSpec with Matchers:
       val options = MengerCLIOptions(Seq("--objects", "type=sphere"))
       Main.openWindow(
         Main.createEngine(options), options,
-        start = () => seenWhenStarted ++= appender.list.asScala.map(_.getFormattedMessage)
+        start = () => seenWhenStarted ++= ownMessages(appender)
       )
     finally
       warmUpLog.detachAppender(appender)

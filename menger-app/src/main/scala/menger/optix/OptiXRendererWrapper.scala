@@ -51,10 +51,12 @@ class OptiXRendererWrapper(maxInstances: Int = 64) extends LazyLogging with Auto
       Fail.environment(msg)
 
     val r = newRenderer
-    r.initialize(maxInstances)
     // Throws OptiXNotAvailableException on failure - caught by Main. The renderer is not stored
     // then, so nothing else would ever dispose its native state.
-    Try(r.ensureAvailable()).recoverWith { case failure =>
+    Try {
+      r.initialize(maxInstances)
+      r.ensureAvailable()
+    }.recoverWith { case failure =>
       val _ = Try(r.dispose())
       Failure(failure)
     }.get

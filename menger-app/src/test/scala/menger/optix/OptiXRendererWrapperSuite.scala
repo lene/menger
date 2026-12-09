@@ -97,3 +97,11 @@ class OptiXRendererWrapperSuite extends AnyFlatSpec with Matchers with MockFacto
     val wrapper = new OptiXRendererWrapper:
       override protected def newRenderer: OptiXRenderer = half
     an[OptiXNotAvailableException] should be thrownBy wrapper.renderer
+
+  it should "dispose a renderer whose initialization raised" in:
+    val broken = mock[OptiXRenderer]
+    (broken.initialize(_: Int)).expects(*).throwing(OptiXException("initialize failed")).once()
+    (broken.dispose _).expects().once()
+    val wrapper = new OptiXRendererWrapper:
+      override protected def newRenderer: OptiXRenderer = broken
+    an[OptiXException] should be thrownBy wrapper.renderer
