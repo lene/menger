@@ -52,9 +52,11 @@ trait LiveReload extends LazyLogging:
   protected def stopWatchingSceneFile(): Unit = fileWatcher.get().foreach(_.close())
 
   /** Everything that can refuse `specs` without touching the renderer: the scene budget and
-    * the builders' own checks. A reload that fails here leaves the current scene untouched. */
-  protected def precheck(specs: List[ObjectSpec]): Try[Unit] =
-    withinBudget(specs).flatMap { _ =>
+    * the builders' own checks, for a scene of `accumulation` frames per image (the candidate's:
+    * the engine still holds the previous scene's). A reload that fails here leaves the current
+    * scene untouched. */
+  protected def precheck(specs: List[ObjectSpec], accumulation: Int): Try[Unit] =
+    withinBudget(specs, accumulation).flatMap { _ =>
       BuildPrecheck.problems(specs)(using profilingConfig) match
         case Nil      => scala.util.Success(())
         case problems => scala.util.Failure(IllegalArgumentException(problems.mkString("; ")))

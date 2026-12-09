@@ -21,6 +21,7 @@ import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.dsl.ResourceLimits
+import menger.engines.scene.InstanceCapacity
 import menger.engines.scene.InstanceId
 import menger.engines.scene.Instanced4DSceneBuilder
 import menger.engines.scene.SceneBuilder
@@ -334,10 +335,11 @@ class InteractiveEngine(
     // edge tubes builds the mesh, and the build below refuses an over-budget scene anyway (a
     // level-5 sponge with edges took 9 GB to be refused, menger#132).
     val requiredMax =
-      if withinBudget(objectSpecs).isSuccess then requiredMaxInstancesFor(objectSpecs)
+      if withinBudget(objectSpecs, accumulationFrames).isSuccess
+      then requiredMaxInstancesFor(objectSpecs)
       else execution.maxInstances
-    if requiredMax > execution.maxInstances then
-      renderer.reinitialize(requiredMax)
+    val sized = Try:
+      if requiredMax > execution.maxInstances then InstanceCapacity.grow(renderer, requiredMax)
     // Lights/planes/camera are configured AFTER the scene builds, not before. Some builders
     // (TesseractEdgeSceneBuilder, for edge-heavy 4D objects) call renderer.reinitialize()
     // themselves when their own instance-count check exceeds 64 — reinitialize disposes and
@@ -347,7 +349,8 @@ class InteractiveEngine(
     // `--plane` was on the command line (Sprint 36 H2.1). Ordering after the build means
     // whichever reinitialize actually runs last — this one or a builder's — is always
     // followed by the plane/light/camera setup that has to survive it.
-    buildScene4DTrackedOrFallback(objectSpecs, renderer)
+    sized
+      .flatMap(_ => buildScene4DTrackedOrFallback(objectSpecs, renderer))
       .flatMap { _ =>
         Try {
           PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
@@ -506,7 +509,8 @@ class InteractiveEngine(
   private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene): Unit =
     val converted = Try(convertForReload(dslScene))
     val checked = converted.flatMap { configs =>
-      precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty))).map(_ => configs)
+      precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty)),
+        configs.accumulationFrames).map(_ => configs)
     }
     checked match
       case Failure(e) => reloadFailed(file, SceneFailure.of(e))
@@ -592,7 +596,7 @@ class InteractiveEngine(
     // This engine builds through its own 4D-tracking builders, not `buildSceneFromSpecs`, so
     // the scene budget is checked here too: an over-budget first scene opened the window and
     // ran it out of memory (found by the WP-F startup check, review 2026-10-14, menger#80).
-    building(specs)(buildTrackedOrFallback(specs, renderer))
+    building(specs, accumulationFrames)(buildTrackedOrFallback(specs, renderer))
 
   private def buildTrackedOrFallback(
     specs: List[ObjectSpec],

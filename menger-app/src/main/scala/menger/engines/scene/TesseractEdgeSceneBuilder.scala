@@ -126,7 +126,7 @@ class TesseractEdgeSceneBuilder(
     // 2026-09, F22). It also discards lights and render settings, which callers reapply.
     if maxInstances > renderer.maxInstances then
       logger.debug(s"Reinitializing renderer with maxInstances=$maxInstances")
-      renderer.reinitialize(maxInstances)
+      InstanceCapacity.grow(renderer, maxInstances)
 
     // Load textures
     val textureIndices = TextureManager.loadTextures(specs, renderer, textureDir)

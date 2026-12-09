@@ -80,7 +80,7 @@ class TriangleMeshSceneBuilder(
     // Edge tubes are one instance each: as in TesseractEdgeSceneBuilder, the renderer grows to
     // hold them; callers reapply lights and settings after a build.
     if specs.exists(MeshEdges3D.appliesTo) && maxInstances > renderer.maxInstances then
-      renderer.reinitialize(maxInstances)
+      InstanceCapacity.grow(renderer, maxInstances)
 
     // Load textures once
     val textureIndices = TextureManager.loadTextures(specs, renderer, textureDir)

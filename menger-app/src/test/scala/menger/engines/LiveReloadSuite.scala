@@ -37,6 +37,11 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     val result = TestEngine().check(List(sponge5, sponge5))
     result.failed.get.getMessage should include("scene over budget")
 
+  // menger#138: the engine still holds the previous scene's accumulation when a reload is checked.
+  it should "judge the reloaded scene on its own accumulation frames" in:
+    val result = TestEngine().check(List(ObjectSpec("sphere")), accumulation = 256)
+    result.failed.get.getMessage should include("renders per frame")
+
   // The F94 scene: edges of a level-3 tesseract sponge need more instances than the renderer has.
   it should "refuse a scene its builder rejects, with the validator's own reason" in:
     val edges =
@@ -47,6 +52,11 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     val renderer = mock[OptiXRenderer]
     val result = TestEngine().build(configsFor(List(sponge5, sponge5)), renderer)
     result.failed.get.getMessage should include("scene over budget")
+
+  it should "judge a frame's scene on the frame's own accumulation frames" in:
+    val renderer = mock[OptiXRenderer]
+    val frame = configsFor(List(ObjectSpec("sphere"))).copy(accumulationFrames = 256)
+    TestEngine().build(frame, renderer).failed.get.getMessage should include("renders per frame")
 
   // Reloading to a scene without `Caustics` is a fresh start: what the command line says, not
   // what the scene loaded before had.
@@ -93,6 +103,7 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     override protected def textureDir: String = "."
     override protected def eventsFor: Option[java.io.File] = None
 
-    def check(specs: List[ObjectSpec]): scala.util.Try[Unit] = precheck(specs)
+    def check(specs: List[ObjectSpec], accumulation: Int = 1): scala.util.Try[Unit] =
+      precheck(specs, accumulation)
     def build(configs: SceneConverter.SceneConfigs, renderer: OptiXRenderer): scala.util.Try[Unit] =
       buildSceneFromConfigs(configs, renderer)

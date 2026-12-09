@@ -120,6 +120,20 @@ class BaseEngineVramBudgetSuite extends AnyFlatSpec with Matchers with MockFacto
     engine.free.set(Some(2560L * MiB - occupiedBy(sponge5Triangles)))
     engine.check(List(sponge5)).isFailure shouldBe true
 
+  // menger#138: a scene is judged on its own accumulation frames, not on the engine's, which are
+  // those of the scene it replaces until it is adopted.
+  it should "judge a candidate on its own accumulation frames, not the engine's" in:
+    val sphere = List(ObjectSpec(objectType = "sphere"))
+    val refusedAt256 = TestEngine(Some(24 * GiB), accumulation = 1).checkWith(sphere, 256)
+    refusedAt256.failed.get.getMessage should include("renders per frame")
+    TestEngine(Some(24 * GiB), accumulation = 256).checkWith(sphere, 1).isSuccess shouldBe true
+
+  it should "build a candidate on its own accumulation frames too" in:
+    val sphere = List(ObjectSpec(objectType = "sphere"))
+    val engine = TestEngine(Some(24 * GiB), accumulation = 1)
+    engine.buildWith(sphere, 256)(Success(())).failed.get.getMessage should
+      include("renders per frame")
+
   it should "refuse a scene the JVM heap does not take, however much GPU memory is free" in:
     val engine = TestEngine(Some(24 * GiB), heap = 4 * GiB)
     val refusal = engine.check(List(sponge5, sponge5)).failed.get.getMessage
@@ -161,6 +175,11 @@ class BaseEngineVramBudgetSuite extends AnyFlatSpec with Matchers with MockFacto
     override protected def firstRenderPending: Boolean = firstRender
     override protected def maxHeapBytes: Long = heap
 
-    def check(specs: List[ObjectSpec]): Try[Unit] = withinBudget(specs)
-    def build(specs: List[ObjectSpec])(built: => Try[Unit]): Try[Unit] = building(specs)(built)
+    def check(specs: List[ObjectSpec]): Try[Unit] = checkWith(specs, accumulation)
+    def checkWith(specs: List[ObjectSpec], candidate: Int): Try[Unit] =
+      withinBudget(specs, candidate)
+    def build(specs: List[ObjectSpec])(built: => Try[Unit]): Try[Unit] =
+      buildWith(specs, accumulation)(built)
+    def buildWith(specs: List[ObjectSpec], candidate: Int)(built: => Try[Unit]): Try[Unit] =
+      building(specs, candidate)(built)
     def clear(renderer: OptiXRenderer): Unit = clearScene(renderer)

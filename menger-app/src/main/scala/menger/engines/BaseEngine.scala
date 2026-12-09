@@ -118,15 +118,19 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     * budget is the smaller of what the free GPU memory takes and what the JVM heap takes
     * (menger#179), the fixed `ResourceLimits.sceneMaxTriangles` where the GPU memory cannot be
     * read; the other budgets are `ResourceLimits`'. Caustics are left out: the validator checks
-    * them from the DSL scene. A pure query: building a scene goes through [[building]]. */
-  protected def withinBudget(specs: List[ObjectSpec]): Try[Unit] =
-    estimateWithinBudget(specs).map(_ => ())
+    * them from the DSL scene. A pure query: building a scene goes through [[building]].
+    * `accumulation` is the candidate scene's own accumulation frames, not the engine's, which
+    * are the previous scene's until the candidate is adopted (menger#138). */
+  protected def withinBudget(specs: List[ObjectSpec], accumulation: Int): Try[Unit] =
+    estimateWithinBudget(specs, accumulation).map(_ => ())
 
   /** [[withinBudget]], with the estimate the scene was passed on. */
-  protected def estimateWithinBudget(specs: List[ObjectSpec]): Try[SceneCost.Estimate] =
+  protected def estimateWithinBudget(
+    specs: List[ObjectSpec], accumulation: Int
+  ): Try[SceneCost.Estimate] =
     val budget = TriangleBudget.resolve(gpuMemory, maxHeapBytes)
     val estimate =
-      SceneCost.estimate(specs, accumulationFrames, SceneCost.CausticsLoad.None, budget.triangles)
+      SceneCost.estimate(specs, accumulation, SceneCost.CausticsLoad.None, budget.triangles)
     val origin = if estimate.triangles > budget.triangles && budget.origin.nonEmpty
       then s" [${budget.origin}]" else ""
     SceneCost.check(estimate)
@@ -136,8 +140,10 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
 
   /** Checks the scene against the budget, then runs `build`: a build that succeeds leaves the
     * scene's triangles on the GPU, a failed one leaves none (it clears the old scene first). */
-  protected def building(specs: List[ObjectSpec])(build: => Try[Unit]): Try[Unit] =
-    estimateWithinBudget(specs).flatMap(recordingResident(_)(build))
+  protected def building(specs: List[ObjectSpec], accumulation: Int)(
+    build: => Try[Unit]
+  ): Try[Unit] =
+    estimateWithinBudget(specs, accumulation).flatMap(recordingResident(_)(build))
 
   /** Runs `build` of a scene already checked as `estimate`, and records what is resident. */
   protected def recordingResident(estimate: SceneCost.Estimate)(build: => Try[Unit]): Try[Unit] =
@@ -154,7 +160,7 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     specs: List[ObjectSpec],
     renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
-    building(specs)(buildSpecsWithinBudget(specs, renderer))
+    building(specs, accumulationFrames)(buildSpecsWithinBudget(specs, renderer))
 
   private def buildSpecsWithinBudget(
     specs: List[ObjectSpec],
@@ -192,7 +198,7 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
     val specs = configs.scene.objectSpecs.getOrElse(List.empty)
-    building(specs)(buildConfigSpecsWithinBudget(specs, renderer))
+    building(specs, configs.accumulationFrames)(buildConfigSpecsWithinBudget(specs, renderer))
 
   private def buildConfigSpecsWithinBudget(
     specs: List[ObjectSpec],
@@ -223,7 +229,7 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     renderer: io.github.lene.optix.OptiXRenderer
   ): Unit =
     // checked before clearing, so a refused scene leaves the old one standing
-    building(specs)(Try(rebuildGeometryChecked(specs, renderer))).get
+    building(specs, accumulationFrames)(Try(rebuildGeometryChecked(specs, renderer))).get
 
   private def rebuildGeometryChecked(
     specs: List[ObjectSpec],

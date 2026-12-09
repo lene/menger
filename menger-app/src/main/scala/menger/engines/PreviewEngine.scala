@@ -217,7 +217,10 @@ class PreviewEngine(
   private def reloadScene(file: java.io.File, fn: Float => Scene, config: TAnimationConfig): Unit =
     noteActivity() // an edit is not idleness
     val checked = scala.util.Try(stateFor(fn, config)).flatMap(newState =>
-      precheck(newState.firstFrameConfigs.scene.objectSpecs.getOrElse(Nil)).map(_ => newState))
+      precheck(
+        newState.firstFrameConfigs.scene.objectSpecs.getOrElse(Nil),
+        newState.firstFrameConfigs.accumulationFrames
+      ).map(_ => newState))
     checked match
       case scala.util.Success(newState) =>
         def fileProjections(s: PreviewState) =

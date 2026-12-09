@@ -385,7 +385,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
           (inPlace.map(_ => ()), false)
         // The budget first, before the current frame's instances go: the tracked 4D build
         // does not pass through `buildSceneFromConfigs`, which checks it (menger#80).
-        case None => estimateWithinBudget(specs) match
+        case None => estimateWithinBudget(specs, configs.accumulationFrames) match
           case scala.util.Failure(refused) => (scala.util.Failure(refused), false)
           case scala.util.Success(estimate) =>
             clearScene(renderer)
