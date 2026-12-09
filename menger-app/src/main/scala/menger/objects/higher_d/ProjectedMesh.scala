@@ -4,7 +4,6 @@ import menger.common.Color
 import menger.common.TriangleMeshData
 import menger.common.TriangleMeshSource
 import menger.common.Vector
-import menger.failure.Fail
 
 /** A mesh of any dimension drawn as a 3D triangle mesh: each vertex goes through
   * `projectVertex`, the faces are triangulated and the result is moved to `center`. A face with
@@ -82,8 +81,8 @@ trait ProjectedMesh[N <: Int & Singleton] extends TriangleMeshSource:
         val colours = new Array[Float](faces.map(_.vertsPerFace).sum * components)
         val mesh = triangulated(faces, (face, firstVertex) =>
           val traces = IndexedSeq.tabulate(face.vertsPerFace)(corner => traceVertex(face(corner)))
-          if traces.exists(_.isEmpty) then
-            Fail.internal("a face kept by isClipped has a vertex whose trace is clipped")
+          require(traces.forall(_.isDefined),
+            "a face kept by isClipped has a vertex whose trace is clipped")
           traces.flatten.zipWithIndex.map { (trace, corner) =>
             val _ = colourOf(trace).toRGBAArray.copyToArray(
               colours, (firstVertex + corner) * components

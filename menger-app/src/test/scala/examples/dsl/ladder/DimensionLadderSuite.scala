@@ -388,6 +388,8 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   // stage rests the object 0.0140 higher, lene/menger#200).
   // The projection stages are the pinned absolute ones divided by the object's size (1.25, 1.5625,
   // 1.953125): a ProjectionSpec is in units of size since menger#66, and the scene is drawn as before.
+  // The nD objects end in `,None` since menger#192 gave Hypercube and HypercubeSponge a `colouring`
+  // field: the ladder colours nothing, so the objects are the same.
   private val objectBeforeNewFields = Map(
     0f -> (
       "Cube(Vec3(0.0,0.91213995,0.0),Some(Material(Color(0.78,0.82,0.95,1.0),1.0,0.1,1." +
@@ -405,13 +407,13 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       "ion(yw,9.257334), PlaneRotation(zw,9.257334), PlaneRotation(xz,204.79997)),3.0,1" +
       ".5,List(ProjectionStage(4.0,0.8)))),Some(0.012),Some(Material(Color(0.78,0.82,0." +
       "95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec3(0.0,0.0,0.0),Some(Scale<1, 1, 1, 0.51" +
-      ">))"),
+      ">),None)"),
     72f -> (
       "HypercubeSponge(4,3.0,1,Vec3(0.0,0.91213995,0.0),Some(Material(Color(1.0,1.0,1.0" +
       ",0.02),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.25,1.0,None,None,None,None,0,1.0,Som" +
       "e(ProjectionSpec(4,List(PlaneRotation(yz,251.81064), PlaneRotation(xw,125.90532)" +
       ", PlaneRotation(yw,125.90532), PlaneRotation(zw,125.90532), PlaneRotation(xz,288" +
-      ".0)),3.0,1.5,List(ProjectionStage(4.0,0.8)))),None,Vec3(0.0,0.0,0.0))"),
+      ".0)),3.0,1.5,List(ProjectionStage(4.0,0.8)))),None,Vec3(0.0,0.0,0.0),None)"),
     102f -> (
       "Hypercube(5,Vec3(0.0,0.91213995,0.0),Some(Material(Color(0.7843288,0.82354176,0." +
       "9509838,0.9842587),1.0,0.1,0.9803234,0.99016166,0.0,9.838313,0.0)),None,1.5625,1" +
@@ -421,7 +423,7 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       "PlaneRotation(wv,0.0), PlaneRotation(xz,408.0)),3.0,1.5,List(ProjectionStage(4.0,0.8), ProjectionStage(3.2" +
       ",0.64)))),Some(2.3611951E-4),Some(Material(Color(0.78" +
       ",0.82,0.95,1.0),1.0,0.1,1.0,1.0,0.0,0.0,0.0)),Vec3(0.0,0.0,0.0),Some(Scale<1, 1," +
-      " 1, 1, 1>))"),
+      " 1, 1, 1>),None)"),
     140.21054f -> (
       "HypercubeSponge(6,1.0,1,Vec3(0.0,0.91213995,0.0),Some(Material(Color(1.0,1.0,1.0" +
       ",0.02),1.5,0.0,0.0,1.0,0.0,0.0,0.0)),None,1.953125,1.0,None,None,None,None,0,1.0" +
@@ -431,7 +433,7 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       "ation(yu,499.99997), PlaneRotation(zu,499.99997), PlaneRotation(wu,0.0), PlaneRo" +
       "tation(vu,0.0), PlaneRotation(wv,0.0), PlaneRotation(xz,560.84216)),3.0,1.5,List" +
       "(ProjectionStage(4.0,0.8), ProjectionStage(3.2,0.64), ProjectionStage(2.56" +
-      ",0.512)))),None,Vec3(0.0,0.0,0.0))"))
+      ",0.512)))),None,Vec3(0.0,0.0,0.0),None)"))
   private val lightsBeforeNewFields =
     "List(Sun(Vec3(0.5,-0.7,0.5),0.53,1000.0,Color(1.0,1.0,1.0,1.0),1.0,None))"
 
