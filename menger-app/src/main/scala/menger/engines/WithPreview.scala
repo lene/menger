@@ -300,34 +300,15 @@ trait WithPreview extends RenderEngine with LazyLogging:
       setTitleNote(renderingNote,
         Some(WithPreview.renderingFrameNote(frameForT(t), previewConfig.frames)))
       val buildStart = System.nanoTime()
-      Try(sceneFunction(t.toFloat)) match
+      // The conversion and everything that configures the renderer are in the Try with the scene
+      // function: a frame that cannot be built keeps the window showing the previous one
+      // (menger#138).
+      val prepared = FrameRebuild.configsAt(sceneFunction, t.toFloat, causticsSettings)
+        .flatMap(converted => Try(prepareFrame(converted, t, ImageSize(width, height))))
+      prepared match
         case Failure(e) =>
           reportFailedFrame(t, e)
-        case scala.util.Success(dslScene) =>
-          val converted = SceneConverter.convert(dslScene, causticsSettings)
-          // The rotation added in the window (Shift+drag) rides on every frame (session 4, F96).
-          val configs =
-            if interactive4D.isZero then converted
-            else converted.copy(scene = converted.scene.copy(
-              objectSpecs = converted.scene.objectSpecs.map(interactive4D.applyTo)
-            ))
-          setTitleNote(title4D, Window4DState.describe(configs.scene.objectSpecs.getOrElse(Nil)))
-          val renderer = rendererWrapper.renderer
-          frameSettingsFor(configs).applyTo(renderer)
-          val instancesCleared = restoringAfter(renderer, configs)(
-            updateOrRebuild(configs, renderer, t)
-          )
-          // A builder may have reinitialized the renderer, discarding the lights (usability
-          // review 2026-09, F22) -- set them every frame, with this frame's lights: an animated
-          // scene's lights may move (F65).
-          sceneConfigurator.configureLights(renderer, configs.lights.toArray)
-          // Planes are real IAS instances: re-add them only when the instances were cleared,
-          // or one more is added every in-place frame until the table is full (F58).
-          if instancesCleared then PlaneConfigurer.configurePlanes(renderer, configs.planes.toArray)
-          configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
-          configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
-          applyFrameCamera(renderer, configs.camera)
-          cameraState.updateCameraAspectRatio(renderer, ImageSize(width, height))
+        case scala.util.Success(_) =>
           val renderStart = System.nanoTime()
           rendererWrapper.renderScene(ImageSize(width, height)) match
             case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
@@ -339,6 +320,33 @@ trait WithPreview extends RenderEngine with LazyLogging:
     // Paused or between key presses: the buffer was cleared above and nothing new was built, so
     // draw the last frame again instead of showing a black window (usability session 3, F68a).
     else if width > 0 && height > 0 then renderResources.redrawExisting(width, height)
+
+  /** Brings the renderer to the frame `converted` describes: the rotation added in the window
+    * (Shift+drag, session 4, F96) rides on every frame; the settings, the geometry, the lights
+    * (a builder's reinitialize discards them, usability review 2026-09, F22, and an animated
+    * scene's may move, F65), the planes, the background, the fog and the camera. */
+  private def prepareFrame(
+    converted: SceneConverter.SceneConfigs, t: Double, size: ImageSize
+  ): Unit =
+    val configs =
+      if interactive4D.isZero then converted
+      else converted.copy(scene = converted.scene.copy(
+        objectSpecs = converted.scene.objectSpecs.map(interactive4D.applyTo)
+      ))
+    setTitleNote(title4D, Window4DState.describe(configs.scene.objectSpecs.getOrElse(Nil)))
+    val renderer = rendererWrapper.renderer
+    frameSettingsFor(configs).applyTo(renderer)
+    val instancesCleared = restoringAfter(renderer, configs)(
+      updateOrRebuild(configs, renderer, t)
+    )
+    sceneConfigurator.configureLights(renderer, configs.lights.toArray)
+    // Planes are real IAS instances: re-add them only when the instances were cleared,
+    // or one more is added every in-place frame until the table is full (F58).
+    if instancesCleared then PlaneConfigurer.configurePlanes(renderer, configs.planes.toArray)
+    configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
+    configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
+    applyFrameCamera(renderer, configs.camera)
+    cameraState.updateCameraAspectRatio(renderer, size)
 
   /** A frame that differs from the previous one at most in 4D projection (and, for plain
     * meshes, fractional level and pose) is applied in place (TrackedMesh4D, TrackedEdges4D,
@@ -385,27 +393,39 @@ trait WithPreview extends RenderEngine with LazyLogging:
           (inPlace.map(_ => ()), false)
         // The budget first, before the current frame's instances go: the tracked 4D build
         // does not pass through `buildSceneFromConfigs`, which checks it (menger#80).
-        case None => estimateWithinBudget(specs, configs.accumulationFrames) match
-          case scala.util.Failure(refused) => (scala.util.Failure(refused), false)
-          case scala.util.Success(estimate) =>
-            clearScene(renderer)
-            tracked4D.set(None)
-            trackedEdges.set(None)
-            trackedMixed.set(None)
-            val maxInstances = computeEffectiveMaxInstances(_, specs)
-            val rebuilt = recordingResident(estimate):
-              if WithAnimation.is4DOnlyTriangleMeshScene(specs) then
-                scene.TrackedMesh4D.build(specs, renderer, textureDir, maxInstances)(using
-                  profilingConfig).map(tracked4D.set)
-              else if scene.TrackedEdges4D.isEdgeScene(specs) then
-                scene.TrackedEdges4D.build(specs, renderer, textureDir, maxInstances)(using
-                  profilingConfig).map(trackedEdges.set)
-              else if scene.TrackedMixed4D.isMixedScene(specs) then
-                scene.TrackedMixed4D.build(specs, renderer, textureDir,
-                  requiredMaxInstancesFor(specs))(using profilingConfig).map(trackedMixed.set)
-              else buildSceneFromConfigs(configs, renderer)
-            (rebuilt, true)
+        case None =>
+          val rebuilt = FrameRebuild.run(
+            precheck = withinBudget(specs, configs.accumulationFrames),
+            clear = clearSceneAndTracking(renderer),
+            build = building(specs, configs.accumulationFrames)(
+              buildTracked(configs, specs, renderer)),
+            configure = _ => ()
+          )
+          (rebuilt.result, rebuilt.cleared)
     (updated, instancesCleared)
+
+  private def clearSceneAndTracking(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+    clearScene(renderer)
+    tracked4D.set(None)
+    trackedEdges.set(None)
+    trackedMixed.set(None)
+
+  private def buildTracked(
+    configs: SceneConverter.SceneConfigs,
+    specs: List[menger.spec.ObjectSpec],
+    renderer: io.github.lene.optix.OptiXRenderer
+  ): Try[Unit] =
+    val maxInstances = computeEffectiveMaxInstances(_, specs)
+    if WithAnimation.is4DOnlyTriangleMeshScene(specs) then
+      scene.TrackedMesh4D.build(specs, renderer, textureDir, maxInstances)(using
+        profilingConfig).map(tracked4D.set)
+    else if scene.TrackedEdges4D.isEdgeScene(specs) then
+      scene.TrackedEdges4D.build(specs, renderer, textureDir, maxInstances)(using
+        profilingConfig).map(trackedEdges.set)
+    else if scene.TrackedMixed4D.isMixedScene(specs) then
+      scene.TrackedMixed4D.build(specs, renderer, textureDir,
+        requiredMaxInstancesFor(specs))(using profilingConfig).map(trackedMixed.set)
+    else buildSceneFromConfigs(configs, renderer)
 
   /** Moves the tracked scene in place; false when there is none or it cannot take the frame.
     * A failed move leaves the scene half moved: the caller's rebuild replaces it. */

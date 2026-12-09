@@ -115,27 +115,18 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     if width > 0 && height > 0 && frame < animConfig.frames then
       val t = animConfig.tForFrame(frame)
       logger.info(s"Rendering frame ${frame + 1}/${animConfig.frames} (t=$t)")
-      Try(sceneFunction(t)) match
+      // The conversion and everything that configures the renderer are in the Try with the scene
+      // function: a scene that is invalid only at this t skips the frame, it does not end the
+      // export (menger#138).
+      val prepared = FrameRebuild.configsAt(sceneFunction, t, causticsSettings).flatMap(configs =>
+        Try(prepareFrame(configs, t, frame, ImageSize(width, height))))
+      prepared match
         case Failure(e) =>
           logger.error(
             FrameBuildFailure.message(s"frame ${frame + 1}/${animConfig.frames} (t=$t)", e), e
           )
           frameCounter.incrementAndGet()
-        case scala.util.Success(dslScene) =>
-          val configs  = SceneConverter.convert(dslScene, causticsSettings)
-          val renderer = rendererWrapper.renderer
-          frameSettingsFor(configs).applyTo(renderer)
-          // A frame with the geometry of the last one built (only the view moved) touches no
-          // instance (menger#86); a frame that failed to build is never that base.
-          val geometry = FrameChange.Geometry.of(configs)
-          if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
-            val built = updateFrameGeometry(configs, geometry.specs, renderer, t, frame)
-            lastGeometry.set(Option.when(built)(geometry))
-          sceneConfigurator.configureLights(renderer, configs.lights.toArray)
-          configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
-          configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
-          cameraState.applySceneCamera(renderer, configs.camera)
-          cameraState.updateCameraAspectRatio(renderer, ImageSize(width, height))
+        case Success(_) =>
           rendererWrapper.renderScene(ImageSize(width, height)) match
             case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
             case None            => () // render failed (logged); skip this frame
@@ -151,6 +142,24 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     replaceVideoTextureState(None)
     replaceEnvMapVideoState(None)
     super.dispose()
+
+  /** Brings the renderer to the frame: its settings, its geometry unless that is the last one
+    * built (menger#86; a frame that failed to build is never that base), its lights, background,
+    * fog and camera. */
+  private def prepareFrame(
+    configs: SceneConverter.SceneConfigs, t: Float, frame: Int, size: ImageSize
+  ): Unit =
+    val renderer = rendererWrapper.renderer
+    frameSettingsFor(configs).applyTo(renderer)
+    val geometry = FrameChange.Geometry.of(configs)
+    if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
+      val built = updateFrameGeometry(configs, geometry.specs, renderer, t, frame)
+      lastGeometry.set(Option.when(built)(geometry))
+    sceneConfigurator.configureLights(renderer, configs.lights.toArray)
+    configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
+    configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
+    cameraState.applySceneCamera(renderer, configs.camera)
+    cameraState.updateCameraAspectRatio(renderer, size)
 
   private def frameSettingsFor(
     configs: SceneConverter.SceneConfigs
@@ -441,7 +450,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
 
   /** Moves the scene to this frame in place when it can, rebuilds it otherwise. True when the
     * renderer then holds this frame's geometry. */
-  private def updateFrameGeometry(
+  private[engines] def updateFrameGeometry(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
     renderer: OptiXRenderer,
@@ -457,18 +466,27 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       else tryAnim4DFastPath(newSpecs, renderer)
     if videoFastPathTaken || geometryFastPathTaken then true
     else
-      val built = restoringAfter(renderer, configs, newSpecs, t):
-        clearScene(renderer)
-        val result = buildAnim4DTrackedOrFallback(configs, newSpecs, renderer)
-          .flatMap(_ => updateTrackedVideoTexturesForFrame(renderer, t))
-        result.failed.foreach(e =>
-          logger.error(FrameBuildFailure.message(s"frame $frame (t=$t)", e), e))
-        result
-      // Planes are real IAS instances (Sprint 36 H3.1) — only re-add them when
-      // clearAllInstances above actually ran; the fast paths leave existing
-      // instances (including previously added planes) untouched.
-      PlaneConfigurer.configurePlanes(renderer, configs.planes.toArray)
-      built.isSuccess
+      // The budget is asked before the scene is cleared: a frame over it leaves the scene, and
+      // the states tracking it, as they were (menger#138).
+      val rebuilt = restoringAfter(renderer, configs, newSpecs, t):
+        FrameRebuild.run(
+          precheck = withinBudget(newSpecs, configs.accumulationFrames),
+          clear = clearSceneAndTracking(renderer),
+          build = buildAnim4DTrackedOrFallback(configs, newSpecs, renderer)
+            .flatMap(_ => updateTrackedVideoTexturesForFrame(renderer, t)),
+          // Planes are real IAS instances (Sprint 36 H3.1): re-added only when the instances
+          // were cleared; the fast paths leave the existing ones (planes too) untouched.
+          configure = _ => PlaneConfigurer.configurePlanes(renderer, configs.planes.toArray)
+        )
+      rebuilt.result.failed.foreach(e =>
+        logger.error(FrameBuildFailure.message(s"frame $frame (t=$t)", e), e))
+      rebuilt.result.isSuccess
+
+  private def clearSceneAndTracking(renderer: OptiXRenderer): Unit =
+    clearScene(renderer)
+    anim4DState.set(None)
+    animEdgesState.set(None)
+    animMixedState.set(None)
 
   private def replaceEnvMapVideoState(next: Option[WithAnimation.EnvMapVideoState]): Unit =
     val previous = envMapVideoState.getAndSet(next)
@@ -523,9 +541,6 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     newSpecs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Try[Unit] =
-    anim4DState.set(None)
-    animEdgesState.set(None)
-    animMixedState.set(None)
     if WithAnimation.is4DOnlyTriangleMeshScene(newSpecs) then
       val slotsBuf: scala.collection.mutable.Map[Int, ArrayBuffer[MeshSlot]] =
         scala.collection.mutable.Map.empty

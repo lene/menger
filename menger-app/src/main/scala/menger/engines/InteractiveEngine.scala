@@ -536,7 +536,7 @@ class InteractiveEngine(
     val offset = if projectionsChanged then Interactive4DOffset.Zero else interactive4DOffset.get()
     offset.applyTo(fileSpecs)
 
-  private def applyReloaded(configs: SceneConverter.SceneConfigs): Unit =
+  private[engines] def applyReloaded(configs: SceneConverter.SceneConfigs): Unit =
     val prevEnvironment = reloadable.get().environment
     reloadable.set(ReloadableSceneState(
       environment = EnvironmentConfig(
@@ -686,7 +686,12 @@ class InteractiveEngine(
   private def rebuildOrReport(): Unit =
     rebuildScene().failed.foreach(e => frameFailed("rebuild after 4D rotation", e))
 
-  private def rebuildScene(): Try[Unit] =
+  /** Rebuilds the scene from the current specs, as one transaction (menger#138): the budget is
+    * asked before anything is cleared, so a scene it refuses leaves the one on the screen (and
+    * its fast-path cache) as it was, and the configuring after the build is in the `Try` too.
+    * Only the budget: a rotation or the cross changes no spec the builders refused before, and
+    * their own check counts the edges, which is slow (the reload runs it, [[precheck]]). */
+  private[engines] def rebuildScene(): Try[Unit] =
     currentObjectSpecs.get() match
       case Some(specs) =>
         val renderer    = rendererWrapper.renderer
@@ -696,22 +701,26 @@ class InteractiveEngine(
         logger.debug(
           s"Rebuilding scene with updated rotation; camera: eye=$savedEye, lookAt=$savedLookAt"
         )
-        val built = Try { clearScene(renderer) }
-          .flatMap(_ => buildScene4DTrackedOrFallback(specs, renderer))
-        built.fold(
-          _ => scene4DCache.set(Scene4DCache.Empty),
-          _ => {
+        val rebuilt = FrameRebuild.run(
+          precheck = withinBudget(specs, accumulationFrames),
+          clear = clearScene(renderer),
+          build = buildScene4DTrackedOrFallback(specs, renderer),
+          configure = _ => {
             // Planes are now real IAS instances (Sprint 36 H3.1) — clearAllInstances above
             // wiped them too, so they must be re-added on every rebuild, not just at create().
             PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
             applyRendererState(renderer)
             applyEnvironmentMaps(renderer)
             if crossVisible.get then addCrossGeometry(renderer)
-            cameraState.updateCamera(renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)
+            cameraState.updateCamera(
+              renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)
             logger.debug("Scene rebuild complete")
           }
         )
-        built
+        // What the cache tracked is gone with the scene that was cleared.
+        if rebuilt.cleared && rebuilt.result.isFailure then
+          scene4DCache.set(Scene4DCache.Empty)
+        rebuilt.result
       case None =>
         logger.warn("Cannot rebuild single-object scene interactively")
         Success(())

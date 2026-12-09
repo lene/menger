@@ -3,6 +3,10 @@ package menger.engines
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
+import scala.util.Failure
+import scala.util.Success
+import scala.util.Try
+
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
 import menger.common.ImageSize
@@ -82,6 +86,30 @@ class CliAnimationEngine(
     IblSetup.uploadEnvMap(renderer, textureDir, environment.envMap)
     GdxRuntime.setContinuousRendering(true)
 
+  /** Brings the renderer to the frame. A frame whose objects did not change (an animation that
+    * holds still for a while) touches no instance (menger#86); a frame that failed to build is
+    * never that base. A frame that cannot be built is logged and rendered with what the
+    * renderer holds. */
+  private def prepareFrame(frame: Int, size: ImageSize): Unit =
+    val animatedSpecs = baseSpecs.map(spec => animSpec.applyToSpec(spec, frame))
+    val renderer = rendererWrapper.renderer
+    configureOutputMode(renderer)
+    val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
+      animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
+    if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
+      val rebuilt = FrameRebuild.run(
+        precheck = withinBudget(animatedSpecs, accumulationFrames),
+        clear = clearScene(renderer),
+        build = buildSceneFromSpecs(animatedSpecs, renderer),
+        // Planes are real IAS instances (Sprint 36 H3.1): the clear wiped them too, so they are
+        // re-added after every rebuild, not just at create().
+        configure = _ => PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
+      )
+      rebuilt.result.failed.foreach(e =>
+        logger.error(FrameBuildFailure.message(s"frame $frame", e), e))
+      lastGeometry.set(Option.when(rebuilt.result.isSuccess)(geometry))
+    cameraState.updateCameraAspectRatio(renderer, size)
+
   override def render(): Unit =
     GdxRuntime.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT)
     val width  = GdxRuntime.width
@@ -90,26 +118,15 @@ class CliAnimationEngine(
 
     if width > 0 && height > 0 && frame < totalFrames then
       logger.info(s"Rendering frame ${frame + 1}/$totalFrames")
-      val animatedSpecs = baseSpecs.map(spec => animSpec.applyToSpec(spec, frame))
-      val renderer = rendererWrapper.renderer
-      configureOutputMode(renderer)
-      // A frame whose objects did not change (an animation that holds still for a while)
-      // touches no instance (menger#86); a frame that failed to build is never that base.
-      val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
-        animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
-      if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
-        clearScene(renderer)
-        val built = buildSceneFromSpecs(animatedSpecs, renderer)
-        built.failed.foreach(e => logger.error(FrameBuildFailure.message(s"frame $frame", e), e))
-        lastGeometry.set(Option.when(built.isSuccess)(geometry))
-        // Planes are real IAS instances (Sprint 36 H3.1) — clearAllInstances above wiped
-        // them too, so they must be re-added after every rebuild, not just at create().
-        PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
-      cameraState.updateCameraAspectRatio(renderer, ImageSize(width, height))
-      rendererWrapper.renderScene(ImageSize(width, height)) match
-        case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
-        case None            => () // render failed (logged); skip this frame
-      saveImage()
+      // Whatever configures the renderer is in the one Try: a frame that cannot be built is
+      // reported and skipped, it does not end the export (menger#138).
+      Try(prepareFrame(frame, ImageSize(width, height))) match
+        case Failure(e) => logger.error(FrameBuildFailure.message(s"frame $frame", e), e)
+        case Success(_) =>
+          rendererWrapper.renderScene(ImageSize(width, height)) match
+            case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
+            case None            => () // render failed (logged); skip this frame
+          saveImage()
       frameCounter.incrementAndGet()
       ()
     else if frame >= totalFrames then
