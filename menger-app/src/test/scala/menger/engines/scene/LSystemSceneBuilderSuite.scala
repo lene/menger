@@ -211,3 +211,20 @@ class LSystemCustomGrammarSuite extends AnyFlatSpec with Matchers:
     SceneCost.proceduralElements(bush.toObjectSpec) shouldBe
       menger.objects.LSystemGrammar(
         bush.axiom, bush.rules.view.mapValues(v => Seq((1.0, v))).toMap).predictedLength(iterations)
+
+  "The preset path and the custom-grammar path" should
+    "agree when the custom grammar is the preset's" in:
+    List("tree", "bush", "fern3d").foreach { name =>
+      val dsl = menger.dsl.LSystem.preset(name, iterations = 2)
+      val viaPreset = ObjectSpec(
+        "lsystem", level = Some(2f), lsystemPreset = Some(name),
+        lsystemAngle = Some(dsl.angleDegrees.value), lsystemSeed = Some(dsl.seed))
+      val viaCustom = dsl.toObjectSpec
+      withClue(s"$name: ") {
+        viaCustom.lsystemCustom should not be empty
+        LSystemSceneBuilder.expandedLength(viaCustom) shouldBe
+          LSystemSceneBuilder.expandedLength(viaPreset)
+        LSystemSceneBuilder().generateFromSpec(viaCustom).flatMap(_.curveData.toSeq) shouldBe
+          LSystemSceneBuilder().generateFromSpec(viaPreset).flatMap(_.curveData.toSeq)
+      }
+    }

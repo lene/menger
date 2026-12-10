@@ -841,12 +841,12 @@ class ObjectSpecParserRangeSuite extends AnyFlatSpec with Matchers:
     parseFails(s"type=lsystem:level=${max + 0.5}") should include("exceeds hard maximum")
 
   it should "refuse the same angles and radii as the DSL" in:
-    for value <- List("0", "-5", "0.5", "90") do
+    for value <- List("0", "-5", "0.5", "90", "NaN", "Infinity", "-Infinity") do
       val cli = ObjectSpecParser.parse(s"type=lsystem:level=1:angle=$value")
       val dsl = scala.util.Try(menger.dsl.LSystem.preset("tree").copy(
         angleDegrees = menger.spec.Degrees(value.toFloat)))
       withClue(s"angle=$value: ") { cli.isRight shouldBe dsl.isSuccess }
-    for value <- List("0", "-1", "0.3") do
+    for value <- List("0", "-1", "0.3", "NaN", "Infinity", "-Infinity") do
       val coneCli = ObjectSpecParser.parse(s"type=cone:radius=$value")
       val coneDsl = scala.util.Try(menger.dsl.Cone(radius = Some(value.toFloat)))
       withClue(s"cone radius=$value: ") { coneCli.isRight shouldBe coneDsl.isSuccess }

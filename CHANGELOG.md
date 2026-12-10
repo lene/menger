@@ -309,12 +309,18 @@
 - Stricter checks of the values a scene or command line gives (lene/menger#142): a NaN is refused
   where it used to pass a `<`/`>` comparison (a sponge `size=NaN`, a material's `ior`, a
   `rotation`, an `angle`), a `level` above its type's maximum fails in the parser, an asset path
-  with a NUL byte is refused, and a scene file reached through a symlink is refused by the
-  sandbox wrappers. The command line's `angle` must be positive, as the DSL's `angleDegrees`
+  with a NUL byte is refused, and the sandbox wrappers refuse a scene file that is a symlink.
+  The validator's wrapper also mounts a copy of the scene, made after its checks, so that nothing
+  swapped in before the mount changes what is validated; the render window's wrapper mounts the
+  scene's directory read-write by design, so it resolves the directory's path and mounts that,
+  which narrows the window for swapping a link in before the mount but does not close it. The
+  command line's `angle` must be positive, as the DSL's `angleDegrees`
   already was, and the cone, cylinder and curve `radius` come from one shared bound with the DSL.
   A scene's L-system symbols and curve control points count toward the scene budget (a
-  `scene-budget` finding), and a validation that stays too long in one phase ends with a
-  `phase-timeout:<phase>` finding instead of the wrapper's exit 124.
+  `scene-budget` finding), and a validation that stays too long in one phase (each sampled time
+  and each camera sample gets the phase's limit again) ends with a `phase-timeout:<phase>`
+  finding, and one that takes too long in all with `phase-timeout:total`, instead of the
+  wrapper's exit 124 or a bare refusal.
 - An invalid curve `radius=` is an error now (lene/menger#142). It used to fall back silently to
   0.01.
 
@@ -494,7 +500,10 @@
 
 - A DSL `LSystem` builds and is priced by its own axiom and rules (lene/menger#214). Its
   `toObjectSpec` kept only the iteration count, so the build and the scene budget used the tree
-  preset whatever the scene said. Its angle and seed are carried too.
+  preset whatever the scene said, so a DSL `LSystem` of another preset (`LSystem.preset("bush")`)
+  was built and priced as a tree. It now renders as itself. Its angle and seed are carried too.
+  No shipped scene, example or integration test uses a DSL `LSystem`; the command line's
+  `type=lsystem` takes the same path as before.
 
 - A window no longer freezes on a cold start (lene/menger#146). The OptiX shaders (34-40 s on an
   empty cache) were compiled by the first frame, on the window's GL thread, so the desktop showed
