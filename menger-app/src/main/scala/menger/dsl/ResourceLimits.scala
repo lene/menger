@@ -107,6 +107,24 @@ object ResourceLimits:
     * re-runs the whole render, caustics included; the corpus goes up to 64. */
   val renderAccumulationMax = 256
 
+  // --- Render output caps (decided by user 2026-12-10: "8K, 36k frames", menger#140) -------------
+  // Enforced by the CLI (`CliValidation`) and mirrored by `docker/scene-validator/render-caps.sh`
+  // (a test holds the two to the same numbers): the render window's host X server is sized from
+  // `--width`/`--height` outside any cgroup, and every frame is a file on a writable mount.
+
+  /** 8K UHD: 7680 x 4320. */
+  val Uhd8kWidth = 7680
+  val Uhd8kHeight = 4320
+
+  /** Either side may be as long as 8K UHD's long one (a portrait render), but together they may
+    * not exceed 8K UHD's pixel count: 7680 x 7680 is within each cap and 1.8 times the pixels. */
+  val renderMaxWidth = Uhd8kWidth
+  val renderMaxHeight = Uhd8kWidth
+  val renderMaxPixels: Long = Uhd8kWidth.toLong * Uhd8kHeight
+
+  /** `--frames` and the total of `--animate`'s `frames=N` parts: 20 minutes at 30 fps. */
+  val renderMaxFrames = 36_000
+
   /** `Occlusion.samples` / `--ambient occlusion:<samples>` upper bound: the ceiling optix-jni
     * checks in `setAmbient` (`kMaxAmbientSamples`). The lower bound is 1. */
   val ambientSamplesMax = 64

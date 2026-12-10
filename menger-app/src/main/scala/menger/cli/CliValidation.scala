@@ -5,6 +5,7 @@ import menger.cli.converters.ConverterUtils
 import menger.common.Const
 import menger.config.AnimationSpecificationSequence
 import menger.dsl.Caustics
+import menger.dsl.ResourceLimits
 import menger.spec.ObjectSpec
 import org.rogach.scallop.ScallopConf
 import org.rogach.scallop.ScallopOption
@@ -19,6 +20,8 @@ trait CliValidation:
     s"--loop needs at least $MinLoopFrames frames and --end-t after --start-t"
 
   protected def timeout: ScallopOption[Float]
+  protected def width: ScallopOption[Int]
+  protected def height: ScallopOption[Int]
   protected def animate: ScallopOption[AnimationSpecificationSequence]
   protected def rotX: ScallopOption[Float]
   protected def rotY: ScallopOption[Float]
@@ -57,6 +60,7 @@ trait CliValidation:
   protected def registerValidationRules(): Unit =
     validationLogger.debug("Registering CLI validation rules")
     registerProjectionValidations()
+    registerRenderCapValidations()
     registerAnimationValidations()
     registerOptiXValidations()
     registerAntialiasingValidations()
@@ -74,6 +78,43 @@ trait CliValidation:
       if rot4D.isDefined && (rotXW.isSupplied || rotYW.isSupplied || rotZW.isSupplied) then
         Left("--rotation-4d cannot be combined with --rot-x-w, --rot-y-w, or --rot-z-w")
       else Right(())
+    }
+
+  private def withinSideCap(name: String, value: Int, cap: Int): Either[String, Unit] =
+    if value < 1 then Left(s"--$name must be at least 1, got $value")
+    else if value > cap then Left(s"--$name must be at most $cap pixels (8K), got $value")
+    else Right(())
+
+  private def withinFrameCap(name: String, frames: Long): Either[String, Unit] =
+    if frames > ResourceLimits.renderMaxFrames then
+      Left(s"$name must be at most ${ResourceLimits.renderMaxFrames} frames, got $frames")
+    else Right(())
+
+  // The host X server of the render window is sized from --width/--height, and every frame is a
+  // file: a render has a size and a frame count the user decided it may have (menger#140).
+  private def registerRenderCapValidations(): Unit =
+    validateOpt(width) { w =>
+      w.fold(Right(()))(withinSideCap("width", _, ResourceLimits.renderMaxWidth))
+    }
+    validateOpt(height) { h =>
+      h.fold(Right(()))(withinSideCap("height", _, ResourceLimits.renderMaxHeight))
+    }
+    validateOpt(width, height) { (w, h) =>
+      val pixels = w.getOrElse(0).toLong * h.getOrElse(0)
+      if pixels > ResourceLimits.renderMaxPixels then
+        Left(s"--width x --height must be at most ${ResourceLimits.renderMaxPixels} pixels " +
+          s"(8K UHD, ${ResourceLimits.Uhd8kWidth} x ${ResourceLimits.Uhd8kHeight}), " +
+          s"got ${w.getOrElse(0)} x ${h.getOrElse(0)} = $pixels pixels")
+      else Right(())
+    }
+    validateOpt(tFrames) { n =>
+      n.fold(Right(()))(frames => withinFrameCap("--frames", frames.toLong))
+    }
+    validateOpt(animate) { spec =>
+      spec.fold(Right(())) { sequence =>
+        val total = sequence.parts.map(_.frames.getOrElse(0).toLong).sum
+        withinFrameCap("--animate's frames=N parts together", total)
+      }
     }
 
   private def registerAnimationValidations(): Unit =
