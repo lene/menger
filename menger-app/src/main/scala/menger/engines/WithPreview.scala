@@ -89,8 +89,14 @@ trait WithPreview extends RenderEngine with LazyLogging:
   // While a frame is built and rendered: both block the window (menger#133).
   private val renderingNote = new AtomicReference[Option[String]](None)
 
+  // A rejected live reload or a scene of the other kind, until the next good reload (menger#148).
+  private val reloadNote = new AtomicReference[Option[String]](None)
+
   private def setTitleNote(note: AtomicReference[Option[String]], value: Option[String]): Unit =
     if note.getAndSet(value) != value then updateTitle()
+
+  /** Shows the last reload's note in the title; GL thread only, as every title update. */
+  protected def setReloadNote(note: Option[String]): Unit = setTitleNote(reloadNote, note)
 
   private def reportFailedFrame(t: Double, e: Throwable): Unit =
     failedFrames.incrementAndGet()
@@ -204,12 +210,11 @@ trait WithPreview extends RenderEngine with LazyLogging:
     val behind =
       if skipped > 0f then f" | behind real time: ${skipped}%.1f s skipped" else ""
     val idle = if idlePaused.get() then " | paused: idle (Space resumes)" else ""
-    val notes =
-      (renderingNote.get() ++ slowFrameNote.get() ++ title4D.get()).map(" | " + _).mkString
-    GdxRuntime.setWindowTitle(
-      f"$windowTitle | t=$t%.3f | frame $frame/${previewConfig.frames}" + failures + behind +
-        idle + notes
-    )
+    val notes = List(renderingNote.get(), slowFrameNote.get(), title4D.get(), reloadNote.get())
+    GdxRuntime.setWindowTitle(WindowTitle.compose(
+      f"$windowTitle | t=$t%.3f | frame $frame/${previewConfig.frames}" + failures + behind + idle,
+      notes
+    ))
 
   abstract override def create(): Unit =
     currentT.set(startT)

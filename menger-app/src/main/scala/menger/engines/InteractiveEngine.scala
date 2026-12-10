@@ -235,9 +235,21 @@ class InteractiveEngine(
   // The title without the rendering note, which comes and goes around every render.
   private val title = new AtomicReference[String](GdxRuntime.DefaultWindowTitle)
 
+  // A rejected live reload or a scene of the other kind, until the next good reload (menger#148).
+  private val reloadNote = new AtomicReference[Option[String]](None)
+
+  // The title as the window shows it between renders: the base with the reload note.
+  private def shownTitle: String = WindowTitle.compose(title.get(), List(reloadNote.get()))
+
   private def setTitle(value: String): Unit =
     title.set(value)
-    GdxRuntime.setWindowTitle(value)
+    GdxRuntime.setWindowTitle(shownTitle)
+
+  override protected def showReloadNote(note: Option[String]): Unit =
+    GdxRuntime.postRunnable { () =>
+      reloadNote.set(note)
+      GdxRuntime.setWindowTitle(shownTitle)
+    }
 
   // The 4D view state in the title (usability review 2026-10, session 5, F116, menger#131).
   private def show4DState(specs: Option[List[ObjectSpec]]): Unit =
@@ -754,9 +766,10 @@ class InteractiveEngine(
       if renderResources.needsRender then
         val size = ImageSize(width, height)
         // The render blocks the window; a first frame or caustics can take minutes (menger#133).
-        GdxRuntime.setWindowTitle(s"${title.get()} | ${WithPreview.RenderingNote}")
+        GdxRuntime.setWindowTitle(
+          WindowTitle.compose(shownTitle, List(Some(WithPreview.RenderingNote))))
         val maybeBytes = maybeRenderWithStats(width, height)
-        GdxRuntime.setWindowTitle(title.get())
+        GdxRuntime.setWindowTitle(shownTitle)
         maybeBytes match
           case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
           case None => () // render failed (logged); keep needsRender=true → retry next frame

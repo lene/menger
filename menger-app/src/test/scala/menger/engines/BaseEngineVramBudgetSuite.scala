@@ -170,6 +170,7 @@ class BaseEngineVramBudgetSuite extends AnyFlatSpec with Matchers with MockFacto
     override protected def renderConfig: RenderConfig = RenderConfig.Default
     override protected def textureDir: String = "."
     override protected def eventsFor: Option[java.io.File] = None
+    override protected def showReloadNote(note: Option[String]): Unit = ()
     override protected def accumulationFrames: Int = accumulation
     override protected def freeGpuMemoryBytes: Option[Long] = free.get
     override protected def firstRenderPending: Boolean = firstRender

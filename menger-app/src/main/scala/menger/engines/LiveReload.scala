@@ -62,9 +62,14 @@ trait LiveReload extends LazyLogging:
         case problems => scala.util.Failure(IllegalArgumentException(problems.mkString("; ")))
     }
 
+  /** The window's title note about the last reload, `None` when there is nothing to say. Called
+    * on the watcher's thread or the GL thread: an implementation posts to the GL thread. */
+  protected def showReloadNote(note: Option[String]): Unit
+
   protected def reloaded(what: String, detail: String): Unit =
     logger.info(s"Reloaded $what from file ($detail; ${HeapUsage.describe()})")
     emit(WindowEvents.Kind.Reloaded, detail)
+    showReloadNote(None)
 
   /** A frame took long enough to look frozen (usability review 2026-10, session 5, F125). */
   protected def frameSlow(detail: String): Unit =
@@ -74,6 +79,7 @@ trait LiveReload extends LazyLogging:
   protected def reloadFailed(file: File, failure: SceneFailure): Unit =
     logger.warn(s"Failed to reload ${file.getPath}, keeping the current scene: ${failure.describe}")
     emit(WindowEvents.Kind.ReloadFailed, failure.describe)
+    showReloadNote(Some(ReloadNote.failed(failure)))
 
   protected def kindChanged(file: File, toAnimated: Boolean): Unit =
     val (now, window) = if toAnimated then ("an animated", "this static window")
@@ -82,6 +88,7 @@ trait LiveReload extends LazyLogging:
       "restart the window to pick it up"
     logger.warn(message)
     emit(WindowEvents.Kind.KindChanged, message)
+    showReloadNote(Some(ReloadNote.kindChanged(toAnimated)))
 
 /** The JVM heap in the window's log: a window the kernel kills writes nothing itself (usability
   * review 2026-10, session 5, F113, menger#130), so the last line before it says how full the

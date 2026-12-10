@@ -201,6 +201,9 @@ class PreviewEngine(
     stopWatchingSceneFile()
     super.dispose()
 
+  override protected def showReloadNote(note: Option[String]): Unit =
+    GdxRuntime.postRunnable(() => setReloadNote(note))
+
   // Runs on the watcher's own thread; the swap itself happens on the GL thread. A bad edit is
   // logged and the playing scene keeps running -- it must never kill the window.
   private def startWatchingSceneFile(file: java.io.File): Unit =

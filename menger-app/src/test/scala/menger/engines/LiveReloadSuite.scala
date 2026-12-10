@@ -15,6 +15,7 @@ import menger.dsl.Caustics
 import menger.dsl.Scene
 import menger.dsl.Sphere
 import menger.optix.CameraState
+import menger.scene.LoadError
 import menger.optix.SceneConfigurator
 import menger.spec.ObjectSpec
 import org.scalamock.scalatest.MockFactory
@@ -75,6 +76,59 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     engine.convertForReload(scene).caustics shouldBe
       CausticsSettings(Caustics(intensity = 7f).toCausticsConfig, 7f)
 
+  // Usability review 2026-10, session 6 (menger#148): a rejected reload and a scene of another
+  // kind used to be only a log line, so the window looked frozen. The title says it.
+  "LiveReload" should "show a failed reload in the window title" in:
+    val engine = TestEngine()
+    engine.failReload(SceneFailure.Invalid("scene over budget"))
+    engine.notes.last shouldBe Some("reload failed: scene over budget")
+
+  it should "drop the note at the next good reload" in:
+    val engine = TestEngine()
+    engine.failReload(SceneFailure.Invalid("scene over budget"))
+    engine.reload()
+    engine.notes.last shouldBe None
+
+  it should "show the latest failure, not an earlier one" in:
+    val engine = TestEngine()
+    engine.failReload(SceneFailure.Invalid("first"))
+    engine.failReload(SceneFailure.Invalid("second"))
+    engine.notes.last shouldBe Some("reload failed: second")
+
+  it should "ask for a restart when the scene became animated" in:
+    val engine = TestEngine()
+    engine.changeKind(toAnimated = true)
+    engine.notes.last shouldBe Some("restart to pick up the animated scene")
+
+  it should "ask for a restart when the scene became static" in:
+    val engine = TestEngine()
+    engine.changeKind(toAnimated = false)
+    engine.notes.last shouldBe Some("restart to pick up the static scene")
+
+  "ReloadNote.failed" should "name the first compiler error of a scene that did not compile" in:
+    val error = LoadError.CompileFailed(
+      "S.scala", List(LoadError.Diagnostic(Some(12), "not found: value foo"),
+                      LoadError.Diagnostic(Some(30), "other")))
+    ReloadNote.failed(SceneFailure.Load(error)) shouldBe
+      "reload failed: line 12: not found: value foo"
+
+  it should "keep a long reason to one line of at most the maximum length" in:
+    val note = ReloadNote.failed(SceneFailure.Invalid("x" * 500 + "\nsecond line"))
+    val reason = note.stripPrefix(ReloadNote.FailedPrefix)
+    reason.length shouldBe ReloadNote.MaxReasonLength
+    reason should endWith("…")
+    note should not include "\n"
+
+  it should "keep only the first line of a short reason" in:
+    ReloadNote.failed(SceneFailure.Invalid("too big\nmore")) shouldBe "reload failed: too big"
+
+  "WindowTitle.compose" should "append the notes that are set, in order, separated by bars" in:
+    WindowTitle.compose("Menger Sponges", List(Some("a"), None, Some("b"))) shouldBe
+      "Menger Sponges | a | b"
+
+  it should "be the bare title without notes" in:
+    WindowTitle.compose("Menger Sponges", List(None, None)) shouldBe "Menger Sponges"
+
   "BuildPrecheck" should "find nothing in an empty scene" in:
     BuildPrecheck.problems(Nil) shouldBe empty
 
@@ -102,6 +156,15 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     override protected def renderConfig: RenderConfig = RenderConfig.Default
     override protected def textureDir: String = "."
     override protected def eventsFor: Option[java.io.File] = None
+
+    // What the window would be told to show, in order.
+    val notes = scala.collection.mutable.ListBuffer.empty[Option[String]]
+    override protected def showReloadNote(note: Option[String]): Unit = notes += note
+
+    private val file = java.io.File("scene.scala")
+    def failReload(failure: SceneFailure): Unit = reloadFailed(file, failure)
+    def reload(): Unit = reloaded("scene", "1 object(s)")
+    def changeKind(toAnimated: Boolean): Unit = kindChanged(file, toAnimated)
 
     def check(specs: List[ObjectSpec], accumulation: Int = 1): scala.util.Try[Unit] =
       precheck(specs, accumulation)
