@@ -175,3 +175,39 @@ class LSystem4DSizeSuite extends AnyFlatSpec with Matchers:
       scaled should have size unit.size.toLong
       scaled.zip(unit).foreach { (a, u) => a should be(u +- 1e-3f) }
     }
+
+/** A DSL L-system carries its own axiom and rules into the spec (menger#214): `toObjectSpec`
+  * dropped them, so the build and the cost both used the tree preset. */
+class LSystemCustomGrammarSuite extends AnyFlatSpec with Matchers:
+
+  given ProfilingConfig = ProfilingConfig.disabled
+
+  private val axiom = "F+F"
+  private val rules = Map('F' -> "FF-F")
+  private val iterations = 3
+  private val custom = menger.dsl.LSystem(axiom, rules, iterations)
+
+  private def customLength: Long =
+    menger.objects.LSystemGrammar(axiom, rules.view.mapValues(v => Seq((1.0, v))).toMap)
+      .predictedLength(iterations)
+
+  "A DSL LSystem with a custom axiom and rules" should
+    "build the geometry of its own grammar, not the tree preset's" in:
+    val built = LSystemSceneBuilder().generateFromSpec(custom.toObjectSpec)
+    val ownGrammar = LSystemTurtle3D(
+      menger.objects.LSystemGrammar(axiom, rules.view.mapValues(v => Seq((1.0, v))).toMap)
+        .rewrite(iterations),
+      custom.angleDegrees.value, custom.segmentLength * custom.size,
+      custom.initialWidth * custom.size, custom.widthDecay
+    ).generate()
+    built.size shouldBe ownGrammar.size
+    built.flatMap(_.curveData.toSeq.flatMap(_.points)) shouldBe
+      ownGrammar.flatMap(_.curveData.toSeq.flatMap(_.points))
+
+  it should "price the symbols of its own grammar" in:
+    SceneCost.proceduralElements(custom.toObjectSpec) shouldBe customLength
+    // a preset DSL L-system is priced by its own grammar too, not by the tree
+    val bush = menger.dsl.LSystem.preset("bush", iterations)
+    SceneCost.proceduralElements(bush.toObjectSpec) shouldBe
+      menger.objects.LSystemGrammar(
+        bush.axiom, bush.rules.view.mapValues(v => Seq((1.0, v))).toMap).predictedLength(iterations)

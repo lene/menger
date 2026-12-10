@@ -43,14 +43,12 @@ class LSystemSceneBuilder(textureDir: String = ".") extends SceneBuilder:
     }
 
   private[scene] def generateFromSpec(spec: ObjectSpec): List[ObjectSpec] =
-    val preset = spec.lsystemPreset.getOrElse(LSystemSceneBuilder.DefaultPreset)
     val level = spec.level.map(_.toInt).getOrElse(LSystemSceneBuilder.DefaultLevel)
     val size = spec.size
-    val angle = spec.lsystemAngle.getOrElse(25.7f)
+    val angle = spec.lsystemAngle.getOrElse(LSystemSceneBuilder.DefaultAngle)
     val seed = spec.lsystemSeed.getOrElse(LSystemSceneBuilder.DefaultSeed)
 
-    val (axiom, rules, defAngle, segLen, initWidth, decay, _) =
-      LSystemPresets(preset)
+    val (axiom, rules, defAngle, segLen, initWidth, decay) = LSystemSceneBuilder.grammarParts(spec)
     val grammar = LSystemSceneBuilder.grammarOf(axiom, rules, seed)
     val rewritten = grammar.rewrite(level)
 
@@ -103,6 +101,7 @@ object LSystemSceneBuilder:
   val DefaultPreset = "tree"
   val DefaultLevel = 4
   val DefaultSeed = 42L
+  val DefaultAngle = 25.7f
 
   def grammarOf(axiom: String, rules: Map[Char, String], seed: Long): LSystemGrammar =
     LSystemGrammar(axiom, rules.view.mapValues(v => Seq((1.0, v))).toMap, seed)
@@ -111,8 +110,22 @@ object LSystemSceneBuilder:
     * `SceneCost` prices); 0 for a preset that does not exist, which the build reports. */
   def expandedLength(spec: ObjectSpec): Long =
     val preset = spec.lsystemPreset.getOrElse(DefaultPreset)
-    if !LSystemPresets.exists(preset) then 0L
+    if spec.lsystemCustom.isEmpty && !LSystemPresets.exists(preset) then 0L
     else
-      val (axiom, rules, _, _, _, _, _) = LSystemPresets(preset)
+      val (axiom, rules, _, _, _, _) = grammarParts(spec)
       grammarOf(axiom, rules, spec.lsystemSeed.getOrElse(DefaultSeed))
         .predictedLength(spec.level.fold(DefaultLevel)(_.toInt))
+
+  /** The spec's own grammar if it has one (a DSL L-system), else its preset's: the axiom, the
+    * rules, and the turtle's angle, segment length, initial width and width decay. */
+  private[scene] def grammarParts(
+    spec: ObjectSpec
+  ): (String, Map[Char, String], Float, Float, Float, Float) =
+    spec.lsystemCustom match
+      case Some(c) =>
+        (c.axiom, c.rules, spec.lsystemAngle.getOrElse(DefaultAngle),
+          c.segmentLength, c.initialWidth, c.widthDecay)
+      case None =>
+        val (axiom, rules, angle, segLen, width, decay, _) =
+          LSystemPresets(spec.lsystemPreset.getOrElse(DefaultPreset))
+        (axiom, rules, angle, segLen, width, decay)

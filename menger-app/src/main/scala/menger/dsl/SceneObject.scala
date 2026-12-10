@@ -8,6 +8,7 @@ import menger.spec.ConeGeometry
 import menger.spec.CurveData
 import menger.spec.CylinderGeometry
 import menger.spec.Degrees
+import menger.spec.LSystemCustom
 import menger.spec.ObjectRotation
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
@@ -1147,6 +1148,10 @@ case class LSystem(
     baseObjectSpec("lsystem",
       level = Some(iterations.toFloat),
       curveData = None
+    ).copy(
+      lsystemAngle = Some(angleDegrees.value),
+      lsystemSeed = Some(seed),
+      lsystemCustom = Some(LSystemCustom(axiom, rules, segmentLength, initialWidth, widthDecay))
     )
 
 object LSystem:

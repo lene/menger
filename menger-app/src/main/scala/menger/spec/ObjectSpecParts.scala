@@ -28,3 +28,13 @@ case class ProceduralSpec(proceduralType: Int = 0, scale: Float = 1.0f)
 case class CurveData(points: Vector[Float], widths: Vector[Float])
 
 case class TextureMaps(normalMap: Option[String] = None, roughnessMap: Option[String] = None)
+
+/** An L-system's own grammar and turtle, where it is not one of the named presets (menger#214):
+  * what the DSL's `LSystem` carries into its spec. */
+case class LSystemCustom(
+  axiom: String,
+  rules: Map[Char, String],
+  segmentLength: Float,
+  initialWidth: Float,
+  widthDecay: Float
+)

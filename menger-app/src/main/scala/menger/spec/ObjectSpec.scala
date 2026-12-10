@@ -67,6 +67,8 @@ case class ObjectSpec(
   lsystemAngle: Option[Float] = None,
   lsystemSeed: Option[Long] = None,
   lsystemDim: Int = 3,
+  // The grammar of a DSL L-system, which takes the place of the preset (menger#214).
+  lsystemCustom: Option[LSystemCustom] = None,
   dispersion: Float = 0.0f,
   // The n-cube's dimension (menger#163); None for every other type.
   dimension: Option[Int] = None,
