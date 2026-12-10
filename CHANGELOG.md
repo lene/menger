@@ -4,6 +4,14 @@
 
 ### Breaking
 
+- The validator result's scene snapshots carry `caustics` and `render` as objects with one named
+  key per DSL field (`Caustics`: `enabled`, `photonsPerIteration`, `iterations`, `initialRadius`,
+  `radiusReduction`, `intensity`; `RenderSettings`: `transparentShadows`, `antialiasing`,
+  `aaMaxDepth`, `aaThreshold`, `maxRayDepth`, `accumulation`, `denoise`, `ambient`, the last
+  `{kind, samples, radius}`), not as the case classes' `toString` text (lene/menger#66). The text
+  had changed with `Caustics.intensity` without any version noticing. The validator result is
+  3.0.0; the manifest is unchanged. menger-scene-agent takes over the new schema.
+
 - The extrusion along the newest axis is part of the geometry now (Sprint 38 grid cell G8,
   lene/menger#164): `Projection4DSpec.wScale` is replaced by `scale` (`Scale[4](1,1,1,s)`) on the
   object, and the CLI `w-scale=s` by `scale=1,1,1,s`; `wScale` no longer compiles and `w-scale`

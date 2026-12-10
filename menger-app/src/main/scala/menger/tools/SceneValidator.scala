@@ -109,7 +109,11 @@ object SceneValidator extends LazyLogging:
   //        (breaking; menger#164).
   // 2.1.0: snapshot objects carry `colouring`, the kind of a vertex colouring (additive;
   //        menger#192), and a `colouring` finding names a colouring that throws.
-  val SchemaVersion = "2.1.0"
+  // 3.0.0: the snapshot's `caustics` and `render` are objects with one named key per DSL field,
+  //        not the case classes' `toString` text (breaking: a consumer comparing or parsing the
+  //        text reads nothing, and a new DSL field had changed the text without a version, so
+  //        the agent's recordings broke when `Caustics.intensity` came, menger#66).
+  val SchemaVersion = "3.0.0"
 
   /** `messages` stays first-class and unchanged -- it is what the existing consumers read.
     * `findings`, `scene`, `schemaVersion`, `snapshots`, `cameraPath` and `loadError` are

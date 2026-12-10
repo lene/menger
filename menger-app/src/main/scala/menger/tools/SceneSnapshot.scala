@@ -11,6 +11,9 @@ import menger.common.y
 import menger.common.z
 import menger.config.CausticsSettings
 import menger.config.PlaneConfig
+import menger.dsl.Ambient
+import menger.dsl.Caustics
+import menger.dsl.RenderSettings
 import menger.dsl.Scene
 import menger.dsl.SceneObject
 import menger.engines.SceneConverter
@@ -105,16 +108,43 @@ object SceneSnapshot:
     material: Option[MaterialValues]
   ) derives ReadWriter
 
-  // ponytail: caustics and render settings as their DSL case-class text -- enough for the agent
-  // to show a change; model them field by field when a check needs one of them.
+  /** A `Caustics`, one named key per DSL field; `initialRadius` is None for the automatic
+    * radius. SceneSnapshotShapeSuite fails when `Caustics` gains a field this does not carry. */
+  case class CausticsValues(
+    enabled: Boolean,
+    photonsPerIteration: Int,
+    iterations: Int,
+    initialRadius: Option[Float],
+    radiusReduction: Float,
+    intensity: Float
+  ) derives ReadWriter
+
+  /** An `Ambient`: `kind` is `constant` or `occlusion`; `samples` and `radius` only for
+    * `occlusion`, whose `radius` is None when unlimited (JSON has no infinity). */
+  case class AmbientValues(kind: String, samples: Option[Int], radius: Option[Float])
+    derives ReadWriter
+
+  /** A `RenderSettings`, one named key per DSL field; `transparentShadows` and `denoise` are
+    * the enum case names (`On`, `Final`). */
+  case class RenderValues(
+    transparentShadows: String,
+    antialiasing: Boolean,
+    aaMaxDepth: Int,
+    aaThreshold: Float,
+    maxRayDepth: Option[Int],
+    accumulation: Int,
+    denoise: String,
+    ambient: Option[AmbientValues]
+  ) derives ReadWriter
+
   case class Snapshot(
     t: Float,
     camera: CameraValues,
     objects: List[ObjectValues],
     lights: List[LightValues],
     background: Option[List[Float]],
-    caustics: Option[String],
-    render: Option[String],
+    caustics: Option[CausticsValues],
+    render: Option[RenderValues],
     planes: List[PlaneValues] = Nil
   ) derives ReadWriter
 
@@ -137,8 +167,8 @@ object SceneSnapshot:
         objects = configs.scene.objectSpecs.getOrElse(Nil).zip(dslObjects(scene)).map(objectValues),
         lights = configs.lights.map(lightValues),
         background = configs.background.map(rgba),
-        caustics = scene.caustics.map(_.toString),
-        render = scene.render.map(_.toString),
+        caustics = scene.caustics.map(causticsValues),
+        render = scene.render.map(renderValues),
         planes = configs.planes.map(planeValues)
       )
     }
@@ -170,6 +200,32 @@ object SceneSnapshot:
       rgba(m.color), m.ior, m.roughness, m.metallic, m.specular, m.emission, m.filmThickness,
       m.dispersion
     )
+
+  private def causticsValues(c: Caustics): CausticsValues =
+    CausticsValues(
+      c.enabled, c.photonsPerIteration, c.iterations, c.initialRadius, c.radiusReduction,
+      c.intensity
+    )
+
+  private def renderValues(r: RenderSettings): RenderValues =
+    RenderValues(
+      transparentShadows = r.transparentShadows.toString,
+      antialiasing = r.antialiasing,
+      aaMaxDepth = r.aaMaxDepth,
+      aaThreshold = r.aaThreshold,
+      maxRayDepth = r.maxRayDepth,
+      accumulation = r.accumulation,
+      denoise = r.denoise.toString,
+      ambient = r.ambient.map(ambientValues)
+    )
+
+  private val ConstantAmbientKind = "constant"
+  private val OcclusionAmbientKind = "occlusion"
+
+  private def ambientValues(ambient: Ambient): AmbientValues = ambient match
+    case Ambient.Constant => AmbientValues(ConstantAmbientKind, None, None)
+    case o: Ambient.Occlusion =>
+      AmbientValues(OcclusionAmbientKind, Some(o.samples), Option.when(o.radius.isFinite)(o.radius))
 
   private def planeValues(plane: PlaneConfig): PlaneValues =
     PlaneValues(
