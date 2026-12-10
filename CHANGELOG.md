@@ -45,7 +45,9 @@
   it skips no scene time). The playhead derives from the frame index, which the loop wraps. The
   window locks the GPU like the other playing windows. `--loop` without `--preview` or `--playback
   every-frame` fails naming both; with `--playback every-frame`, which already looped (the scene
-  agent's window), it changes nothing. The real-time mode already says in the title when it
+  agent's window), it changes nothing; it also needs at least 2 frames, `--end-t` after
+  `--start-t`, and no `--headless`. A round ends on `--end-t`, so for a periodic scene set `--end-t`
+  one frame step short for a seamless loop. The real-time mode already says in the title when it
   skipped scene time ("behind real time: N s skipped", "slow: last frame N s"). A preview now
   honours `--idle-pause-seconds`, which it ignored.
 - `Caustics.intensity` and `--caustics-intensity` (lene/menger#66; usability finding F69: "make

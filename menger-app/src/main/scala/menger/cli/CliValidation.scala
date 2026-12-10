@@ -14,6 +14,10 @@ trait CliValidation:
 
   private val validationLogger = Logger(getClass)
 
+  private val MinLoopFrames = 2
+  private val LoopRangeMessage =
+    s"--loop needs at least $MinLoopFrames frames and --end-t after --start-t"
+
   protected def timeout: ScallopOption[Float]
   protected def animate: ScallopOption[AnimationSpecificationSequence]
   protected def rotX: ScallopOption[Float]
@@ -221,6 +225,25 @@ trait CliValidation:
       val everyFrame = pb.contains(MengerCLIOptions.EveryFramePlayback)
       if lp.contains(true) && !pv.contains(true) && !everyFrame then
         Left("--loop requires --preview or --playback every-frame")
+      else Right(())
+    }
+
+    // A one-frame or empty-range preview would loop on a single frame: a strobe, not a playback
+    validateOpt(loop, preview, tFrames) { (lp, pv, fr) =>
+      if lp.contains(true) && pv.contains(true) && fr.exists(_ < MinLoopFrames) then
+        Left(LoopRangeMessage)
+      else Right(())
+    }
+    validateOpt(loop, preview, startT, endT) { (lp, pv, start, end) =>
+      val emptyRange = start.zip(end).exists((s, e) => e <= s)
+      if lp.contains(true) && pv.contains(true) && emptyRange then Left(LoopRangeMessage)
+      else Right(())
+    }
+
+    // there is no window to loop in
+    validateOpt(loop, headless) { (lp, h) =>
+      if lp.contains(true) && h.contains(true) then
+        Left("--loop plays in a window and cannot be combined with --headless")
       else Right(())
     }
 

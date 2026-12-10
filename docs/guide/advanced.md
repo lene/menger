@@ -216,7 +216,12 @@ Controls: **Left/Right** step `t` by one frame, **Shift+Left/Right** take larger
 Add `--loop` and the preview starts playing and, after the last frame, restarts at `--start-t`
 instead of stopping. Every frame is still rendered (a slow frame slows the loop, it skips no
 frames). `--loop` needs `--preview` or `--playback every-frame`; the every-frame playback of a
-scene with `val durationSeconds` loops anyway.
+scene with `val durationSeconds` loops anyway. `--loop` needs at least 2 frames and `--end-t`
+after `--start-t`, and cannot be combined with `--headless`.
+
+A round ends on `--end-t`: that frame is shown, then the loop restarts at `--start-t`. For a
+periodic scene whose `--end-t` frame equals its `--start-t` frame, that frame is shown twice per
+round; set `--end-t` one frame step short (`(end - start) / (frames - 1)`) for a seamless loop.
 
 #### Included Animated Examples
 
@@ -266,8 +271,10 @@ several people share the machine and the temp directory is world-writable:
 menger-app --render-lock-path "$HOME/.menger/render.lock" --objects type=sphere
 ```
 
-Only the interactive window takes the lock. Headless, preview, video and animation renders are
-one-shot batch jobs and are not gated by it, so a batch render can still run alongside an
+The interactive window takes the lock, and so do the playing animation windows: the real-time
+and `--playback every-frame` windows of a scene with `val durationSeconds`, and `--preview
+--loop`. Headless, plain `--preview`, video and animation renders are one-shot batch jobs or
+user-driven scrubbing and are not gated by it, so a batch render can still run alongside an
 interactive session — sequence those yourself if they contend for GPU memory.
 
 ### Caustics (Light Focusing Effects)
