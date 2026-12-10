@@ -18,6 +18,11 @@ on:
     # No `ref` input: a manual run already checks out the branch it was dispatched on, and
     # feeding user-supplied text into actions/checkout's `ref:` is a ref-injection footgun.
 
+# Read-only token; the job on the self-hosted runner is gated by the `gpu-runner` environment's
+# required reviewers (repo setting, menger#143), since a dispatch can run any branch there.
+permissions:
+  contents: read
+
 concurrency:
   # The image tag and the GPU are both singletons on this runner.
   group: scene-validator-sandbox
@@ -27,6 +32,7 @@ jobs:
   sandbox-e2e:
     name: Build image + run container E2E suite
     runs-on: [self-hosted, Linux, X64, nvidia]
+    environment: gpu-runner
     timeout-minutes: 45
     env:
       # A CI-only tag: `:latest` is the developer's image on this shared runner, and the nightly
@@ -37,7 +43,7 @@ jobs:
       RENDER_IMAGE_TAG: menger-render-window:ci
       MENGER_RENDER_IMAGE: menger-render-window:ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
