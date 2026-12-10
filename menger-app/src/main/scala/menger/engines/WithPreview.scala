@@ -64,11 +64,12 @@ trait WithPreview extends RenderEngine with LazyLogging:
   private val playStartNanos = new AtomicReference[Long](0L)
   // The previous frame's 4D scene with its renderer handles, when it can be updated in place
   // (usability review 2026-09, session 2, F52: every frame used to rebuild the whole scene).
-  private val tracked4D = new AtomicReference[Option[scene.TrackedMesh4D.State]](None)
+  private val tracked = TrackedStates[scene.TrackedMesh4D.State]()
+  private def tracked4D = tracked.mesh
   // The same for an edge-rendered 4D scene: its cylinders move in place (menger#129).
-  private val trackedEdges = new AtomicReference[Option[scene.TrackedEdges4D.State]](None)
+  private def trackedEdges = tracked.edges
   // And for a 4D scene with edges on some objects only (session 6, menger#129).
-  private val trackedMixed = new AtomicReference[Option[scene.TrackedMixed4D.State]](None)
+  private def trackedMixed = tracked.mixed
   // Planes are instances, re-added only after a rebuild: a frame whose planes changed is rebuilt.
   private val lastPlanes = new AtomicReference[List[menger.config.PlaneConfig]](List.empty)
   // The geometry the renderer holds, after a frame that built it successfully (menger#86).
@@ -315,9 +316,10 @@ trait WithPreview extends RenderEngine with LazyLogging:
     setTitleNote(title4D, Window4DState.describe(configs.scene.objectSpecs.getOrElse(Nil)))
     val renderer = rendererWrapper.renderer
     frameSettingsFor(configs).applyTo(renderer)
-    val instancesCleared = restoringAfter(renderer, configs)(
-      updateOrRebuild(configs, renderer, t)
-    )
+    val updated = restoringAfter(renderer, configs)(updateOrRebuild(configs, renderer, t))
+    // Recorded only once the restore after the build has not thrown either (menger#138).
+    updated.built.foreach(geometry => lastGeometry.set(Some(geometry)))
+    val instancesCleared = updated.cleared
     sceneConfigurator.configureLights(renderer, configs.lights.toArray)
     // Planes are real IAS instances: re-add them only when the instances were cleared,
     // or one more is added every in-place frame until the table is full (F58).
@@ -332,23 +334,22 @@ trait WithPreview extends RenderEngine with LazyLogging:
     * TrackedMixed4D); anything else, and any frame whose planes changed, is rebuilt, tracked
     * when the scene is 4D meshes only so the next frame can be updated in place again. A
     * frame with the same geometry as the last one built (only the view moved) touches nothing
-    * (menger#86). A failure is reported as a failed frame. Returns whether all instances were
-    * cleared. */
+    * (menger#86). A failure is reported as a failed frame. */
   private def updateOrRebuild(
     configs: SceneConverter.SceneConfigs,
     renderer: io.github.lene.optix.OptiXRenderer,
     t: Double
-  ): Boolean =
+  ): WithPreview.Updated =
     val geometry = FrameChange.Geometry.of(configs)
     FrameChange.classify(lastGeometry.get, geometry) match
-      case FrameChange.Unchanged => false
+      case FrameChange.Unchanged => WithPreview.Updated(cleared = false, built = None)
       case FrameChange.Rebuild =>
-        val (updated, instancesCleared) = moveOrRebuild(configs, renderer)
-        // Only a frame that built is the base for the next one: after a failure, the next
+        // Not the base for the next frame while it is being built: after a failure, the next
         // frame rebuilds even when its geometry is the same.
-        lastGeometry.set(updated.toOption.map(_ => geometry))
+        lastGeometry.set(None)
+        val (updated, instancesCleared) = moveOrRebuild(configs, renderer)
         updated.recover { case e: Exception => reportFailedFrame(t, e) }
-        instancesCleared
+        WithPreview.Updated(instancesCleared, updated.toOption.map(_ => geometry))
 
   private def moveOrRebuild(
     configs: SceneConverter.SceneConfigs,
@@ -375,19 +376,13 @@ trait WithPreview extends RenderEngine with LazyLogging:
         case None =>
           val rebuilt = FrameRebuild.run(
             precheck = withinBudget(specs, configs.accumulationFrames),
-            clear = clearSceneAndTracking(renderer),
+            clear = clearSceneForgetting(renderer, tracked),
             build = building(specs, configs.accumulationFrames)(
               buildTracked(configs, specs, renderer)),
-            configure = _ => ()
+            configure = ()
           )
           (rebuilt.result, rebuilt.cleared)
     (updated, instancesCleared)
-
-  private def clearSceneAndTracking(renderer: io.github.lene.optix.OptiXRenderer): Unit =
-    clearScene(renderer)
-    tracked4D.set(None)
-    trackedEdges.set(None)
-    trackedMixed.set(None)
 
   private def buildTracked(
     configs: SceneConverter.SceneConfigs,
@@ -417,6 +412,12 @@ trait WithPreview extends RenderEngine with LazyLogging:
     moved.isDefined
 
 object WithPreview:
+  /** What `updateOrRebuild` did: whether all instances were cleared, and the geometry the
+    * renderer holds if the frame built. */
+  private[engines] final case class Updated(
+    cleared: Boolean, built: Option[FrameChange.Geometry]
+  )
+
   val NanosPerSecond: Double = 1e9
   // A frame slower than this looks frozen in the window.
   val SlowFrameSeconds: Double = 1.0

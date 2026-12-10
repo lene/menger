@@ -18,7 +18,7 @@ object FrameRebuild:
 
   /** How a rebuild ended: `cleared` is whether the renderer's instances were torn down, which
     * is what the caller's tracked state and its planes depend on. */
-  final case class Outcome[A](result: Try[A], cleared: Boolean)
+  final case class Outcome(result: Try[Unit], cleared: Boolean)
 
   /** The configuration of the scene `sceneFunction` gives at `t`; the function, the conversion
     * and its validation can all refuse a scene that was valid at the first frame. */
@@ -27,17 +27,21 @@ object FrameRebuild:
   ): Try[SceneConverter.SceneConfigs] =
     Try(SceneConverter.convert(sceneFunction(t), causticsSettings))
 
-  /** `precheck`, then `clear`, then `build`, then `configure` with what was built, each only if
-    * the one before succeeded. `precheck` is pure: it must not touch the renderer. */
-  def run[A](
-    precheck: => Try[Unit], clear: => Unit, build: => Try[A], configure: A => Unit
-  ): Outcome[A] =
+  /** `precheck`, then `clear`, then `build`, then `configure`, each only if the one before
+    * succeeded. `precheck` is pure: it must not touch the renderer. The callers' `build` checks
+    * the budget again (`BaseEngine.building`, and the generic path once more): cheap and pure,
+    * so left as it is. */
+  // ponytail: the budget is estimated up to three times per rebuild (precheck, building, and
+  // buildSceneFromConfigs' own building); one estimate passed through would do.
+  def run(
+    precheck: => Try[Unit], clear: => Unit, build: => Try[Unit], configure: => Unit
+  ): Outcome =
     Try(precheck).flatten match
       case Failure(refusal) => Outcome(Failure(refusal), cleared = false)
       case Success(_) =>
         val result = for
-          _     <- Try(clear)
-          built <- Try(build).flatten
-          _     <- Try(configure(built))
-        yield built
+          _ <- Try(clear)
+          _ <- Try(build).flatten
+          _ <- Try(configure)
+        yield ()
         Outcome(result, cleared = true)

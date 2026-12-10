@@ -92,9 +92,16 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     capacityBefore: Int,
     force: Boolean = false
   )(configureEnvMapVideo: Boolean => Unit): Unit =
-    appliedSky.set(ReinitRestore.restore(
+    // A reinitialize that failed leaves a renderer without a native handle and capacity 0: there
+    // is nothing to set on it, and a restore would only raise errors of its own.
+    if renderer.maxInstances > 0 then appliedSky.set(ReinitRestore.restore(
       renderer, textureDir, held, settings, capacityBefore, appliedSky.get, force
     )(configureEnvMapVideo))
+
+  /** Removes every instance and forgets the 4D states that tracked them (menger#138). */
+  protected def clearSceneForgetting(renderer: OptiXRenderer, tracked: TrackedStates[?]): Unit =
+    clearScene(renderer)
+    tracked.forgetAll()
 
   /** Runs `rebuild`, a build that may reinitialize the renderer (which drops the frame's
     * settings, the caustics, the env map and the lighting, menger#198), then sets again what

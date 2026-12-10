@@ -224,7 +224,8 @@ class ReinitRestoreSuite extends AnyFlatSpec with Matchers with MockFactory:
       caustics, Some(sky), IblSetup.Lighting(true, 0.5f, 4, Some(cone), envMapVideo = false)
     )
 
-  "ReinitRestore.restore" should "set the settings, caustics and lighting of a reload that did not reinitialize" in:
+  "ReinitRestore.restore" should
+    "set the settings, caustics and lighting of a reload that did not reinitialize" in:
     val scene = configs()
     val renderer = rendererWithCapacity(StartCapacity)
     (renderer.setRenderConfig _).expects(*).once()

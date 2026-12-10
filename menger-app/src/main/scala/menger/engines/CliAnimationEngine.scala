@@ -100,8 +100,7 @@ class CliAnimationEngine(
 
   /** Brings the renderer to the frame. A frame whose objects did not change (an animation that
     * holds still for a while) touches no instance (menger#86); a frame that failed to build is
-    * never that base. A frame that cannot be built is logged and rendered with what the
-    * renderer holds. */
+    * never that base. A frame that cannot be built fails (the render loop skips it). */
   private[engines] def prepareFrame(frame: Int, size: ImageSize): Unit =
     val animatedSpecs = baseSpecs.map(spec => animSpec.applyToSpec(spec, frame))
     val renderer = rendererWrapper.renderer
@@ -109,17 +108,20 @@ class CliAnimationEngine(
     val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
       animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
     if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
+      // Not the base for the next frame until it is built and its state restored (menger#138).
+      lastGeometry.set(None)
       // A builder that grows the renderer drops what create() set: it is set again (menger#139).
       val rebuilt = restoring(renderer, heldAfterReinitialize, engineFrameSettings)(_ => ()):
         FrameRebuild.run(
           precheck = withinBudget(animatedSpecs, accumulationFrames),
           clear = clearScene(renderer),
           build = buildSceneFromSpecs(animatedSpecs, renderer),
-          configure = _ => configureAfterRebuild(renderer)
+          configure = configureAfterRebuild(renderer)
         )
-      rebuilt.result.failed.foreach(e =>
-        logger.error(FrameBuildFailure.message(s"frame $frame", e), e))
-      lastGeometry.set(Option.when(rebuilt.result.isSuccess)(geometry))
+      // A frame that cannot be built is a failed frame, not one saved with the previous
+      // frame's geometry: render() reports and skips it.
+      rebuilt.result.get
+      lastGeometry.set(Some(geometry))
     cameraState.updateCameraAspectRatio(renderer, size)
 
   override def render(): Unit =

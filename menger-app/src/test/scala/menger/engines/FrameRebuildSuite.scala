@@ -23,7 +23,7 @@ class FrameRebuildSuite extends AnyFlatSpec with Matchers:
   private final class Steps(
     checked: Try[Unit] = Success(()),
     clearThrows: Boolean = false,
-    built: Try[Int] = Success(7),
+    built: Try[Unit] = Success(()),
     configureThrows: Boolean = false
   ):
     val calls = ListBuffer.empty[String]
@@ -31,18 +31,18 @@ class FrameRebuildSuite extends AnyFlatSpec with Matchers:
     def clear(): Unit =
       calls += "clear"
       if clearThrows then Fail.internal("clear failed")
-    def build: Try[Int] = { calls += "build"; built }
-    def configure(value: Int): Unit =
-      calls += s"configure $value"
+    def build: Try[Unit] = { calls += "build"; built }
+    def configure(): Unit =
+      calls += "configure"
       if configureThrows then Fail.internal("configure failed")
-    def run: FrameRebuild.Outcome[Int] =
-      FrameRebuild.run(precheck, clear(), build, configure)
+    def run: FrameRebuild.Outcome =
+      FrameRebuild.run(precheck, clear(), build, configure())
 
   "FrameRebuild.run" should "check, clear, build and configure, in that order" in:
     val steps = Steps()
     val outcome = steps.run
-    steps.calls.toList shouldBe List("precheck", "clear", "build", "configure 7")
-    outcome.result shouldBe Success(7)
+    steps.calls.toList shouldBe List("precheck", "clear", "build", "configure")
+    outcome.result shouldBe Success(())
     outcome.cleared shouldBe true
 
   it should "leave the scene alone when the check refuses it" in:
@@ -55,7 +55,7 @@ class FrameRebuildSuite extends AnyFlatSpec with Matchers:
 
   it should "not leave the throw of a check to the caller" in:
     val outcome = FrameRebuild.run(
-      Fail.internal("check crashed"), (), Success(1), (_: Int) => ())
+      Fail.internal("check crashed"), (), Success(()), ())
     outcome.result.isFailure shouldBe true
     outcome.cleared shouldBe false
 

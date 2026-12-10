@@ -3,6 +3,7 @@ package menger.engines
 import java.util.concurrent.atomic.AtomicInteger
 
 import scala.language.implicitConversions
+import scala.util.Try
 
 import io.github.lene.optix.InstanceId
 import io.github.lene.optix.OptiXRenderer
@@ -13,6 +14,7 @@ import menger.config.AnimationSpecificationSequence
 import menger.config.CausticsSettings
 import menger.config.OptiXEngineConfig
 import menger.config.SceneConfig
+import menger.failure.Fail
 import menger.optix.OptiXRendererWrapper
 import menger.spec.ObjectSpec
 import org.scalamock.scalatest.MockFactory
@@ -34,7 +36,10 @@ class RestoreAcrossEnginesSuite extends AnyFlatSpec with Matchers with MockFacto
   private val sphere = List(ObjectSpec("sphere"))
 
   // A renderer whose first sphere grows its capacity, as a builder's reinitialize does.
-  private def renderer(growsWhenBuilt: Boolean): (OptiXRenderer, AtomicInteger) =
+  // A grow that fails leaves it dead, with capacity 0 (`OptiXRenderer.reinitialize`).
+  private def renderer(
+    growsWhenBuilt: Boolean, diesWhenBuilt: Boolean = false
+  ): (OptiXRenderer, AtomicInteger) =
     val capacity = AtomicInteger(StartCapacity)
     val renderer = mock[OptiXRenderer]
     (() => renderer.maxInstances).expects().onCall(() => capacity.get).anyNumberOfTimes()
@@ -42,6 +47,9 @@ class RestoreAcrossEnginesSuite extends AnyFlatSpec with Matchers with MockFacto
     (renderer.addSphereInstance(_: Array[Float], _: menger.common.Material)).expects(*, *)
       .onCall { (_, _) =>
         if growsWhenBuilt then capacity.set(GrownCapacity)
+        if diesWhenBuilt then
+          capacity.set(0)
+          Fail.environment("renderer could not be recreated")
         InstanceId(0)
       }.once()
     (renderer.setObjectFrame _).expects(*, *).anyNumberOfTimes()
@@ -64,7 +72,8 @@ class RestoreAcrossEnginesSuite extends AnyFlatSpec with Matchers with MockFacto
   ):
     override protected val rendererWrapper: OptiXRendererWrapper = wrapperAround(held)
 
-  "CliAnimationEngine.prepareFrame" should "set the settings and caustics again after a builder grew the renderer" in:
+  "CliAnimationEngine.prepareFrame" should
+    "set the settings and caustics again after a builder grew the renderer" in:
     val (held, _) = renderer(growsWhenBuilt = true)
     (held.setRenderConfig _).expects(*).once()
     (held.setCausticsConfig _).expects(caustics.config).once()
@@ -79,6 +88,16 @@ class RestoreAcrossEnginesSuite extends AnyFlatSpec with Matchers with MockFacto
     (held.setCausticsIntensity _).expects(*).never()
 
     CliUnderTest(held).prepareFrame(0, ImageSize(2, 2))
+
+  // menger#138: the renderer a failed grow left dead has nothing to set again.
+  it should "set nothing on a renderer that a failed grow left dead" in:
+    val (held, _) = renderer(growsWhenBuilt = false, diesWhenBuilt = true)
+    (held.setRenderConfig _).expects(*).never()
+    (held.setCausticsConfig _).expects(*).never()
+    (held.setCausticsIntensity _).expects(*).never()
+
+    Try(CliUnderTest(held).prepareFrame(0, ImageSize(2, 2))).failed.get.getMessage should
+      include("could not be recreated")
 
   private final class InteractiveUnderTest(held: OptiXRenderer) extends InteractiveEngine(
     OptiXEngineConfig.Testing.copy(

@@ -212,12 +212,6 @@ class InteractiveEngine(
           newProj
         }
       })
-      currentObjectSpecs.set(updatedSpecs)
-      show4DState(updatedSpecs)
-      // The whole event: a Shift+scroll notch of eye-w is part of the offset too, or a live
-      // reload loses it (menger#139).
-      val _ = interactive4DOffset.updateAndGet(_.plus(event))
-
       // Nothing to move when no spec changed (every 4D object has a ProjectionSpec): not a
       // rebuild of the CPU mesh for an unchanged view.
       val fastPathTaken = updatedSpecs == previousSpecs || updatedSpecs.exists(specs =>
@@ -225,8 +219,14 @@ class InteractiveEngine(
         tryInstanced4DFastPath(specs, rendererWrapper.renderer) ||
         tryEdgeFastPath(specs, rendererWrapper.renderer)
       )
-      if !fastPathTaken then
-        rebuildOrReport()
+      // The view is what the renderer shows: a rotation a refused rebuild did not draw is not
+      // kept (menger#138).
+      if fastPathTaken || rebuildOrReport(specs = updatedSpecs).isSuccess then
+        currentObjectSpecs.set(updatedSpecs)
+        show4DState(updatedSpecs)
+        // The whole event: a Shift+scroll notch of eye-w is part of the offset too, or a live
+        // reload loses it (menger#139).
+        val _ = interactive4DOffset.updateAndGet(_.plus(event))
       renderResources.markNeedsRender()
       GdxRuntime.requestRendering()
     else
@@ -428,18 +428,21 @@ class InteractiveEngine(
       val _ = renderer.addConeInstance(coneApex, p1, CrossConeRadius, mat)
     }
 
-  private def toggleCross(): Unit =
-    crossVisible.set(!crossVisible.get)
-    rebuildOrReport()
+  private[engines] def crossShown: Boolean = crossVisible.get
+
+  private[engines] def toggleCross(): Unit =
+    val toggled = !crossVisible.get
+    if rebuildOrReport(cross = toggled).isSuccess then crossVisible.set(toggled)
     renderResources.markNeedsRender()
     GdxRuntime.requestRendering()
 
   private def resetTo4DDefaults(): Unit =
     logger.debug("Resetting 4D view to initial state")
-    currentObjectSpecs.set(Some(lastFileSpecs.get()))
-    show4DState(currentObjectSpecs.get())
-    interactive4DOffset.set(Interactive4DOffset.Zero)
-    rebuildOrReport()
+    val defaults = Some(lastFileSpecs.get())
+    if rebuildOrReport(specs = defaults).isSuccess then
+      currentObjectSpecs.set(defaults)
+      show4DState(defaults)
+      interactive4DOffset.set(Interactive4DOffset.Zero)
     renderResources.markNeedsRender()
     GdxRuntime.requestRendering()
 
@@ -683,16 +686,24 @@ class InteractiveEngine(
     )
     result.map(_ => ())
 
-  private def rebuildOrReport(): Unit =
-    rebuildScene().failed.foreach(e => frameFailed("rebuild after 4D rotation", e))
+  private def rebuildOrReport(
+    specs: Option[List[ObjectSpec]] = currentObjectSpecs.get(), cross: Boolean = crossVisible.get
+  ): Try[Unit] =
+    val rebuilt = rebuildScene(specs = specs, cross = cross)
+    rebuilt.failed.foreach(e => frameFailed("rebuild after 4D rotation", e))
+    rebuilt
 
   /** Rebuilds the scene from the current specs, as one transaction (menger#138): the budget is
     * asked before anything is cleared, so a scene it refuses leaves the one on the screen (and
     * its fast-path cache) as it was, and the configuring after the build is in the `Try` too.
     * Only the budget: a rotation or the cross changes no spec the builders refused before, and
     * their own check counts the edges, which is slow (the reload runs it, [[precheck]]). */
-  private[engines] def rebuildScene(settingsChanged: Boolean = false): Try[Unit] =
-    currentObjectSpecs.get() match
+  private[engines] def rebuildScene(
+    settingsChanged: Boolean = false,
+    specs: Option[List[ObjectSpec]] = currentObjectSpecs.get(),
+    cross: Boolean = crossVisible.get
+  ): Try[Unit] =
+    specs match
       case Some(specs) =>
         val renderer    = rendererWrapper.renderer
         val capacityBefore = renderer.maxInstances
@@ -706,12 +717,12 @@ class InteractiveEngine(
           precheck = withinBudget(specs, accumulationFrames),
           clear = clearScene(renderer),
           build = buildScene4DTrackedOrFallback(specs, renderer),
-          configure = _ => {
+          configure = {
             // Planes are now real IAS instances (Sprint 36 H3.1) — clearAllInstances above
             // wiped them too, so they must be re-added on every rebuild, not just at create().
             PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
             restoreRendererState(renderer, capacityBefore, settingsChanged)
-            if crossVisible.get then addCrossGeometry(renderer)
+            if cross then addCrossGeometry(renderer)
             cameraState.updateCamera(
               renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)
             logger.debug("Scene rebuild complete")

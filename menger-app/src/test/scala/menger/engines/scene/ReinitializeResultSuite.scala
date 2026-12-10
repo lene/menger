@@ -25,7 +25,8 @@ class ReinitializeResultSuite extends AnyFlatSpec with Matchers with MockFactory
     (renderer.reinitialize _).expects(Needed).returning(reinitializeSucceeds).once()
     renderer
 
-  "InstanceCapacity.grow" should "raise an environment failure naming the capacity when the renderer cannot be recreated" in:
+  "InstanceCapacity.grow" should
+    "raise an environment failure naming the capacity when the renderer cannot be recreated" in:
     val failure = the[EnvironmentException] thrownBy
       InstanceCapacity.grow(renderer(reinitializeSucceeds = false), Needed)
     failure.getMessage should include(Needed.toString)
