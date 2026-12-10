@@ -110,7 +110,7 @@ class FourDEngineRoutingSuite extends AnyFlatSpec with Matchers:
       agrees(frames)
       Route.of(frames.route) shouldBe Route.MovedEdgesAndFaces
 
-    // No edges: the in-place mesh path (RotationFastPath, TrackedMesh4D).
+    // No edges: the in-place mesh path (RotationFastPath, TrackedMeshes).
     s"The $engineName, given a procedural-coloured 4D scene without edges" should
       s"move it in place and render as the general build does, $name" in:
       val frames = renderBoth(engineFor, pair(material, edged = Seq(false, false)))
