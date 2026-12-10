@@ -306,6 +306,18 @@
 
 ### Changed
 
+- Stricter checks of the values a scene or command line gives (lene/menger#142): a NaN is refused
+  where it used to pass a `<`/`>` comparison (a sponge `size=NaN`, a material's `ior`, a
+  `rotation`, an `angle`), a `level` above its type's maximum fails in the parser, an asset path
+  with a NUL byte is refused, and a scene file reached through a symlink is refused by the
+  sandbox wrappers. The command line's `angle` must be positive, as the DSL's `angleDegrees`
+  already was, and the cone, cylinder and curve `radius` come from one shared bound with the DSL.
+  A scene's L-system symbols and curve control points count toward the scene budget (a
+  `scene-budget` finding), and a validation that stays too long in one phase ends with a
+  `phase-timeout:<phase>` finding instead of the wrapper's exit 124.
+- An invalid curve `radius=` is an error now (lene/menger#142). It used to fall back silently to
+  0.01.
+
 - menger-common 0.4.2 and optix-jni 0.5.10 (published 2026-12-07): no rendered change in any
   existing scene. They bring a caustics intensity setting (lene/menger#66), sub-IAS nesting
   (lene/menger#210) and per-vertex colours (lene/menger#192), which menger does not use yet, and
@@ -479,6 +491,10 @@
   It renders as before.
 
 ### Fixed
+
+- A DSL `LSystem` builds and is priced by its own axiom and rules (lene/menger#214). Its
+  `toObjectSpec` kept only the iteration count, so the build and the scene budget used the tree
+  preset whatever the scene said. Its angle and seed are carried too.
 
 - A window no longer freezes on a cold start (lene/menger#146). The OptiX shaders (34-40 s on an
   empty cache) were compiled by the first frame, on the window's GL thread, so the desktop showed
