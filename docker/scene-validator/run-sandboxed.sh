@@ -103,6 +103,9 @@ while [ $# -gt 0 ]; do
 done
 
 [ -f "$SCENE_FILE" ] || refuse "Scene file not found: $SCENE_FILE"
+# `-f` and the daemon's bind mount both follow a link, so a symlinked scene file would validate
+# (and echo, as compiler diagnostics) some other file than the one named (menger#142).
+[ ! -L "$SCENE_FILE" ] || refuse "Scene file may not be a symlink: $SCENE_FILE"
 
 # F99: the image's version label is the app version, unchanged within a sprint, so a stale
 # image (re-tagged by CI from older sources) passed for current. build.sh labels the image with

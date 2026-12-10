@@ -59,6 +59,9 @@ done
 if [ -n "$headless" ]; then xserver=Xvfb package=xvfb; else xserver=Xephyr package=xserver-xephyr; fi
 command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (apt install $package)"
 [ -f "$scene" ] || refuse "render window: scene file not found: $scene"
+# The window mounts the scene's directory, and the compiler would read whatever a link points at
+# (menger#142): a symlinked scene file is refused, as by run-sandboxed.sh.
+[ ! -L "$scene" ] || refuse "render window: scene file may not be a symlink: $scene"
 scene_dir="$(cd "$(dirname "$scene")" && pwd)"
 
 display_number="${display#*:}"; display_number="${display_number%%.*}"

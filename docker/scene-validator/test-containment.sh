@@ -34,6 +34,23 @@ forbid_args() {
   done
 }
 
+# refuses_symlinked_scene <label> <command>...: the wrapper must print the tagged `refused` result
+# naming the symlink, exit 2 and never reach `docker run` (menger#142: it followed the link, so
+# the validator's compiler diagnostics could echo the link's target, a file the caller never
+# named). The fake `docker` in $TMP/bin records its arguments only when `run` is called.
+refuses_symlinked_scene() {
+  local label="$1"; shift
+  local out status
+  rm -f "$TMP/symlink.args"
+  out="$(DOCKER_ARGS_FILE="$TMP/symlink.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 "$@" 2>/dev/null)"
+  status=$?
+  if [ "$status" -eq 2 ] && [[ "$out" == *'"tag": "refused"'* && "$out" == *symlink* ]]
+  then ok "$label refuses a symlinked scene file"
+  else fail "$label does not refuse a symlinked scene file (exit $status: $out)"; fi
+  if [ -e "$TMP/symlink.args" ]; then fail "$label ran docker for a symlinked scene file"
+  else ok "$label starts no container for a symlinked scene file"; fi
+}
+
 flags() {
   mkdir -p "$TMP/bin" "$TMP/session/window"
   cat > "$TMP/bin/docker" <<'EOF'
@@ -55,6 +72,9 @@ EOF
   if grep -q '^type=bind,source=.*/window,' "$TMP/validator.args"; then
     fail "run-sandboxed.sh mounts a directory"
   else ok "run-sandboxed.sh mounts the scene file only"; fi
+  ln -s current.scala "$TMP/session/window/linked.scala"
+  refuses_symlinked_scene "run-sandboxed.sh" "$HERE/run-sandboxed.sh" \
+    "$TMP/session/window/linked.scala"
 
   # The window needs an X socket and a cookie; fake both so the wrapper reaches `docker run`.
   mkdir -p "$TMP/x"
@@ -78,6 +98,8 @@ EOF
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --display :42 \
       >/dev/null 2>&1
     rm -f "$socket_dir/X77"
+    refuses_symlinked_scene "run-render-window.sh" "$HERE/run-render-window.sh" \
+      --scene "$TMP/session/window/linked.scala" --headless
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
       >/dev/null 2>&1
