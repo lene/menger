@@ -8,11 +8,28 @@ name: Mirror to GitLab (backup)
 # One-time setup: add a GitHub Actions secret GITLAB_MIRROR_TOKEN — a GitLab personal or
 # project access token with `write_repository` scope on lilacashes/menger. Until it is
 # set, this job no-ops with a warning (it never fails the push).
+#
+# Token scope (menger#143). A workflow triggered by a push runs the file as it stands on the
+# pushed ref, so a branch push could rewrite this job and read the token. The token is therefore
+# used only by runs of this file as it stands on `main`, or by a tag push (see below):
+#   * push to main   -> mirrors main at once;
+#   * push of a tag  -> mirrors the tags at once;
+#   * daily schedule -> mirrors EVERY branch (schedules always run main's copy of this file),
+#                       so sprint branches stay backed up, at most a day late.
+# There is no branch-push trigger and no workflow_dispatch (a dispatch also runs the file from the
+# branch it is dispatched on). A tag push does carry its own copy of this file: restrict who can
+# create tags with a tag ruleset, or drop the `tags` trigger and rely on the next main push/schedule.
+# The retry helper is inlined, not sourced from ./standards: that directory comes from the same ref.
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['**']
+  schedule:
+    - cron: '30 2 * * *'   # all branches, from main's copy of this file
+
+permissions:
+  contents: read
 
 concurrency:
   group: mirror-to-gitlab-${{ github.ref }}
@@ -30,25 +47,60 @@ jobs:
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0   # full history + tags for a faithful mirror
+          persist-credentials: false   # the GitHub token has no business in the push below
 
-      - name: Mirror the pushed ref to GitLab
+      - name: Mirror to GitLab
         env:
           TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "${TOKEN}" ]; then
             echo "::warning::GITLAB_MIRROR_TOKEN not set — GitLab backup mirror skipped. Add the secret to enable it."
             exit 0
           fi
-          . ./standards/hooks/lib.sh
-          url="https://oauth2:${TOKEN}@gitlab.com/lilacashes/menger.git"
+
+          # Per-command backoff (Sprint 36 D4) on ordinary transient network errors.
+          # Same behaviour as retry_with_backoff in standards/hooks/lib.sh.
+          retry_with_backoff() {
+            local label="$1" attempts="${RETRY_ATTEMPTS:-3}" delay="${RETRY_BASE_DELAY:-5}" n=1
+            shift
+            while [ "$n" -le "$attempts" ]; do
+              "$@" && return 0
+              if [ "$n" -lt "$attempts" ]; then
+                echo "retry_with_backoff: $label failed (attempt $n/$attempts), retrying in ${delay}s..." >&2
+                sleep "$delay"
+                delay=$((delay * 2))
+              fi
+              n=$((n + 1))
+            done
+            echo "retry_with_backoff: $label failed after $attempts attempts" >&2
+            return 1
+          }
+
+          # The token reaches git through GIT_ASKPASS, never through a URL, a remote or a
+          # config file, so it cannot show up in a command line, a ps listing or git's output.
+          askpass="$RUNNER_TEMP/gitlab-askpass.sh"
+          cat > "$askpass" <<'EOF'
+          #!/bin/sh
+          case "$1" in Username*) echo oauth2 ;; *) echo "$TOKEN" ;; esac
+          EOF
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          url="https://gitlab.com/lilacashes/menger.git"
+
           # GitHub is authoritative, so force GitLab to follow it faithfully. This is safe,
           # not blind: the remotes were reconciled (github == gitlab) before this workflow
           # was enabled, so GitLab only ever receives GitHub's own current state.
-          # Per-command backoff (Sprint 36 D4) on ordinary transient network errors.
-          case "${GITHUB_REF}" in
-            refs/heads/*) retry_with_backoff "push ref to gitlab" git push --force "$url" "${GITHUB_SHA}:${GITHUB_REF}" ;;
-          esac
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            branches=()
+            while IFS= read -r b; do
+              [ "$b" = "HEAD" ] || branches+=("refs/remotes/origin/$b:refs/heads/$b")
+            done < <(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin)
+            retry_with_backoff "push all branches to gitlab" git push --force "$url" "${branches[@]}"
+          elif [[ "$GITHUB_REF" == refs/heads/* ]]; then
+            retry_with_backoff "push ref to gitlab" git push --force "$url" "${GITHUB_SHA}:${GITHUB_REF}"
+          fi
           retry_with_backoff "push tags to gitlab" git push --force --tags "$url"
