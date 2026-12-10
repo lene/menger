@@ -300,7 +300,7 @@ case class Cone(
 ) extends SceneObject:
   FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
   FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
-  require(radius.forall(_ > 0f), s"Radius must be positive, got ${radius.getOrElse(0f)}")
+  radius.foreach(FieldConstraints.requireSharedFinite("Radius", FieldConstraints.Shared.radius, _))
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec("cone").copy(cone = ConeGeometry(
@@ -332,8 +332,7 @@ case class Cylinder(
 ) extends SceneObject:
   FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
   FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
-  require(radius.forall(r => r > 0f && r.isFinite),
-    s"Radius must be positive and finite, got ${radius.getOrElse(0f)}")
+  radius.foreach(FieldConstraints.requireSharedFinite("Radius", FieldConstraints.Shared.radius, _))
   require(p0.isDefined == p1.isDefined, "p0 and p1 go together: give both or neither")
   require((p0 ++ p1).forall(v => v.x.isFinite && v.y.isFinite && v.z.isFinite),
     s"p0 and p1 must be finite, got p0 $p0, p1 $p1")
@@ -1051,7 +1050,7 @@ case class Curve(
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   require(points.size >= 4, s"Curve requires at least 4 control points, got ${points.size}")
-  require(java.lang.Float.isFinite(radius) && radius > 0f, s"Curve radius must be finite and positive, got $radius")
+  FieldConstraints.requireSharedFinite("Curve radius", FieldConstraints.Shared.radius, radius)
   require(points.forall(p => java.lang.Float.isFinite(p.x) && java.lang.Float.isFinite(p.y) && java.lang.Float.isFinite(p.z)),
     "Curve control points must have finite coordinates (no NaN or Inf)")
   radii.foreach(r =>
@@ -1138,7 +1137,7 @@ case class LSystem(
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   FieldConstraints.check("LSystem", "iterations", iterations)
-  require(angleDegrees.value > 0, s"angle must be positive, got ${angleDegrees.value}")
+  FieldConstraints.requireSharedFinite("angle", FieldConstraints.Shared.angle, angleDegrees.value)
   require(segmentLength > 0, "segmentLength must be positive")
   require(initialWidth > 0, "initialWidth must be positive")
   require(rules.nonEmpty, "rules must not be empty")

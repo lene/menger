@@ -66,10 +66,22 @@ object FieldConstraints:
     val emission: Bounds = Bounds.NonNegative
     val filmThickness: Bounds = Bounds.NonNegative
     val dispersion: Bounds = Bounds.NonNegative
+    /** The radius of a cone's base, a cylinder, a curve's tube. */
+    val radius: Bounds = Bounds.Positive
+    /** An L-system's turtle angle, in degrees. */
+    val angle: Bounds = Bounds.Positive
 
   /** The `require` of a [[Shared]] bound: "`label` must be `expectation`, got `value`". */
   def requireShared(label: String, bounds: Bounds, value: Float): Unit =
     require(bounds.admits(value.toDouble), s"$label must be ${bounds.expectation}, got $value")
+
+  /** [[requireShared]] for a field that must also be finite (infinity is past a bound that has
+    * no upper end): "`label` must be positive and finite, got `value`". */
+  def requireSharedFinite(label: String, bounds: Bounds, value: Float): Unit =
+    require(
+      value.isFinite && bounds.admits(value.toDouble),
+      s"$label must be ${bounds.finiteExpectation}, got $value"
+    )
 
   /** Bounds that depend on another field's value (`Sponge.level` on `spongeType`). */
   final case class BySubtype(field: String, values: Map[String, Bounds])

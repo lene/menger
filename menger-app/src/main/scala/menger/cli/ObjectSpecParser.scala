@@ -614,7 +614,7 @@ object ObjectSpecParser extends LazyLogging:
       apex <- parseVector3(kvPairs, "apex")
       base <- parseVector3(kvPairs, "base")
       radius <- if objType == "cone" then
-        parseOptionalFloat(kvPairs, "radius", "cone base radius", Bounds.Positive)
+        parseOptionalFloat(kvPairs, "radius", "cone base radius", shared.radius)
         else Right(None)
     yield ConeGeometry(apex, base, radius)
 
@@ -628,7 +628,7 @@ object ObjectSpecParser extends LazyLogging:
       for
         p0 <- parseVector3(kvPairs, "p0")
         p1 <- parseVector3(kvPairs, "p1")
-        radius <- parseOptionalFloat(kvPairs, "radius", "cylinder radius", Bounds.Positive)
+        radius <- parseOptionalFloat(kvPairs, "radius", "cylinder radius", shared.radius)
         geometry = CylinderGeometry(p0, p1, radius)
         _ <- validateCylinderGeometry(geometry, size)
       yield geometry
@@ -691,7 +691,7 @@ object ObjectSpecParser extends LazyLogging:
           else
             val points = values.toVector
             val numPoints = points.length / 3
-            parseFloatParam(kvPairs, "radius", DefaultCurveRadius, "curve radius", Bounds.Positive)
+            parseFloatParam(kvPairs, "radius", DefaultCurveRadius, "curve radius", shared.radius)
               .map(radius => Some(CurveData(points, Vector.fill(numPoints)(radius))))
       case None => Right(None)
 
@@ -704,7 +704,7 @@ object ObjectSpecParser extends LazyLogging:
   private def parseLSystemAngle(
     kvPairs: Map[String, String]
   ): Either[String, Option[Float]] =
-    parseOptionalFloat(kvPairs, "angle", "L-system angle in degrees")
+    parseOptionalFloat(kvPairs, "angle", "L-system angle in degrees", shared.angle)
 
   private def parseLSystemSeed(
     kvPairs: Map[String, String]

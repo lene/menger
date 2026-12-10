@@ -840,6 +840,21 @@ class ObjectSpecParserRangeSuite extends AnyFlatSpec with Matchers:
     val max = menger.dsl.ResourceLimits.lsystemMaxIterations
     parseFails(s"type=lsystem:level=${max + 0.5}") should include("exceeds hard maximum")
 
+  it should "refuse the same angles and radii as the DSL" in:
+    for value <- List("0", "-5", "0.5", "90") do
+      val cli = ObjectSpecParser.parse(s"type=lsystem:level=1:angle=$value")
+      val dsl = scala.util.Try(menger.dsl.LSystem.preset("tree").copy(
+        angleDegrees = menger.spec.Degrees(value.toFloat)))
+      withClue(s"angle=$value: ") { cli.isRight shouldBe dsl.isSuccess }
+    for value <- List("0", "-1", "0.3") do
+      val coneCli = ObjectSpecParser.parse(s"type=cone:radius=$value")
+      val coneDsl = scala.util.Try(menger.dsl.Cone(radius = Some(value.toFloat)))
+      withClue(s"cone radius=$value: ") { coneCli.isRight shouldBe coneDsl.isSuccess }
+      val curveCli = ObjectSpecParser.parse(s"type=curve:control-points=0,0,0,1,1,1:radius=$value")
+      val curveDsl = scala.util.Try(menger.dsl.Curve(
+        points = List.fill(4)(menger.dsl.Vec3(0f, 0f, 0f)), radius = value.toFloat))
+      withClue(s"curve radius=$value: ") { curveCli.isRight shouldBe curveDsl.isSuccess }
+
   // The CLI and the DSL take their ranges from one table: every value the DSL's Material
   // refuses, the CLI refuses, and the other way round.
   it should "accept and refuse the same material values as the DSL" in:
