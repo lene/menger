@@ -63,6 +63,10 @@ command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (a
 # (menger#142): a symlinked scene file is refused, as by run-sandboxed.sh.
 [ ! -L "$scene" ] || refuse "render window: scene file may not be a symlink: $scene"
 scene_dir="$(cd "$(dirname "$scene")" && pwd)"
+# The directory is mounted read-write, so it cannot be copied (see the header): a symlink in the
+# path to it, which could be swapped before the mount, is refused instead.
+[ "$scene_dir" = "$(cd "$scene_dir" && pwd -P)" ] \
+  || refuse "render window: scene file may not be reached through a symlinked directory: $scene"
 
 display_number="${display#*:}"; display_number="${display_number%%.*}"
 [[ "$display_number" =~ ^[0-9]+$ ]] || refuse "render window: no X display (DISPLAY='$display')"

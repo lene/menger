@@ -119,7 +119,12 @@ if [ -n "$EXPECTED_DSL_REVISION" ]; then
   fi
 fi
 
-SCENE_FILE_ABS="$(cd "$(dirname "$SCENE_FILE")" && pwd)/$(basename "$SCENE_FILE")"
+# `-L` above looks at the last component only: a symlinked directory on the way to the file is
+# refused as well (the logical and the physical path of the directory differ).
+SCENE_DIR="$(cd "$(dirname "$SCENE_FILE")" && pwd)"
+[ "$SCENE_DIR" = "$(cd "$SCENE_DIR" && pwd -P)" ] || \
+  refuse "Scene file may not be reached through a symlinked directory: $SCENE_FILE"
+SCENE_FILE_ABS="$SCENE_DIR/$(basename "$SCENE_FILE")"
 SCENE_BASENAME="$(basename "$SCENE_FILE")"
 
 # Review round 2: `--mount` takes a comma-separated key=value list, so a path containing `,`
@@ -161,20 +166,31 @@ CONTAINER_NAME="menger-scene-validator-$$-$(date +%s)"
 
 # The validator's stdout is held back until it is checked (verify_single_result below).
 STDOUT_FILE="$(mktemp)"
+SCENE_COPY_DIR="$(mktemp -d)"
 
 cleanup() {
   docker kill "$CONTAINER_NAME" >/dev/null 2>&1 || true
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
   rm -f "$STDOUT_FILE"
+  [ -z "$SCENE_COPY_DIR" ] || rm -rf "$SCENE_COPY_DIR"
 }
 trap cleanup EXIT INT TERM
+
+# The container gets a copy, made once after the checks above: a file swapped for a link, or a
+# directory for a symlink, between those checks and the bind mount cannot change what is mounted.
+# `cp -P` copies a link as a link, which the test then refuses.
+SCENE_COPY="$SCENE_COPY_DIR/$SCENE_BASENAME"
+cp -P -- "$SCENE_FILE_ABS" "$SCENE_COPY" 2>/dev/null || refuse "Scene file could not be copied: $SCENE_FILE"
+{ [ -f "$SCENE_COPY" ] && [ ! -L "$SCENE_COPY" ]; } || \
+  refuse "Scene file may not be a symlink: $SCENE_FILE"
+chmod 444 "$SCENE_COPY"
 
 set +e
 timeout --signal=TERM --kill-after=10s "${TIMEOUT_SECONDS}s" \
   docker run --rm \
   --name "$CONTAINER_NAME" \
   "${CONTAINMENT[@]}" \
-  --mount "type=bind,source=$SCENE_FILE_ABS,target=/workspace/scene/$SCENE_BASENAME,readonly" \
+  --mount "type=bind,source=$SCENE_COPY,target=/workspace/scene/$SCENE_BASENAME,readonly" \
   "$IMAGE_TAG" \
   "/workspace/scene/$SCENE_BASENAME" > "$STDOUT_FILE"
 STATUS=$?

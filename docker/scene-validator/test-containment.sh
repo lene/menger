@@ -75,6 +75,15 @@ EOF
   ln -s current.scala "$TMP/session/window/linked.scala"
   refuses_symlinked_scene "run-sandboxed.sh" "$HERE/run-sandboxed.sh" \
     "$TMP/session/window/linked.scala"
+  # `-L` looks at the last component only: a symlinked directory in front of the file is refused
+  # too, and the mounted file is a copy made after the checks, so that nothing can be swapped
+  # between the check and the bind mount (menger#142 review).
+  ln -s window "$TMP/session/linkdir"
+  refuses_symlinked_scene "run-sandboxed.sh (symlinked directory)" "$HERE/run-sandboxed.sh" \
+    "$TMP/session/linkdir/current.scala"
+  if grep -q "^type=bind,source=$TMP/session/window/current.scala," "$TMP/validator.args"
+  then fail "run-sandboxed.sh mounts the scene file itself, not a copy of it"
+  else ok "run-sandboxed.sh mounts a copy of the scene file"; fi
 
   # The window needs an X socket and a cookie; fake both so the wrapper reaches `docker run`.
   mkdir -p "$TMP/x"
@@ -100,6 +109,8 @@ EOF
     rm -f "$socket_dir/X77"
     refuses_symlinked_scene "run-render-window.sh" "$HERE/run-render-window.sh" \
       --scene "$TMP/session/window/linked.scala" --headless
+    refuses_symlinked_scene "run-render-window.sh (symlinked directory)" \
+      "$HERE/run-render-window.sh" --scene "$TMP/session/linkdir/current.scala" --headless
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
       >/dev/null 2>&1
