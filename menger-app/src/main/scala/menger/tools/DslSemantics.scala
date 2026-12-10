@@ -31,7 +31,10 @@ object DslSemantics:
       s"${menger.dsl.ResourceLimits.sceneMaxRendersPerFrame} renders per frame (accumulation " +
       "times 2^k for k fractional-level glass objects, k + 1 above 4) and " +
       s"${menger.dsl.ResourceLimits.sceneMaxPhotonsPerFrame} caustics photons per frame " +
-      "(photonsPerIteration x iterations x renders per frame). The validator reports a " +
+      "(photonsPerIteration x iterations x renders per frame). Procedural elements count too: " +
+      "the L-system symbols and curve control points of a scene may total " +
+      s"${menger.dsl.ResourceLimits.sceneMaxProceduralElements}, and an LSystem's symbols are " +
+      "counted from its rules before it is expanded. The validator reports a " +
       "`scene-budget` finding naming what to lower.",
     "Units: positions and sizes are world units; `pos` is an object's centre; an angle-valued " +
       "field names its unit in the manifest's `unit` key. 3D `rotation` angles are radians, but " +
