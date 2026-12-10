@@ -182,12 +182,16 @@ object SceneSnapshot:
     scene.root.map(_.allLeafGeometry).getOrElse(scene.objects)
 
   /** The camera every `CameraPathStepSeconds` over `[0, duration]` (at most
-    * `MaxCameraPathSamples`, then evenly spread); a time whose scene throws is skipped. */
-  def cameraPath(f: Float => Scene, duration: Float): List[CameraSample] =
+    * `MaxCameraPathSamples`, then evenly spread); a time whose scene throws is skipped.
+    * `beforeSample` is called before each evaluation (the validator's per-sample deadline). */
+  def cameraPath(
+    f: Float => Scene, duration: Float, beforeSample: () => Unit = () => ()
+  ): List[CameraSample] =
     if duration <= 0f then Nil
     else
       val count = math.min(MaxCameraPathSamples, (duration / CameraPathStepSeconds).toInt + 1)
       List.tabulate(count)(i => duration * i / (count - 1)).flatMap { t =>
+        beforeSample()
         Try(f(t).camera).toOption.map { c =>
           CameraSample(t, List(c.position.x, c.position.y, c.position.z),
             List(c.lookAt.x, c.lookAt.y, c.lookAt.z))

@@ -14,9 +14,11 @@ private object PhaseLimits:
   * worker that overruns its phase and answers with a `phase-timeout:<phase>` finding, so that a
   * slow scene gets a result its author can act on instead of the sandbox wrapper's exit 124.
   *
-  * The limits add up to less than [[ValidationSupervisor.DefaultTimeLimit]], which is under the
-  * wrapper's 120 s: the phase limits are the finer check, the other two its backstops. A phase
-  * that comes round again (one per sampled time of an animation) gets its limit again. */
+  * Each limit is under [[ValidationSupervisor.DefaultTimeLimit]], which is under the wrapper's
+  * 120 s. A phase that comes round again (the worker reports it once per sampled time of an
+  * animation, and per camera sample) gets its limit again, so the limits do not add up to a
+  * bound: many phases within their limits can pass the overall deadline, which the supervisor
+  * answers with `phase-timeout:total`, and the wrapper's kill is the last backstop. */
 enum ValidationPhase(val wire: String, val limit: FiniteDuration):
 
   /** Compiling and loading the scene, and evaluating it at each sampled time. */
@@ -31,7 +33,7 @@ enum ValidationPhase(val wire: String, val limit: FiniteDuration):
   /** What the renderer's builders would refuse, asset paths, opaque-only materials, colourings. */
   case Build extends ValidationPhase("build", PhaseLimits.Check)
 
-  /** The snapshots of the evaluated scene and the camera path. */
+  /** One snapshot of the evaluated scene, or one evaluation of the scene for the camera path. */
   case Snapshot extends ValidationPhase("snapshot", PhaseLimits.Check)
 
 object ValidationPhase:

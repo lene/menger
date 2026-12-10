@@ -31,7 +31,8 @@ object SceneValidatorWorker extends LazyLogging:
       case Some(nonce) =>
         val resultStream = SceneValidatorWorkerMain.captureStandardOutput()
         def reportPhase(phase: ValidationPhase): Unit =
-          val _ = Try(SceneValidatorWorkerMain.send(resultStream, WorkerProtocol.phaseLine(nonce, phase)))
+          val line = WorkerProtocol.phaseLine(nonce, phase)
+          val _ = Try(SceneValidatorWorkerMain.send(resultStream, line))
         val result = SceneValidator.run(args, reportPhase).fold(
           message => ValidationResult(Tag.Refused, List(message)), identity)
         val sent = Try(

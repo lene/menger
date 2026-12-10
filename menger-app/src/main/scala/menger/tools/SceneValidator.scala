@@ -331,14 +331,19 @@ object SceneValidator extends LazyLogging:
     phase(ValidationPhase.Build)
     val findings =
       (checked.flatMap(_._1) ++ colouringFindingsOf(checked.flatMap(_._2))).distinct
-    phase(ValidationPhase.Snapshot)
+    // Each snapshot and each camera sample enters the phase again, so each gets the limit: they
+    // are as many as the sampled times, and the camera path evaluates the scene at up to 401.
     val snapshots = evaluated.flatMap {
-      case (t, Right(parts)) => SceneSnapshot.of(t, parts.scene, Some(parts.specs))
-      case _                 => None
+      case (t, Right(parts)) =>
+        phase(ValidationPhase.Snapshot)
+        SceneSnapshot.of(t, parts.scene, Some(parts.specs))
+      case _ => None
     }
     val cameraPath = loaded match
       case animated @ LoadedScene.Animated(f) =>
-        SceneSnapshot.cameraPath(f, animated.duration.getOrElse(0f))
+        SceneSnapshot.cameraPath(
+          f, animated.duration.getOrElse(0f), () => phase(ValidationPhase.Snapshot))
+      case _ => Nil
       case _ => Nil
     val result =
       if findings.isEmpty then ValidationResult(Tag.Ok, Nil)

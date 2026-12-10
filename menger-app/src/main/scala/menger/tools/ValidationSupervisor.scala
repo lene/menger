@@ -90,7 +90,9 @@ object ValidationSupervisor extends LazyLogging:
   /** How the wait for the worker's output ended. */
   private enum Outcome:
     case Finished(captured: Try[WorkerOutput.Captured])
-    case TimedOut
+    /** The overall deadline passed, with the worker last reported in `lastPhase` (None: it never
+      * reported one, so the scene is not known to be the slow part). */
+    case TimedOut(lastPhase: Option[ValidationPhase])
     case Overran(phase: ValidationPhase)
 
   /** How often the phase clock is looked at while the worker's output is awaited. */
@@ -117,7 +119,8 @@ object ValidationSupervisor extends LazyLogging:
     outcome match
       case Outcome.Finished(Success(c)) => resultOf(c, nonce, exitStatus)
       case Outcome.Overran(phase) => phaseTimeout(phase, phaseLimit(phase))
-      case Outcome.TimedOut =>
+      case Outcome.TimedOut(Some(phase)) => totalTimeout(phase, timeLimit)
+      case Outcome.TimedOut(None) =>
         refusedWithoutResult(
           s"the validation did not finish within ${timeLimit.toSeconds} s and was ended", None)
       case Outcome.Finished(Failure(e)) =>
@@ -135,18 +138,33 @@ object ValidationSupervisor extends LazyLogging:
     val now = System.nanoTime()
     val overran = entered.get.filter(e => now - e.atNanos > phaseLimit(e.phase).toNanos)
     if output.isCompleted then Outcome.Finished(Try(Await.result(output, Duration.Zero)))
-    else if overran.isDefined then overran.fold(Outcome.TimedOut)(e => Outcome.Overran(e.phase))
-    else if now >= deadlineNanos then Outcome.TimedOut
-    else
-      Try(Await.ready(output, PollInterval))
-      awaitOutput(output, entered, deadlineNanos, phaseLimit)
+    else overran match
+      case Some(e) => Outcome.Overran(e.phase)
+      case None if now >= deadlineNanos => Outcome.TimedOut(entered.get.map(_.phase))
+      case None =>
+        Try(Await.ready(output, PollInterval))
+        awaitOutput(output, entered, deadlineNanos, phaseLimit)
 
   /** The scene is too slow in `phase`: a finding its author can act on, which the sandbox
     * wrapper's own kill (exit 124, no result) is not. */
   private def phaseTimeout(phase: ValidationPhase, limit: FiniteDuration): ValidationResult =
-    val invariant = s"phase-timeout:${phase.wire}"
-    val message = s"the validation spent more than ${limit.toSeconds} s in its ${phase.wire} " +
-      "phase and was ended: lower the size, level or detail of the scene's objects"
+    lintFinding(
+      s"phase-timeout:${phase.wire}",
+      s"the validation spent more than ${limit.toSeconds} s in its ${phase.wire} " +
+        "phase and was ended: lower the size, level or detail of the scene's objects"
+    )
+
+  /** Many phases that each stay within their limit can still add up past the overall deadline
+    * (four of them come round once per sampled time of an animation). */
+  private def totalTimeout(lastPhase: ValidationPhase, limit: FiniteDuration): ValidationResult =
+    lintFinding(
+      "phase-timeout:total",
+      s"the validation took more than ${limit.toSeconds} s in all (last in its " +
+        s"${lastPhase.wire} phase) and was ended: lower the size, level or detail of the " +
+        "scene's objects, or the number of animated frames it is checked at"
+    )
+
+  private def lintFinding(invariant: String, message: String): ValidationResult =
     ValidationResult(
       Tag.LintFindings, List(s"$invariant: $message"), List(Finding(invariant, message))
     )

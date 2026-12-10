@@ -21,6 +21,7 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
 
   private val Generous = 60.seconds
   private val Short = 1.second
+  private val Roomy = 20.seconds
   private val WrapperTimeout = 120.seconds
   private val OkResult = ValidationResult(Tag.Ok, Nil)
   private val phases = ValidationPhase.values.toList
@@ -41,9 +42,10 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
 
   // --- the limits -----------------------------------------------------------------------------
 
-  "The phase limits" should "add up to less than the supervisor's limit, which is under the wrapper's" in:
-    val total = phases.map(_.limit).foldLeft(0.seconds)(_ + _)
-    total should be < ValidationSupervisor.DefaultTimeLimit
+  // Four phases come round once per sampled time, so their limits do not add up to a bound: each
+  // is under the overall deadline, which is under the wrapper's kill.
+  "Each phase limit" should "be under the supervisor's limit, which is under the wrapper's" in:
+    phases.foreach(p => p.limit should be < ValidationSupervisor.DefaultTimeLimit)
     ValidationSupervisor.DefaultTimeLimit should be < WrapperTimeout
 
   it should "name the five phases the worker reports" in:
@@ -53,11 +55,11 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
 
   // --- the protocol ---------------------------------------------------------------------------
 
-  "WorkerProtocol.phaseLine" should "start with a line break and the nonce, like the result line" in:
+  "WorkerProtocol.phaseLine" should "start with a line break and the nonce, like a result" in:
     new String(WorkerProtocol.phaseLine("key", ValidationPhase.Cost), UTF_8) shouldBe
       "\nkey phase:cost\n"
 
-  "WorkerOutput.read" should "report the phases and take them for neither result nor scene output" in:
+  "WorkerOutput.read" should "report phases, which are neither result nor scene output" in:
     val reported = scala.collection.mutable.ListBuffer.empty[String]
     val text = "hello\nN phase:load\nN phase:cost\nN abc {}\nlater\n"
     val captured = WorkerOutput.read(
@@ -68,7 +70,7 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
 
   // --- the supervisor, against fake workers ---------------------------------------------------
 
-  "ValidationSupervisor.supervise" should "end a worker that stays in one phase too long, naming it" in:
+  "ValidationSupervisor.supervise" should "end a worker that overstays a phase, naming it" in:
     for phase <- phases do
       withClue(s"in ${phase.wire}: ") {
         val started = System.nanoTime()
@@ -81,17 +83,37 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
         seconds should be < 20.0
       }
 
+  // The margins are wide: a phase takes a tenth of its limit, and a limit is passed by 100 times.
   it should "leave a worker that moves on in time alone, each phase getting its own limit" in:
-    val slowButSteady = phases.map(p => s"${phaseMarker(p)}; sleep 0.6").mkString("; ")
+    val slowButSteady = phases.map(p => s"${phaseMarker(p)}; sleep 0.2").mkString("; ")
     val result = ValidationSupervisor.supervise(
-      fakeWorker(s"$slowButSteady; $signedOk"), Generous, _ => Short)
+      fakeWorker(s"$slowButSteady; $signedOk"), Generous, _ => Roomy)
     result shouldBe OkResult
+
+  it should "give a phase that is reported again its whole limit again" in:
+    // 6 s in all against a limit of 3 s: only a clock that starts again at each report passes
+    val snapshots = List.fill(30)(s"${phaseMarker(ValidationPhase.Snapshot)}; sleep 0.2")
+    val result = ValidationSupervisor.supervise(
+      fakeWorker(s"${snapshots.mkString("; ")}; $signedOk"), Generous,
+      onlyLimit(ValidationPhase.Snapshot, 3.seconds))
+    result shouldBe OkResult
+
+  it should "answer an overall overrun that began in a phase with phase-timeout:total" in:
+    val worker = fakeWorker(s"${phaseMarker(ValidationPhase.Build)}; sleep 600")
+    val result = ValidationSupervisor.supervise(worker, 2.seconds, _ => Generous)
+    result.tag shouldBe Tag.LintFindings
+    result.findings.map(_.invariant) shouldBe List("phase-timeout:total")
+    result.messages.head should include("build")
+
+  it should "keep refusing an overall overrun of a worker that reported no phase" in:
+    val result = ValidationSupervisor.supervise(fakeWorker("sleep 600"), 2.seconds, _ => Generous)
+    result.tag shouldBe Tag.Refused
 
   it should "keep the result of a worker with no phase reports as it was" in:
     ValidationSupervisor.supervise(fakeWorker(signedOk), Generous, _ => Short) shouldBe OkResult
 
   it should "not take a phase line of a scene, which lacks the nonce, for a report" in:
-    val forged = "printf 'phase:cost\\n'; sleep 3"
+    val forged = "printf 'phase:cost\\n'; sleep 4"
     val result = ValidationSupervisor.supervise(
       fakeWorker(s"$forged; $signedOk"), Generous, onlyLimit(ValidationPhase.Cost, 1.second))
     result shouldBe OkResult
@@ -134,3 +156,23 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
         |  )
         |""".stripMargin)
     ValidationSupervisor.validate(file.getAbsolutePath) shouldBe SceneValidator.validate(file)
+
+  it should "give each camera sample its own limit, not the whole camera path one" in:
+    // 401 samples of 15 ms each take about 6 s, against a snapshot limit of 3 s
+    val file = sceneFile(
+      """import menger.dsl._
+        |object SlowCameraPath:
+        |  val durationSeconds: Float = 20f
+        |  def scene(t: Float): Scene =
+        |    Thread.sleep(15)
+        |    Scene(
+        |      camera = Camera(position = (0f, 0f, 3f + t * 0.01f), lookAt = (0f, 0f, 0f)),
+        |      objects = List(Sphere()),
+        |      lights  = List()
+        |    )
+        |""".stripMargin)
+    val result = ValidationSupervisor.supervise(
+      ValidationSupervisor.workerCommand(file.getAbsolutePath), Generous,
+      onlyLimit(ValidationPhase.Snapshot, 3.seconds))
+    result.tag shouldBe Tag.Ok
+    result.cameraPath.size shouldBe SceneSnapshot.MaxCameraPathSamples
