@@ -15,7 +15,7 @@ import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.engines.scene.SceneBuilder
 import menger.engines.scene.SceneCost
-import menger.engines.scene.TrackedMesh4D
+import menger.engines.scene.TrackedMeshes
 import menger.engines.scene.TriangleBudget
 import menger.engines.scene.VramBudget
 import menger.failure.Fail
@@ -319,33 +319,50 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
             logger.warn(s"Cannot rebuild scene type: $sceneType")
             Fail.unsupported(s"rebuilding a scene of type $sceneType")
 
-  /** Builds a scene `TrackedMesh4D.isTrackable` takes, remembering its handles in `tracked` for
+  /** Builds a scene `TrackedMeshes.isTrackable` takes, remembering its handles in `tracked` for
     * the frames that move it in place (menger#191); what is no tracked mesh is built group by
     * group as a mixed scene is. */
   protected def buildTrackedMeshes(
-    tracked: TrackedStates[TrackedMesh4D.State],
+    tracked: TrackedStates[TrackedMeshes.State],
     specs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Try[Unit] =
-    TrackedMesh4D.build(
+    TrackedMeshes.build(
       specs, renderer, textureDir, computeEffectiveMaxInstances(_, specs),
       fixed => Try(buildMixedSceneObjects(fixed, renderer))
     )(using profilingConfig).map(tracked.mesh.set)
 
-  /** Moves the tracked meshes to `specs` in place; false when there are none or they cannot take
-    * the frame, and the caller rebuilds. A move that throws is a rebuild too: it used to escape
-    * `render()` and end the animation (menger#103). */
+  /** Moves the tracked meshes to `specs` in place; false when there are none, they cannot take
+    * the frame, or the device cannot hold the old and the new mesh of a vertex alpha update at
+    * once (`TrackedMeshes.transientBytes`: the renderer builds the new one before it frees the
+    * old one, a rebuild frees first), and the caller rebuilds. A move that throws is a rebuild
+    * too, and the half-moved state goes: it used to escape `render()` and end the animation
+    * (menger#103). */
   protected def moveTrackedMeshes(
-    tracked: TrackedStates[TrackedMesh4D.State],
+    tracked: TrackedStates[TrackedMeshes.State],
     specs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Boolean =
     val moved = tracked.mesh.get.flatMap(InPlaceMove.attempt(_) { state =>
-      Option.when(TrackedMesh4D.canUpdateInPlace(state.specs, specs))(
-        TrackedMesh4D.updateInPlace(state, specs, renderer))
+      Option.when(
+        TrackedMeshes.canUpdateInPlace(state.specs, specs) &&
+          deviceHolds(TrackedMeshes.transientBytes(state, specs))
+      )(TrackedMeshes.updateInPlace(state, specs, renderer))
     })
-    moved.foreach(state => tracked.mesh.set(Some(state)))
+    tracked.mesh.set(moved)
     moved.isDefined
+
+  // Unknown free memory (no renderer, query failed) is no reason to refuse.
+  private def deviceHolds(transientBytes: Long): Boolean =
+    val free = freeGpuMemoryBytes
+    val holds = free.forall(_ >= transientBytes)
+    if !holds then
+      val neededMiB = transientBytes / VramBudget.BytesPerMiB
+      val freeMiB = free.getOrElse(0L) / VramBudget.BytesPerMiB
+      logger.debug(
+        s"Frame reuse is off for this frame: the old and the new mesh need $neededMiB MiB at " +
+          s"once, $freeMiB MiB are free; rebuilding")
+    holds
 
   /** Builds each `SceneGroups.buildOrder` group with its own builder: triangle meshes
     * TriangleMeshSceneBuilder (H-sponge-showcase-crash fix), edge-rendered 4D objects

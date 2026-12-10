@@ -5,7 +5,7 @@ import menger.config.CameraConfig
 import menger.config.CausticsSettings
 import menger.config.SceneConfig
 import menger.config.TAnimationConfig
-import menger.engines.scene.TrackedMesh4D
+import menger.engines.scene.TrackedMeshes
 import menger.spec.ObjectSpec
 import menger.spec.Projection4DSpec
 import menger.video.EnvMapVideo
@@ -52,26 +52,26 @@ class WithAnimationSuite extends AnyFlatSpec with Matchers:
   private val tessMoved = tess0.copy(x = 1f)
 
   // menger#191: the tracked build takes every triangle-mesh scene, not the 4D ones only.
-  "TrackedMesh4D.isTrackable" should "accept a tesseract-only scene" in:
-    TrackedMesh4D.isTrackable(List(tess0, tessRotated)) shouldBe true
+  "TrackedMeshes.isTrackable" should "accept a tesseract-only scene" in:
+    TrackedMeshes.isTrackable(List(tess0, tessRotated)) shouldBe true
 
   it should "accept a scene of meshes of several types, and a mesh beside a sphere" in:
     val cube = ObjectSpec("cube")
-    TrackedMesh4D.isTrackable(List(tess0, cube)) shouldBe true
-    TrackedMesh4D.isTrackable(List(cube, ObjectSpec("sphere"))) shouldBe true
+    TrackedMeshes.isTrackable(List(tess0, cube)) shouldBe true
+    TrackedMeshes.isTrackable(List(cube, ObjectSpec("sphere"))) shouldBe true
 
   it should "reject an empty scene, and one without a mesh" in:
-    TrackedMesh4D.isTrackable(List.empty) shouldBe false
-    TrackedMesh4D.isTrackable(List(ObjectSpec("sphere"))) shouldBe false
+    TrackedMeshes.isTrackable(List.empty) shouldBe false
+    TrackedMeshes.isTrackable(List(ObjectSpec("sphere"))) shouldBe false
 
   it should "reject a scene with a recursive-IAS sponge, which is nested instances" in:
     val nested = ObjectSpec("sponge-recursive-ias", level = Some(2f))
-    TrackedMesh4D.isTrackable(List(ObjectSpec("cube"), nested)) shouldBe false
+    TrackedMeshes.isTrackable(List(ObjectSpec("cube"), nested)) shouldBe false
 
   // Usability review 2026-10, session 4 (F97): the in-place mesh path has no edge tubes, so an
   // animated window showed none.
   it should "reject a scene with edge-rendered objects" in:
-    TrackedMesh4D.isTrackable(List(tess0.copy(edgeRadius = Some(0.02f)))) shouldBe false
+    TrackedMeshes.isTrackable(List(tess0.copy(edgeRadius = Some(0.02f)))) shouldBe false
 
   "specsDifferAtMostIn4DProjection" should "be true when only projection4D differs" in:
     WithAnimation.specsDifferAtMostIn4DProjection(List(tess0), List(tessRotated)) shouldBe true

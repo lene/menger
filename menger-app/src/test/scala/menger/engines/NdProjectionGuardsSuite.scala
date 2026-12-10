@@ -2,7 +2,7 @@ package menger.engines
 
 import menger.app.GlobalRotation
 import menger.cli.SafeMengerCLIOptions
-import menger.engines.scene.TrackedMesh4D
+import menger.engines.scene.TrackedMeshes
 import menger.spec.ObjectSpec
 import menger.spec.PlaneName
 import menger.spec.PlaneRotation
@@ -36,14 +36,14 @@ class NdProjectionGuardsSuite extends AnyFlatSpec with Matchers:
   it should "be true for an unchanged ProjectionSpec: nothing to update" in:
     WithAnimation.specsDifferAtMostIn4DProjection(List(nd), List(nd)) shouldBe true
 
-  "TrackedMesh4D.canUpdateInPlace" should "refuse a ProjectionSpec on either side" in:
-    TrackedMesh4D.canUpdateInPlace(List(nd), List(ndTurned)) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(List(nd), List(nd)) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(List(legacy), List(nd)) shouldBe false
+  "TrackedMeshes.canUpdateInPlace" should "refuse a ProjectionSpec on either side" in:
+    TrackedMeshes.canUpdateInPlace(List(nd), List(ndTurned)) shouldBe false
+    TrackedMeshes.canUpdateInPlace(List(nd), List(nd)) shouldBe false
+    TrackedMeshes.canUpdateInPlace(List(legacy), List(nd)) shouldBe false
 
   it should "still take a changed 4D view" in:
     val turned = ObjectSpec("tesseract", projection = Some(Projection4DSpec(rotXW = 20f)))
-    TrackedMesh4D.canUpdateInPlace(List(legacy), List(turned)) shouldBe true
+    TrackedMeshes.canUpdateInPlace(List(legacy), List(turned)) shouldBe true
 
   "Interactive4DOffset.applyTo" should "rotate a 4D view and leave a ProjectionSpec as it is" in:
     val offset = Interactive4DOffset().plus(5f, 0f, 0f)

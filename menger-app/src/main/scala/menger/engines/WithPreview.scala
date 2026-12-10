@@ -69,7 +69,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
   private val playStartNanos = new AtomicReference[Long](0L)
   // The previous frame's 4D scene with its renderer handles, when it can be updated in place
   // (usability review 2026-09, session 2, F52: every frame used to rebuild the whole scene).
-  private val tracked = TrackedStates[scene.TrackedMesh4D.State]()
+  private val tracked = TrackedStates[scene.TrackedMeshes.State]()
   private def tracked4D = tracked.mesh
   // The same for an edge-rendered 4D scene: its cylinders move in place (menger#129).
   private def trackedEdges = tracked.edges
@@ -340,7 +340,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
     cameraState.updateCameraAspectRatio(renderer, size)
 
   /** A frame that differs from the previous one at most in 4D projection (and, for plain
-    * meshes, fractional level and pose) is applied in place (TrackedMesh4D, TrackedEdges4D,
+    * meshes, fractional level and pose) is applied in place (TrackedMeshes, TrackedEdges4D,
     * TrackedMixed4D); anything else, and any frame whose planes changed, is rebuilt, tracked
     * when the scene is 4D meshes only so the next frame can be updated in place again. A
     * frame with the same geometry as the last one built (only the view moved) touches nothing
@@ -373,27 +373,20 @@ trait WithPreview extends RenderEngine with LazyLogging:
       trackedMixed.set(None)
     val moved = movedInPlace(trackedEdges, scene.TrackedEdges4D.update(_, specs, renderer)) ||
       movedInPlace(trackedMixed, scene.TrackedMixed4D.update(_, specs, renderer))
-    val (updated, instancesCleared) =
-      tracked4D.get.filter(state => scene.TrackedMesh4D.canUpdateInPlace(state.specs, specs)) match
-        case _ if moved => (scala.util.Success(()), false)
-        // A failed move is a failed frame, and the stale state goes with it: the next frame
-        // rebuilds instead of moving a half-moved scene again (menger#103).
-        case Some(state) =>
-          val inPlace = Try(scene.TrackedMesh4D.updateInPlace(state, specs, renderer))
-          tracked4D.set(inPlace.toOption)
-          (inPlace.map(_ => ()), false)
-        // The budget first, before the current frame's instances go: the tracked 4D build
-        // does not pass through `buildSceneFromConfigs`, which checks it (menger#80).
-        case None =>
-          val rebuilt = FrameRebuild.run(
-            precheck = withinBudget(specs, configs.accumulationFrames),
-            clear = clearSceneForgetting(renderer, tracked),
-            build = building(specs, configs.accumulationFrames)(
-              buildTracked(configs, specs, renderer)),
-            configure = ()
-          )
-          (rebuilt.result, rebuilt.cleared)
-    (updated, instancesCleared)
+    // A move that fails, as one that cannot be made, is built as any other frame, and the stale
+    // state goes with it (menger#103, menger#191).
+    if moved || moveTrackedMeshes(tracked, specs, renderer) then (scala.util.Success(()), false)
+    // The budget first, before the current frame's instances go: the tracked build does not
+    // pass through `buildSceneFromConfigs`, which checks it (menger#80).
+    else
+      val rebuilt = FrameRebuild.run(
+        precheck = withinBudget(specs, configs.accumulationFrames),
+        clear = clearSceneForgetting(renderer, tracked),
+        build = building(specs, configs.accumulationFrames)(
+          buildTracked(configs, specs, renderer)),
+        configure = ()
+      )
+      (rebuilt.result, rebuilt.cleared)
 
   private def buildTracked(
     configs: SceneConverter.SceneConfigs,
@@ -401,7 +394,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
     renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
     val maxInstances = computeEffectiveMaxInstances(_, specs)
-    if scene.TrackedMesh4D.isTrackable(specs) then
+    if scene.TrackedMeshes.isTrackable(specs) then
       buildTrackedMeshes(tracked, specs, renderer)
     else if scene.TrackedEdges4D.isEdgeScene(specs) then
       scene.TrackedEdges4D.build(specs, renderer, textureDir, maxInstances)(using

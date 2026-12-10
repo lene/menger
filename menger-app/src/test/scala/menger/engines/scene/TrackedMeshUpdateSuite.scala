@@ -69,8 +69,8 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
   // The floor catches the sponge's shadow, which sees the caps' vertex alpha (menger#57).
   private val FloorY = -1f
 
-  private def build(specs: List[ObjectSpec]): TrackedMesh4D.State =
-    TrackedMesh4D.build(specs, renderer, ".", _ => MaxInstances, buildFixed).get
+  private def build(specs: List[ObjectSpec]): TrackedMeshes.State =
+    TrackedMeshes.build(specs, renderer, ".", _ => MaxInstances, buildFixed).get
       .getOrElse(fail("the scene was not tracked"))
 
   private def fullBuilds: Long = OptiXTestHooks.iasUpdateCounts(renderer).fullBuilds
@@ -86,8 +86,8 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
     val first = renderer.render(Size)
     val buildsBefore = fullBuilds
 
-    TrackedMesh4D.canUpdateInPlace(before, after) shouldBe true
-    val updated = TrackedMesh4D.updateInPlace(state, after, renderer)
+    TrackedMeshes.canUpdateInPlace(before, after) shouldBe true
+    val updated = TrackedMeshes.updateInPlace(state, after, renderer)
     updated.specs shouldBe after
     val moved = renderer.render(Size)
     if !meshRebuilt then fullBuilds shouldBe buildsBefore
@@ -112,7 +112,7 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
     val fractions = List(2.1f, 2.3f, 2.5f, 2.7f, 2.9f)
     val state = build(List(sponge(fractions.head, "chrome")))
     val inPlace = fractions.tail.scanLeft((state, renderer.render(Size))) { case ((s, _), level) =>
-      val next = TrackedMesh4D.updateInPlace(s, List(sponge(level, "chrome")), renderer)
+      val next = TrackedMeshes.updateInPlace(s, List(sponge(level, "chrome")), renderer)
       (next, renderer.render(Size))
     }.map(_._2)
     val fresh = fractions.tail.map { level =>
@@ -133,9 +133,38 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
       merged.mesh.vertices(vertex * merged.mesh.vertexStride + merged.mesh.vertexStride - 1)
     alphaAt(merged.capsStart - 1) shouldBe 1f
     alphaAt(merged.capsStart) shouldBe 0.75f +- 1e-6f
-    val _ = TrackedMesh4D.updateInPlace(state, List(sponge(2.5f, "chrome")), renderer)
+    val _ = TrackedMeshes.updateInPlace(state, List(sponge(2.5f, "chrome")), renderer)
     alphaAt(merged.capsStart - 1) shouldBe 1f
     alphaAt(merged.mesh.numVertices - 1) shouldBe 0.5f +- 1e-6f
+
+  // updateCpuTriangleMesh must replace the mesh of its slot, whichever meshes the scene holds.
+  private def sponges(levels: (Float, Float)): List[ObjectSpec] = List(
+    sponge(levels._1, "chrome").copy(x = -1.1f),
+    sponge(levels._2, "chrome", ":color=#CC8033").copy(x = 1.1f, size = 1.0f)
+  )
+
+  "Two fractional sponges at different positions" should
+    "both move to another fraction in place" in:
+    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.7f, 1.3f)), meshRebuilt = true)
+
+  they should "move one fraction in place and leave the other mesh alone" in:
+    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.2f, 1.3f)), meshRebuilt = true)
+    renderer.clearAllInstances()
+    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.7f, 1.6f)), meshRebuilt = true)
+
+  "A fractional sponge beside a cube mesh" should "move to another fraction in place" in:
+    val cube = ObjectSpec("cube", x = 1.6f, size = 0.7f)
+    movedLikeFresh(
+      List(sponge(2.2f, "chrome"), cube), List(sponge(2.8f, "chrome"), cube), meshRebuilt = true)
+
+  "TrackedMeshes.transientBytes" should "need memory only where a vertex alpha is written" in:
+    val state = build(List(sponge(2.2f, "chrome")))
+    TrackedMeshes.transientBytes(state, List(sponge(2.2f, "glass"))) shouldBe 0L
+    TrackedMeshes.transientBytes(state, List(sponge(2.2f, "chrome").copy(x = 1f))) shouldBe 0L
+    val needed = TrackedMeshes.transientBytes(state, List(sponge(2.6f, "chrome")))
+    val mesh = state.alphaMeshesPerSpec.head.head.mesh
+    needed shouldBe
+      mesh.numTriangles.toLong * VramBudget.BytesPerTriangle + VramBudget.HeadroomBytes
 
   "A fractional glass sponge" should "move to another fraction in place, its two levels mixed" in:
     movedLikeFresh(List(sponge(1.3f, "glass")), List(sponge(1.6f, "glass")))
@@ -154,21 +183,21 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
   "A sphere beside the sponge" should "stay while the sponge moves in place" in:
     val before = List(ball, sponge(2.2f, "chrome"))
     val after = List(ball, sponge(2.6f, "chrome"))
-    TrackedMesh4D.isTrackable(before) shouldBe true
+    TrackedMeshes.isTrackable(before) shouldBe true
     val state = build(before)
     state.instancesPerSpec.head shouldBe empty
     val first = renderer.render(Size)
-    val _ = TrackedMesh4D.updateInPlace(state, after, renderer)
+    val _ = TrackedMeshes.updateInPlace(state, after, renderer)
     val moved = renderer.render(Size)
     renderer.clearAllInstances()
     build(after)
     moved should not equal first
     moved shouldEqual renderer.render(Size)
 
-  "TrackedMesh4D.canUpdateInPlace" should "refuse a crossed level and a changed class" in:
+  "TrackedMeshes.canUpdateInPlace" should "refuse a crossed level and a changed class" in:
     val frame = List(sponge(2.5f, "chrome"))
-    TrackedMesh4D.canUpdateInPlace(frame, List(sponge(3.1f, "chrome"))) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(frame, List(sponge(2f, "chrome"))) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(frame, List(sponge(2.5f, "glass"))) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(frame, List(sponge(2.6f, "glass", ":ior=1.07"))) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(frame, List(sponge(2.6f, "chrome"))) shouldBe true
+    TrackedMeshes.canUpdateInPlace(frame, List(sponge(3.1f, "chrome"))) shouldBe false
+    TrackedMeshes.canUpdateInPlace(frame, List(sponge(2f, "chrome"))) shouldBe false
+    TrackedMeshes.canUpdateInPlace(frame, List(sponge(2.5f, "glass"))) shouldBe false
+    TrackedMeshes.canUpdateInPlace(frame, List(sponge(2.6f, "glass", ":ior=1.07"))) shouldBe false
+    TrackedMeshes.canUpdateInPlace(frame, List(sponge(2.6f, "chrome"))) shouldBe true

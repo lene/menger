@@ -22,7 +22,7 @@ import org.scalatest.matchers.should.Matchers
 
 /** The window and a headless render of the same 4D file and t look the same (usability session 4,
   * F97, lene/menger#73): the animated window moves a 4D scene in place from the previous frame
-  * (TrackedMesh4D, the rotation fast path, TrackedEdges4D, TrackedMixed4D), the static window and
+  * (TrackedMeshes, the rotation fast path, TrackedEdges4D, TrackedMixed4D), the static window and
   * headless build it from scratch group by group (SceneGroups.buildOrder, GeometryRegistry). For
   * edge-rendered and procedural-coloured objects, each in-place path has to render exactly what
   * the general build renders, both as built and after a 4D rotation. A scene that also holds a
@@ -83,14 +83,14 @@ class FourDPathAgreementSuite extends AnyFlatSpec with Matchers with BeforeAndAf
   private type Mover = List[ObjectSpec] => Boolean
   private final case class Path(label: String, start: List[ObjectSpec] => Mover)
 
-  private val meshPath = Path("TrackedMesh4D", specs =>
+  private val meshPath = Path("TrackedMeshes", specs =>
     val state = AtomicReference(
-      TrackedMesh4D.build(specs, renderer, ".", _ => MaxInstances).get
+      TrackedMeshes.build(specs, renderer, ".", _ => MaxInstances).get
         .getOrElse(fail("no mesh slots recorded"))
     )
     next =>
-      TrackedMesh4D.canUpdateInPlace(state.get.specs, next) && {
-        state.set(TrackedMesh4D.updateInPlace(state.get, next, renderer))
+      TrackedMeshes.canUpdateInPlace(state.get.specs, next) && {
+        state.set(TrackedMeshes.updateInPlace(state.get, next, renderer))
         true
       }
   )
@@ -194,7 +194,7 @@ class FourDPathAgreementSuite extends AnyFlatSpec with Matchers with BeforeAndAf
     // No edges: the in-place mesh paths, which the animated window takes for 4D-only scenes.
     val plain = pair(material, Seq(Procedural), Seq(Procedural))
     "A procedural-coloured 4D scene without edges" should
-      s"render as the general build does, $material, in place by TrackedMesh4D" in:
+      s"render as the general build does, $material, in place by TrackedMeshes" in:
       agreesWithGeneralBuild(meshPath, plain)
 
     it should s"render as the general build does, $material, via the rotation fast path" in:
@@ -215,7 +215,7 @@ class FourDPathAgreementSuite extends AnyFlatSpec with Matchers with BeforeAndAf
   it should "show the procedural colour on faces without edge tubes" in:
     val plain = pair("matte", Seq(Procedural), Seq(Procedural))
     val without = renderGeneral(pair("matte", Seq.empty, Seq.empty)(FrameAfter))
-    showsProcedural("TrackedMesh4D", renderTracked(meshPath, plain)._2, without)
+    showsProcedural("TrackedMeshes", renderTracked(meshPath, plain)._2, without)
     showsProcedural("RotationFastPath", renderTracked(rotationFastPath, plain)._2, without)
 
   it should "show the edge tubes" in:
@@ -320,9 +320,9 @@ class FourDPathAgreementSuite extends AnyFlatSpec with Matchers with BeforeAndAf
     val edged = pair("matte", Seq(Procedural, Edges), Seq(Procedural, Edges))(0)
     val mixed = pair("matte", Seq(Procedural, Edges), Seq(Procedural))(0)
     val plain = pair("matte", Seq(Procedural), Seq(Procedural))(0)
-    TrackedMesh4D.isTrackable(edged) shouldBe false
-    TrackedMesh4D.isTrackable(mixed) shouldBe false
-    TrackedMesh4D.isTrackable(plain) shouldBe true
+    TrackedMeshes.isTrackable(edged) shouldBe false
+    TrackedMeshes.isTrackable(mixed) shouldBe false
+    TrackedMeshes.isTrackable(plain) shouldBe true
     TrackedEdges4D.isEdgeScene(edged) shouldBe true
     TrackedMixed4D.isMixedScene(mixed) shouldBe true
 

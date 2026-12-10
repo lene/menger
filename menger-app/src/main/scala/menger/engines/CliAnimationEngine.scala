@@ -16,7 +16,7 @@ import menger.config.AnimationSpecificationSequence
 import menger.config.OptiXEngineConfig
 import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
-import menger.engines.scene.TrackedMesh4D
+import menger.engines.scene.TrackedMeshes
 import menger.input.GdxRuntime
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
@@ -44,7 +44,7 @@ class CliAnimationEngine(
   private val lastGeometry = new AtomicReference[Option[FrameChange.Geometry]](None)
   // The meshes the renderer holds with their handles, for the frames that only change a level's
   // fraction, a material, a pose or a 4D view (menger#191).
-  private val tracked = TrackedStates[TrackedMesh4D.State]()
+  private val tracked = TrackedStates[TrackedMeshes.State]()
 
   override protected def textureDir: String       = execution.textureDir
   override protected def renderConfig: RenderConfig = config.render
@@ -111,7 +111,7 @@ class CliAnimationEngine(
     configureOutputMode(renderer)
     val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
       animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
-    val change = FrameChange.classify(lastGeometry.get, geometry, WithAnimation.frameReuse)
+    val change = FrameChange.classify(lastGeometry.get, geometry)
     if change != FrameChange.Unchanged then
       // Not the base for the next frame until it is built and its state restored (menger#138).
       lastGeometry.set(None)
@@ -141,7 +141,7 @@ class CliAnimationEngine(
   private def buildTrackedOrWhole(
     animatedSpecs: List[menger.spec.ObjectSpec], renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
-    if TrackedMesh4D.isTrackable(animatedSpecs) then
+    if TrackedMeshes.isTrackable(animatedSpecs) then
       buildTrackedMeshes(tracked, animatedSpecs, renderer)
     else buildSceneFromSpecs(animatedSpecs, renderer)
 

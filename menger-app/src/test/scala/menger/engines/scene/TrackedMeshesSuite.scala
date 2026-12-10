@@ -16,7 +16,7 @@ import org.scalatest.matchers.should.Matchers
 /** An animated fractional 4D sponge is updated in place (projection + hole-cap alpha) instead
   * of rebuilt every frame (usability review 2026-09, session 2, F52). The updated scene has to
   * render exactly like a fresh build. */
-class TrackedMesh4DSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEach:
+class TrackedMeshesSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEach:
   given ProfilingConfig = ProfilingConfig.disabled
 
   private val Size = ImageSize(200, 150)
@@ -55,19 +55,19 @@ class TrackedMesh4DSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
       .fold(e => fail(e), identity)
       .copy(projection = Some(Projection4DSpec(rotXW = rotXW)))
 
-  private def build(specs: List[ObjectSpec]): TrackedMesh4D.State =
-    TrackedMesh4D.build(specs, renderer, ".", _ => MaxInstances).get
+  private def build(specs: List[ObjectSpec]): TrackedMeshes.State =
+    TrackedMeshes.build(specs, renderer, ".", _ => MaxInstances).get
       .getOrElse(fail("the scene was not tracked"))
 
-  "TrackedMesh4D.updateInPlace" should "render exactly like a fresh build" in:
+  "TrackedMeshes.updateInPlace" should "render exactly like a fresh build" in:
     val before = List(sponge(1.2f, 20f))
     val after = List(sponge(1.8f, 35f))
     val state = build(before)
     state.capsInstancePerSpec.head shouldBe defined
     val first = renderer.render(Size)
 
-    TrackedMesh4D.canUpdateInPlace(before, after) shouldBe true
-    val updated = TrackedMesh4D.updateInPlace(state, after, renderer)
+    TrackedMeshes.canUpdateInPlace(before, after) shouldBe true
+    val updated = TrackedMeshes.updateInPlace(state, after, renderer)
     updated.specs shouldBe after
     val moved = renderer.render(Size)
 
@@ -87,8 +87,8 @@ class TrackedMesh4DSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
     state.instancesPerSpec.head.size shouldBe 2  // level-2 mesh + level-1 hole caps
     val first = renderer.render(Size)
 
-    TrackedMesh4D.canUpdateInPlace(before, after) shouldBe true
-    val _ = TrackedMesh4D.updateInPlace(state, after, renderer)
+    TrackedMeshes.canUpdateInPlace(before, after) shouldBe true
+    val _ = TrackedMeshes.updateInPlace(state, after, renderer)
     val moved = renderer.render(Size)
 
     renderer.clearAllInstances()

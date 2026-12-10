@@ -24,7 +24,7 @@ import menger.config.TAnimationConfig
 import menger.dsl.Scene
 import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
-import menger.engines.scene.TrackedMesh4D
+import menger.engines.scene.TrackedMeshes
 import menger.engines.scene.TrackedMixed4D
 import menger.geometry.VideoLoader
 import menger.input.GdxRuntime
@@ -49,8 +49,8 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   /** The triangle-mesh scene the renderer holds with its handles, for the frames that change
     * only a level's fraction, a material, a pose or a 4D view (`FrameChange.InPlace`): those are
     * set on the instances instead of clearAllInstances + rebuild (menger#191). Set only for a
-    * scene `TrackedMesh4D.isTrackable` takes. */
-  private val tracked = TrackedStates[TrackedMesh4D.State]()
+    * scene `TrackedMeshes.isTrackable` takes. */
+  private val tracked = TrackedStates[TrackedMeshes.State]()
   // The same for an edge-rendered 4D scene: its cylinders move in place (menger#129).
   private def animEdgesState = tracked.edges
   // And for a 4D scene with edges on some objects only (session 6, menger#129).
@@ -149,7 +149,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     val renderer = rendererWrapper.renderer
     frameSettingsFor(configs).applyTo(renderer)
     val geometry = FrameChange.Geometry.of(configs)
-    val change = FrameChange.classify(lastGeometry.get, geometry, WithAnimation.frameReuse)
+    val change = FrameChange.classify(lastGeometry.get, geometry)
     WithAnimation.timingLogger.debug(s"Frame change: $change")
     if change != FrameChange.Unchanged then
       // Not the base for the next frame until it is built and its state restored: a restore
@@ -515,7 +515,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     newSpecs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Try[Unit] =
-    if TrackedMesh4D.isTrackable(newSpecs) then
+    if TrackedMeshes.isTrackable(newSpecs) then
       buildWithVideoTextureTracking(newSpecs):
         buildTrackedMeshes(tracked, newSpecs, renderer)
     else if TrackedEdges4D.isEdgeScene(newSpecs) then
@@ -573,13 +573,6 @@ object WithAnimation:
   /** Where the split of a frame's cost into building and rendering goes, at debug level, so that
     * it can be switched on alone: `menger.engines.frame-timing` (menger#191). */
   private[engines] val timingLogger = Logger("menger.engines.frame-timing")
-
-  /** Whether a frame that keeps the meshes may be moved in place (`FrameChange.InPlace`).
-    * `-Dmenger.frame-reuse=off` rebuilds every frame that changed, as before menger#191: the
-    * baseline of the comparison that shows the two give the same pixels. */
-  private[engines] def frameReuse: Boolean = !sys.props.get(FrameReuseProperty).contains("off")
-
-  private val FrameReuseProperty = "menger.frame-reuse"
 
   private val NanosPerMilli = 1e6
 

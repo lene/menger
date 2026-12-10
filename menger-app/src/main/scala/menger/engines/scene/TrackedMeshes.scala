@@ -4,6 +4,7 @@ import scala.collection.mutable
 import scala.util.Success
 import scala.util.Try
 
+import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.MaterialPayload
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
@@ -31,9 +32,14 @@ import menger.spec.ObjectType
   * renderer holds, which changes no mesh and no geometry acceleration structure; the top-level
   * structure is refitted on the next render. What a frame cannot take this way is rebuilt: a
   * level that crosses an integer, a material that changes how the object is laid out
-  * ([[LevelMixing.MixClass]]), and everything that shapes the mesh itself. The name is from
-  * the 4D meshes it started with; it tracks the 3D ones as well since menger#191. */
-object TrackedMesh4D:
+  * ([[LevelMixing.MixClass]]), and everything that shapes the mesh itself.
+  *
+  * A fractional 3D sponge's merged mesh is kept on the CPU for as long as the state lives, the
+  * whole animation: 36 B per vertex (9 floats), next to the same mesh on the device. Writing its
+  * new alpha makes the renderer build the replacement mesh before it frees the old one, so the
+  * device holds the mesh twice for a moment: [[transientBytes]] says how much, and the engine
+  * rebuilds instead (which frees first) when the device cannot take it. */
+object TrackedMeshes extends LazyLogging:
 
   /** An instance of a spec and which alternative of a mixed object it draws, if any. */
   final case class Drawn(id: InstanceId, role: Option[LevelRole])
@@ -130,8 +136,12 @@ object TrackedMesh4D:
     def record[A](into: mutable.Map[Int, mutable.ArrayBuffer[A]], local: Int, item: A): Unit =
       val _ = into.getOrElseUpdate(meshIndices(local), mutable.ArrayBuffer.empty) += item
     def recordAlphaMesh(local: Int, slot: MeshSlot, mesh: TriangleMeshData): Unit =
-      capsStartOf(meshes(local), mesh).fold(untrackable += local)(start =>
-        record(alphaMeshes, local, AlphaMesh(slot, mesh, start)))
+      capsStartOf(meshes(local), mesh) match
+        case Right(start) => record(alphaMeshes, local, AlphaMesh(slot, mesh, start))
+        case Left(why) =>
+          logger.debug(s"Frame reuse is off for this scene: ${meshes(local).objectType} " +
+            s"level ${meshes(local).level.getOrElse("-")}: $why")
+          untrackable += local
     val builder = TriangleMeshSceneBuilder(
       textureDir,
       mesh4DRecorder = (local, slot) => record(slots, local, slot),
@@ -154,15 +164,19 @@ object TrackedMesh4D:
   // A merged mesh is the vertices of level n+1, all of alpha 1, followed by the hole caps of
   // level n (`FractionalLevelSponge`). Level n+1's quads have 4 vertices and 2 triangles each
   // (`SpongeMesh.triangleCount`), which says where the caps start without a scan; the alpha on
-  // either side of that vertex confirms it, or the mesh is not one this can update.
-  private def capsStartOf(spec: ObjectSpec, mesh: TriangleMeshData): Option[Int] =
-    for
-      level <- spec.level
-      if mesh.vertexStride == TriangleMeshData.VertexStrideWithAlpha
-      start = QuadVerticesPerTriangle * SpongeMesh.triangleCount(level.floor.toInt + 1).toInt
-      if start > 0 && start < mesh.numVertices &&
-        alphaAt(mesh, start - 1) == 1f && alphaAt(mesh, start) == capsAlpha(level)
-    yield start
+  // either side of that vertex confirms it, or the mesh is not one this can update (Left, and
+  // why).
+  private[scene] def capsStartOf(spec: ObjectSpec, mesh: TriangleMeshData): Either[String, Int] =
+    spec.level.toRight("no level").flatMap { level =>
+      val start = QuadVerticesPerTriangle * SpongeMesh.triangleCount(level.floor.toInt + 1).toInt
+      if mesh.vertexStride != TriangleMeshData.VertexStrideWithAlpha then
+        Left(s"vertex stride ${mesh.vertexStride}, not one with alpha")
+      else if start <= 0 || start >= mesh.numVertices then
+        Left(s"caps start at vertex $start of ${mesh.numVertices}")
+      else if alphaAt(mesh, start - 1) != 1f || alphaAt(mesh, start) != capsAlpha(level) then
+        Left(s"alpha at the caps' start (vertex $start) is not where level n+1 ends")
+      else Right(start)
+    }
 
   private val QuadVerticesPerTriangle = 2  // a quad has 4 vertices and 2 triangles
   private val AlphaOffset = TriangleMeshData.VertexStrideWithAlpha - 1
@@ -187,6 +201,16 @@ object TrackedMesh4D:
     renderer.setInstanceMaterial(
       drawn.id, r, g, b, a, ior, roughness, metallic, specular, emission, film, cauchyA, cauchyB
     )
+
+  /** The device memory an update to `next` needs on top of the scene while it runs: the largest
+    * merged mesh whose alpha changes, at the cost per triangle `VramBudget` measured, and the
+    * headroom it keeps free. Zero when no vertex alpha is written. */
+  def transientBytes(state: State, next: List[ObjectSpec]): Long =
+    val rewritten = next.indices.flatMap(i =>
+      if state.specs(i).level != next(i).level then state.alphaMeshesPerSpec(i) else Vector.empty)
+    if rewritten.isEmpty then 0L
+    else rewritten.map(_.mesh.numTriangles.toLong).max * VramBudget.BytesPerTriangle +
+      VramBudget.HeadroomBytes
 
   /** Applies `next` (for which `canUpdateInPlace(state.specs, next)` holds) to the built scene:
     * the new projection on every projected mesh, the new hole-cap coverage on every caps

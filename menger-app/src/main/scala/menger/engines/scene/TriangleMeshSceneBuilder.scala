@@ -38,15 +38,15 @@ class TriangleMeshSceneBuilder(
   textureDir: String,
   mesh4DRecorder: (Int, MeshSlot) => Unit = (_, _) => (),
   // (spec index, instance id) of a fractional 4D sponge's hole-cap instance, whose alpha an
-  // animation can then update in place (TrackedMesh4D, F52).
+  // animation can then update in place (TrackedMeshes, F52).
   holeCapsRecorder: (Int, InstanceId) => Unit = (_, _) => (),
   // (spec index, instance id, role) of every triangle-mesh instance, so an animation can move,
-  // rotate and re-material it in place (TrackedMesh4D, F52, menger#191). The role says which
+  // rotate and re-material it in place (TrackedMeshes, F52, menger#191). The role says which
   // alternative of a mixed object (LevelMixing) the instance draws.
   instanceRecorder: (Int, InstanceId, Option[TriangleMeshSceneBuilder.LevelRole]) => Unit =
     (_, _, _) => (),
   // (spec index, mesh slot, mesh) of a fractional 3D sponge's merged mesh, whose vertex alpha
-  // an animation can then rewrite in place (TrackedMesh4D, menger#191).
+  // an animation can then rewrite in place (TrackedMeshes, menger#191).
   alphaMeshRecorder: (Int, MeshSlot, TriangleMeshData) => Unit = (_, _, _) => ()
 )(using profilingConfig: ProfilingConfig)
   extends SceneBuilder:
@@ -375,7 +375,7 @@ object TriangleMeshSceneBuilder:
   /** The hole caps of a fractional sponge fade out as the level rises: instance coverage
     * 1 - fractional part, with the material untouched. Not alpha: a refractive material reads
     * alpha as absorption, so glass and film caps looked the same at every level (menger#56).
-    * Shared by the build and by in-place animation updates (TrackedMesh4D). */
+    * Shared by the build and by in-place animation updates (TrackedMeshes). */
   def holeCapsCoverage(level: Float): Float = 1f - (level - level.floor)
 
   /** One drawing of a recursive-IAS sponge: its recursion level, whether it draws the hole caps of
@@ -406,7 +406,7 @@ object TriangleMeshSceneBuilder:
     )
 
   /** Instance transform of a (non-recursive-IAS) triangle mesh: rotation + position; size is
-    * baked into the mesh. Shared by the build and by in-place moves (TrackedMesh4D). */
+    * baked into the mesh. Shared by the build and by in-place moves (TrackedMeshes). */
   def instanceTransform(spec: ObjectSpec): Array[Float] =
     TransformUtil.createEulerRotationScaleTranslation(
       spec.rotX, spec.rotY, spec.rotZ, 1f, spec.x, spec.y, spec.z

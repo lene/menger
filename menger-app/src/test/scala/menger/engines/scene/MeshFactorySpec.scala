@@ -98,13 +98,13 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     MeshFactory.mayReachEye(ObjectSpec("tesseract")) shouldBe false
     MeshFactory.createUpload(ObjectSpec("tesseract")) shouldBe a[MeshUploadPlan.Gpu4D]
 
-  it should "not be updated in place by TrackedMesh4D" in:
+  it should "not be updated in place by TrackedMeshes" in:
     val farEye = eyeInsideTesseract.copy(projection = Some(Projection4DSpec(eyeW = 3f)))
-    TrackedMesh4D.canUpdateInPlace(List(eyeInsideTesseract), List(eyeInsideTesseract)) shouldBe
+    TrackedMeshes.canUpdateInPlace(List(eyeInsideTesseract), List(eyeInsideTesseract)) shouldBe
       false
     // the routing flips between the frames: the object reaches the eye in one of them
-    TrackedMesh4D.canUpdateInPlace(List(farEye), List(eyeInsideTesseract)) shouldBe false
-    TrackedMesh4D.canUpdateInPlace(
+    TrackedMeshes.canUpdateInPlace(List(farEye), List(eyeInsideTesseract)) shouldBe false
+    TrackedMeshes.canUpdateInPlace(
       List(farEye), List(farEye.copy(projection = Some(Projection4DSpec(rotXW = 40f))))
     ) shouldBe true
 

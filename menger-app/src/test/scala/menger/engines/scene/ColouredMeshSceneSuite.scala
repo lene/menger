@@ -229,9 +229,9 @@ class ColouredMeshSceneSuite extends AnyFlatSpec with Matchers:
   "A spec with a colouring" should "never be updated in place" in:
     val coloured = ObjectSpec("tesseract", colouring = byViewCoordinates(wTint))
     val turned = coloured.copy(projection = Some(Projection4DSpec(rotXW = 42f)))
-    TrackedMesh4D.canUpdateInPlace(List(coloured), List(turned)) shouldBe false
+    TrackedMeshes.canUpdateInPlace(List(coloured), List(turned)) shouldBe false
     val plain = ObjectSpec("tesseract")
-    TrackedMesh4D.canUpdateInPlace(
+    TrackedMeshes.canUpdateInPlace(
       List(plain), List(plain.copy(projection = Some(Projection4DSpec(rotXW = 42f))))
     ) shouldBe true
 

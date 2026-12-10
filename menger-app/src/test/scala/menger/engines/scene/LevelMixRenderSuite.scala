@@ -234,11 +234,11 @@ class LevelMixRenderSuite extends AnyFlatSpec with Matchers with BeforeAndAfterE
   "An in-place level change of a two-level 4D sponge" should "render like a fresh build" taggedAs Slow in:
     def film(level: Float) = spec(s"type=tesseract-sponge:level=$level:size=1.5:material=film")
     renderer.clearAllInstances()
-    val state = TrackedMesh4D.build(List(film(1.2f)), renderer, ".", _ => MaxInstances).get
+    val state = TrackedMeshes.build(List(film(1.2f)), renderer, ".", _ => MaxInstances).get
       .getOrElse(fail("the scene was not tracked"))
     renderer.levelMixCount shouldBe 1
-    val _ = TrackedMesh4D.updateInPlace(state, List(film(1.8f)), renderer)
+    val _ = TrackedMeshes.updateInPlace(state, List(film(1.8f)), renderer)
     val moved = renderer.render(Size)
     renderer.clearAllInstances()
-    val _ = TrackedMesh4D.build(List(film(1.8f)), renderer, ".", _ => MaxInstances).get
+    val _ = TrackedMeshes.build(List(film(1.8f)), renderer, ".", _ => MaxInstances).get
     meanDifference(moved, renderer.render(Size)) should be < SameImage

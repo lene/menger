@@ -1,7 +1,7 @@
 package menger.engines
 
 import menger.config.PlaneConfig
-import menger.engines.scene.TrackedMesh4D
+import menger.engines.scene.TrackedMeshes
 import menger.spec.ObjectSpec
 
 /** What a new frame changes in the scene the renderer already holds, so that a frame rebuilds
@@ -12,7 +12,7 @@ enum FrameChange:
   case Unchanged
   /** The same meshes and acceleration structures serve this frame: only a level's fraction, a
     * material, a pose or a 4D view differ, which are set on the instances the renderer holds
-    * (`TrackedMesh4D`, menger#191). The engine falls back to a rebuild when it holds no tracked
+    * (`TrackedMeshes`, menger#191). The engine falls back to a rebuild when it holds no tracked
     * scene to update, or the update fails. */
   case InPlace
   case Rebuild
@@ -47,4 +47,4 @@ object FrameChange:
   private def canUpdateInPlace(previous: Geometry, next: Geometry): Boolean =
     !previous.animatedTextures && !next.animatedTextures &&
       previous.planes == next.planes && previous.envMap == next.envMap &&
-      TrackedMesh4D.canUpdateInPlace(previous.specs, next.specs)
+      TrackedMeshes.canUpdateInPlace(previous.specs, next.specs)

@@ -36,6 +36,12 @@ class FrameChangeSuite extends AnyFlatSpec with Matchers:
   // menger#191: the meshes and acceleration structures stay, only instance data changes.
   private val fractional = sponge.copy(level = Some(2.3f), material = Some(Material.Chrome))
 
+  it should "rebuild a frame that could be moved in place when moving is not allowed" in:
+    val before = Some(geometry(List(fractional)))
+    val after = geometry(List(fractional.copy(level = Some(2.8f))))
+    FrameChange.classify(before, after) shouldBe FrameChange.InPlace
+    FrameChange.classify(before, after, allowInPlace = false) shouldBe FrameChange.Rebuild
+
   private def classifyFrames(before: ObjectSpec, after: ObjectSpec) =
     FrameChange.classify(Some(geometry(List(before))), geometry(List(after)))
 
