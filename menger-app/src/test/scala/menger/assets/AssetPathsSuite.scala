@@ -57,6 +57,25 @@ class AssetPathsSuite extends AnyFlatSpec with Matchers with BeforeAndAfterAll:
     val result = AssetPaths.resolve(baseDir.toString, "does-not-exist.png")
     result shouldBe Right(baseDir.resolve("does-not-exist.png"))
 
+  // menger#142: Paths.get threw InvalidPathException, which the validator reported as
+  // `refused` (pipeline broken, stop) instead of a repairable asset-path finding.
+  it should "reject a path with a NUL character instead of throwing" in:
+    val result = scala.util.Try(AssetPaths.resolve(baseDir.toString, "tex\u0000ture.png"))
+    result.map(_.isLeft) shouldBe scala.util.Success(true)
+
+  // `File.exists` follows the link: a dangling one looked like a missing file, so it took the
+  // Right branch although its target may lie outside baseDir.
+  it should "reject a dangling symlink inside baseDir" in:
+    val link = baseDir.resolve("dangling.png")
+    Files.deleteIfExists(link)
+    Files.createSymbolicLink(link, outsideDir.resolve("never-created.png"))
+    try
+      val result = AssetPaths.resolve(baseDir.toString, "dangling.png")
+      result.isLeft shouldBe true
+      result.left.toOption.get should include("symlink")
+    finally
+      Files.deleteIfExists(link)
+
   "AssetPaths.resolveOrThrow" should "throw AssetPathException for an absolute path" in:
     an[AssetPaths.AssetPathException] should be thrownBy:
       AssetPaths.resolveOrThrow(baseDir.toString, "/etc/passwd")

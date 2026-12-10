@@ -429,6 +429,21 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     result.tag shouldBe SceneValidator.Tag.LintFindings
     result.messages.exists(_.startsWith("asset-path:")) shouldBe true
 
+  it should "report a texture path with a NUL character as a finding, not as refused" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object NulTexturePathScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Sphere(texture = Some("tex<NUL>ture.png"))),
+        |    lights  = List()
+        |  )
+        |""".stripMargin.replace("<NUL>", "\\u0000")
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.LintFindings
+    result.messages.exists(_.startsWith("asset-path:")) shouldBe true
+
   it should "accept a plain relative texture path" in:
     val file = writeTempScene(
       """import menger.dsl._
