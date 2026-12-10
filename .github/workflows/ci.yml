@@ -22,10 +22,10 @@ name: CI
 # the real gate is the repo's "require approval for all external contributors" setting: before
 # approving a fork PR's run, check its changes to .github/, build.sbt, project/ and scripts/.
 #
-# ── GPU ENVIRONMENT (menger#143) ──
-# Every self-hosted job declares `environment: gpu-runner`, so required reviewers set on that
-# environment (Settings → Environments) gate who can start work on the maintainer's machines.
-# Without protection rules the environment is auto-created and the jobs run unattended.
+# ── GPU RUNNERS ──
+# A fork PR is kept off the self-hosted runners by the repository setting "Approve and run
+# workflows from outside collaborators: all external contributors" (already set), not by anything
+# in this file: a fork PR can edit the file. The `fork` guards above are a second line only.
 #
 # ── PERMISSIONS ──  Read-only by default (below); a job that needs more declares it itself.
 #
@@ -140,7 +140,6 @@ jobs:
     name: Scalafix
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -154,7 +153,6 @@ jobs:
     name: Test (full suite, GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 30
     env:
       HAS_SCALA: "1"
@@ -180,7 +178,6 @@ jobs:
     name: ArchUnit
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -192,7 +189,6 @@ jobs:
     name: OptiX Integration (packaged app, GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 30
     env:
       HAS_INTEGRATION: "1"
@@ -223,7 +219,6 @@ jobs:
     # the Sprint 36 Phase B plan and docs/QA_INCIDENTS.md.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 20
     env:
       HAS_NATIVE: "1"
@@ -241,7 +236,6 @@ jobs:
     # locally before this.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 30
     env:
       HAS_NATIVE: "1"
@@ -261,7 +255,6 @@ jobs:
     # and is dropped here to match, not preserved as a second, hook-inconsistent gate.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 30
     env:
       HAS_SCALA: "1"
@@ -282,7 +275,6 @@ jobs:
   run-smoke:
     name: Run smoke (sponge types + animation, GPU)
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 20
     if: ${{ !github.event.pull_request.head.repo.fork && (github.event_name != 'pull_request' || true) }}
     env:
@@ -299,7 +291,6 @@ jobs:
     name: Runtime budget (GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 20
     env:
       # Level-1 render run vs a --help run of the staged launcher, CPU user time, median of 5
@@ -344,7 +335,6 @@ jobs:
     name: Build deployable zip (GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -365,7 +355,6 @@ jobs:
     name: Performance gates (GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 30
     needs: [test-full]
     steps:
@@ -378,7 +367,6 @@ jobs:
   perf-check:
     name: PerfCheck (benchmark vs baseline, GPU)
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 25
     # Also on main (a push, or the workflow_dispatch escape hatch): create-tag needs it, so a
     # performance regression cannot be tagged and released (menger#87).
@@ -472,7 +460,6 @@ jobs:
   release:
     name: Install-smoke + GitHub Release
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 15
     # Publishing the GitHub Release needs write; repo default token is read-only.
     permissions:

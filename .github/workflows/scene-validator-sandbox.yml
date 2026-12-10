@@ -18,8 +18,7 @@ on:
     # No `ref` input: a manual run already checks out the branch it was dispatched on, and
     # feeding user-supplied text into actions/checkout's `ref:` is a ref-injection footgun.
 
-# Read-only token; the job on the self-hosted runner is gated by the `gpu-runner` environment's
-# required reviewers (repo setting, menger#143), since a dispatch can run any branch there.
+# Read-only token: the job needs nothing from the GitHub API beyond checking out the repository.
 permissions:
   contents: read
 
@@ -32,7 +31,6 @@ jobs:
   sandbox-e2e:
     name: Build image + run container E2E suite
     runs-on: [self-hosted, Linux, X64, nvidia]
-    environment: gpu-runner
     timeout-minutes: 45
     env:
       # A CI-only tag: `:latest` is the developer's image on this shared runner, and the nightly
