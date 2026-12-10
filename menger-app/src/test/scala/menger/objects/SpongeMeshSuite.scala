@@ -104,8 +104,12 @@ class SpongeMeshSuite extends AnyFlatSpec with Matchers:
     val level = 4
     val meshBytes = SpongeMesh.triangleCount(level) / 2 *
       (Face.FloatsPerFace * java.lang.Float.BYTES + Face.QuadIndices.length * Integer.BYTES)
-    val allocated = allocatedBytesAcrossThreads:
-      SpongeMesh(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
+    def build = SpongeMesh(Vector.Zero[3], 1f, level.toFloat).toTriangleMesh
+    // Measured after one warm-up build: a cold JVM (this suite alone, or the coverage run's
+    // instrumented code) allocates the temporaries that the JIT's escape analysis removes later,
+    // so the count depended on where the suite ran in the order, not on the build.
+    val _ = build
+    val allocated = allocatedBytesAcrossThreads(build)
     allocated should be < (meshBytes * MaxAllocationPerMeshByte).toLong
 
   "SpongeMesh.triangleCount" should "match the generated mesh" in:
