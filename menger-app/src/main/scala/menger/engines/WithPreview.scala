@@ -315,7 +315,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
     * (Shift+drag, session 4, F96) rides on every frame; the settings, the geometry, the lights
     * (a builder's reinitialize discards them, usability review 2026-09, F22, and an animated
     * scene's may move, F65), the planes, the background, the fog and the camera. */
-  private def prepareFrame(
+  private[engines] def prepareFrame(
     converted: SceneConverter.SceneConfigs, t: Double, size: ImageSize
   ): Unit =
     val configs =
