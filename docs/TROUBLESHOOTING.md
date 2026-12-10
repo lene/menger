@@ -198,6 +198,26 @@ sbt -J-Xmx4G compile        # limit sbt heap
 ```
 or add swap space.
 
+### Scripted keys (xdotool) do not reach the preview window
+
+Symptom: `xdotool key space` or `Home` does nothing in the playing preview window, although
+`xdotool getwindowfocus` named the Menger window a moment before. The window is not at fault
+(a key arrives at `PreviewKeyHandler` on the first press): under a focus-follows-mouse window
+manager (Cinnamon here) the keyboard focus moves to whichever window the pointer is over, so a
+`mousemove` outside the Menger window (e.g. for a Shift-drag) sends the next keys to *that*
+window, such as a terminal or browser. Park the pointer inside the window, activate it, and
+check the focus in the same step as the key:
+
+```bash
+w=$(xdotool search --class "Menger Sponges" | head -1)
+xdotool mousemove 900 600                  # inside the window (its geometry: getwindowgeometry)
+xdotool windowactivate --sync "$w"
+[ "$(xdotool getwindowfocus)" = "$w" ] && xdotool key space   # one press pauses; t holds
+```
+
+Close the window with `wmctrl -c 'Menger Sponges'`, not `xdotool windowclose` (that destroys the
+X window and leaves the JVM hanging).
+
 ## CI Issues (self-hosted GitHub Actions runners)
 
 CI runs on GitHub Actions; GPU jobs run bare on self-hosted runners labelled `nvidia` (see the
