@@ -7,8 +7,11 @@ import menger.dsl.Menger4D
 import menger.dsl.PentachoronGasket
 import menger.dsl.RenderSettings
 import menger.dsl.ResourceLimits
+import menger.objects.LSystemGrammar
+import menger.objects.LSystemPresets
 import menger.objects.SpongeMesh
 import menger.objects.higher_d.NdSponge
+import menger.spec.CurveData
 import menger.spec.ObjectSpec
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -221,3 +224,54 @@ class SceneCostSpec extends AnyFlatSpec with Matchers:
       val next = max + 1
       if NdSponge.isBuildable(n, next, 1) then
         ResourceLimits.ndSpongeBoundAdmits(boundAt(next)) shouldBe false
+
+  // menger#142: an L-system and a curve cost nothing to SceneCost, so a scene of them was never
+  // over budget, however long the string its turtle expands.
+  private def lsystem(level: Float, preset: String = "tree") =
+    ObjectSpec(objectType = "lsystem", level = Some(level), lsystemPreset = Some(preset))
+
+  private def curve(controlPoints: Int) =
+    ObjectSpec(
+      objectType = "curve",
+      curveData = Some(CurveData(
+        Vector.fill(3 * controlPoints)(0f), Vector.fill(controlPoints)(0.1f)
+      ))
+    )
+
+  private def elementsOf(specs: ObjectSpec*): Long =
+    SceneCost.estimate(specs.toList, 1, SceneCost.CausticsLoad.None).proceduralElements
+
+  private def treeLength(level: Int): Long =
+    val (axiom, rules, _, _, _, _, _) = LSystemPresets("tree")
+    LSystemGrammar(axiom, rules.view.mapValues(v => Seq((1.0, v))).toMap).predictedLength(level)
+
+  "SceneCost's procedural elements" should "count the symbols an L-system expands to" in:
+    elementsOf(lsystem(4f)) shouldBe treeLength(4)
+
+  it should "count the control points of a curve" in:
+    elementsOf(curve(7)) shouldBe 7L
+
+  it should "cost nothing for an unknown preset, which is reported elsewhere" in:
+    SceneCost.estimate(List(lsystem(4f, "no-such-preset")), 1, SceneCost.CausticsLoad.None)
+      .proceduralElements shouldBe 0L
+
+  it should "refuse an L-system whose expansion is over the budget, naming it" in:
+    val estimate = SceneCost.estimate(List(lsystem(12f)), 1, SceneCost.CausticsLoad.None)
+    estimate.proceduralElements should be > ResourceLimits.sceneMaxProceduralElements
+    SceneCost.check(estimate).left.getOrElse("") should include("L-system")
+
+  it should "add up over the objects of a scene" in:
+    val one = treeLength(7)
+    val copies = (ResourceLimits.sceneMaxProceduralElements / one).toInt + 1
+    fits(List(lsystem(7f))) shouldBe true
+    fits(List.fill(copies)(lsystem(7f))) shouldBe false
+
+  it should "price a huge L-system without expanding it" in:
+    val threads = java.lang.management.ManagementFactory
+      .getPlatformMXBean(classOf[com.sun.management.ThreadMXBean])
+    val id = Thread.currentThread.threadId
+    val before = threads.getThreadAllocatedBytes(id)
+    val _ = SceneCost.estimate(List(lsystem(12f)), 1, SceneCost.CausticsLoad.None)
+    (threads.getThreadAllocatedBytes(id) - before) should be < MaxEstimateAllocation
+
+  private val MaxEstimateAllocation = 1_000_000L

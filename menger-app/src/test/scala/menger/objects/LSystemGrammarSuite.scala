@@ -128,3 +128,46 @@ class LSystemGrammarSuite extends AnyFlatSpec with Matchers:
       rules = Map('A' -> Seq((1.0, "B")))
     )
     grammar.rewrite(10) shouldBe ""
+
+  // menger#142: rewriteOnce built each step before it checked its length, so a grammar that
+  // grows a hundredfold per step allocated a hundred megabytes before it was refused.
+  "LSystemGrammar.predictedLength" should "equal the length of the rewritten string" in:
+    val algae = LSystemGrammar(
+      axiom = "A",
+      rules = Map('A' -> Seq((1.0, "AB")), 'B' -> Seq((1.0, "A")))
+    )
+    val koch = LSystemGrammar(axiom = "F", rules = Map('F' -> Seq((1.0, "F+F--F+F"))))
+    for grammar <- List(algae, koch); n <- 0 to 6 do
+      withClue(s"$grammar at iteration $n: ") {
+        grammar.predictedLength(n) shouldBe grammar.rewrite(n).length.toLong
+      }
+
+  it should "saturate instead of overflowing" in:
+    val grammar = LSystemGrammar(axiom = "A", rules = Map('A' -> Seq((1.0, "A" * 1000))))
+    grammar.predictedLength(100) shouldBe Long.MaxValue
+
+  it should "bound a stochastic grammar from above, symbol by symbol" in:
+    val grammar = LSystemGrammar(
+      axiom = "X", rules = Map('X' -> Seq((0.5, "XAX"), (0.5, "XBXBX")))
+    )
+    // X x3 (of XBXBX), A x1 (of XAX), B x2 (of XBXBX)
+    grammar.predictedLength(1) shouldBe 6L
+    grammar.predictedLength(3) should be >= grammar.rewrite(3).length.toLong
+
+  "LSystemGrammar with a huge expansion" should "be refused before anything is built" in:
+    val grammar = LSystemGrammar(axiom = "A", rules = Map('A' -> Seq((1.0, "A" * 100))))
+    val allocated = allocatedBytes {
+      val caught = the[IllegalArgumentException] thrownBy grammar.rewrite(12)
+      caught.getMessage should include("exceeded maximum length")
+    }
+    allocated should be < MaxAllocationBeforeRefusal
+
+  private val MaxAllocationBeforeRefusal = 1_000_000L
+
+  private def allocatedBytes(body: => Any): Long =
+    val threads = java.lang.management.ManagementFactory
+      .getPlatformMXBean(classOf[com.sun.management.ThreadMXBean])
+    val id = Thread.currentThread.threadId
+    val before = threads.getThreadAllocatedBytes(id)
+    val _ = body
+    threads.getThreadAllocatedBytes(id) - before

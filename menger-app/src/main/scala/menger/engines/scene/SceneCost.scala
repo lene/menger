@@ -28,7 +28,7 @@ object SceneCost:
     * budget unless the engine knows the free GPU memory ([[VramBudget]]). */
   final case class Estimate(triangles: Long, rendersPerFrame: Long, photonsPerFrame: Long,
     edgeTubeSpongeLevel: Int = 0, fittingLevel: Option[FittingLevel] = None,
-    triangleBudget: Long = ResourceLimits.sceneMaxTriangles)
+    triangleBudget: Long = ResourceLimits.sceneMaxTriangles, proceduralElements: Long = 0L)
 
   /** Caustics as far as cost is concerned: photons traced per render, or none. */
   final case class CausticsLoad(photonsPerIteration: Long, iterations: Long):
@@ -110,6 +110,21 @@ object SceneCost:
       else held
     byLevel.getOrElse(spec.meshData.map(_.indices.length.toLong / 3).getOrElse(0L))
 
+  private val CoordinatesPerControlPoint = 3
+
+  /** What an object with no triangle mesh costs to build: the symbols its L-system expands to
+    * (counted, not expanded) or the control points of its curve (menger#142: both counted 0). */
+  def proceduralElements(spec: ObjectSpec): Long =
+    if ObjectType.normalize(spec.objectType) == "lsystem" then
+      LSystemSceneBuilder.expandedLength(spec)
+    else spec.curveData.fold(0L)(_.points.length.toLong / CoordinatesPerControlPoint)
+
+  private def totalProceduralElements(specs: List[ObjectSpec]): Long =
+    specs.map(proceduralElements).foldLeft(0L)((sum, n) => saturatingPlus(sum, n))
+
+  private def saturatingPlus(a: Long, b: Long): Long =
+    if a > Long.MaxValue - b then Long.MaxValue else a + b
+
   /** The triangles of each object of a scene. */
   private def costs(specs: List[ObjectSpec], budget: Long): List[Long] =
     specs.map(triangles(_, budget))
@@ -155,7 +170,8 @@ object SceneCost:
     val renders = rendersPerFrame(specs, accumulation)
     val perObject = costs(specs, triangleBudget)
     Estimate(perObject.sum, renders, caustics.photonsPerRender * renders,
-      edgeTubeSpongeLevel(specs), fittingLevelOf(specs, perObject, triangleBudget), triangleBudget)
+      edgeTubeSpongeLevel(specs), fittingLevelOf(specs, perObject, triangleBudget), triangleBudget,
+      totalProceduralElements(specs))
 
   /** `Left` names every budget the scene exceeds and what to lower; `Right` when it fits. */
   def check(estimate: Estimate): Either[String, Unit] =
@@ -175,6 +191,10 @@ object SceneCost:
         s"${estimate.photonsPerFrame} caustics photons per frame, budget " +
           s"${ResourceLimits.sceneMaxPhotonsPerFrame} (lower photonsPerIteration, iterations or " +
           "accumulation)"),
+      Option.when(estimate.proceduralElements > ResourceLimits.sceneMaxProceduralElements)(
+        s"${estimate.proceduralElements} L-system symbols and curve control points in total, " +
+          s"budget ${ResourceLimits.sceneMaxProceduralElements} (lower the L-systems' " +
+          "iterations, or use fewer or shorter curves)"),
       Option.when(estimate.edgeTubeSpongeLevel > ResourceLimits.edgeTubeSpongeMaxLevel)(
         s"edge tubes on a sponge of level ${estimate.edgeTubeSpongeLevel}, at most level " +
           s"${ResourceLimits.edgeTubeSpongeMaxLevel} (one tube per edge: level 4 has 427,728; " +

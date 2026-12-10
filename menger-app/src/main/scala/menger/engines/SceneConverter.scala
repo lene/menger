@@ -60,17 +60,20 @@ object SceneConverter extends LazyLogging:
   )
 
   /** @param measureSun the sun of an env map, by its path: what leaves the map's own sun out of
-    *                   its image-based lighting (the default reads and caches the `.hdr`) */
+    *                   its image-based lighting (the default reads and caches the `.hdr`)
+    * @param knownObjectSpecs the specs of `dslScene.objects`, if the caller has made them (a
+    *                   scene-graph scene's are flattened with their transforms regardless) */
   def convert(
     dslScene: Scene,
     fallbackCaustics: CausticsSettings,
-    measureSun: String => Option[EnvMapSunMeasurement] = EnvMapSunSource.measure
+    measureSun: String => Option[EnvMapSunMeasurement] = EnvMapSunSource.measure,
+    knownObjectSpecs: Option[List[ObjectSpec]] = None
   ): SceneConfigs =
     validateEnvironmentMaps(dslScene)
     validateSceneMaterials(dslScene)
     val objectSpecs = dslScene.root match
       case Some(node) => flattenNode(node, Transform.Identity, None)
-      case None       => dslScene.objects.map(_.toObjectSpec)
+      case None       => knownObjectSpecs.getOrElse(dslScene.objects.map(_.toObjectSpec))
     val scene      = SceneConfig.multiObject(objectSpecs)
     val camera     = CameraConfig(
       position = dslScene.camera.position.toCommonVector,

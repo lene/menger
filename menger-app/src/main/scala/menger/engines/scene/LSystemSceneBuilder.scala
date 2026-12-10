@@ -43,15 +43,15 @@ class LSystemSceneBuilder(textureDir: String = ".") extends SceneBuilder:
     }
 
   private[scene] def generateFromSpec(spec: ObjectSpec): List[ObjectSpec] =
-    val preset = spec.lsystemPreset.getOrElse("tree")
-    val level = spec.level.map(_.toInt).getOrElse(4)
+    val preset = spec.lsystemPreset.getOrElse(LSystemSceneBuilder.DefaultPreset)
+    val level = spec.level.map(_.toInt).getOrElse(LSystemSceneBuilder.DefaultLevel)
     val size = spec.size
     val angle = spec.lsystemAngle.getOrElse(25.7f)
-    val seed = spec.lsystemSeed.getOrElse(42L)
+    val seed = spec.lsystemSeed.getOrElse(LSystemSceneBuilder.DefaultSeed)
 
     val (axiom, rules, defAngle, segLen, initWidth, decay, _) =
       LSystemPresets(preset)
-    val grammar = LSystemGrammar(axiom, rules.view.mapValues(v => Seq((1.0, v))).toMap, seed)
+    val grammar = LSystemSceneBuilder.grammarOf(axiom, rules, seed)
     val rewritten = grammar.rewrite(level)
 
     if spec.lsystemDim == 4 then
@@ -97,3 +97,22 @@ class LSystemSceneBuilder(textureDir: String = ".") extends SceneBuilder:
   // ObjectSpec if per-frame animated rebuilds ever show up in a profile.
   override def calculateRequiredInstances(specs: List[ObjectSpec]): Int =
     calculateInstanceCount(specs).toInt
+
+object LSystemSceneBuilder:
+
+  val DefaultPreset = "tree"
+  val DefaultLevel = 4
+  val DefaultSeed = 42L
+
+  def grammarOf(axiom: String, rules: Map[Char, String], seed: Long): LSystemGrammar =
+    LSystemGrammar(axiom, rules.view.mapValues(v => Seq((1.0, v))).toMap, seed)
+
+  /** The length of the string the spec's L-system expands to, found without expanding it (what
+    * `SceneCost` prices); 0 for a preset that does not exist, which the build reports. */
+  def expandedLength(spec: ObjectSpec): Long =
+    val preset = spec.lsystemPreset.getOrElse(DefaultPreset)
+    if !LSystemPresets.exists(preset) then 0L
+    else
+      val (axiom, rules, _, _, _, _, _) = LSystemPresets(preset)
+      grammarOf(axiom, rules, spec.lsystemSeed.getOrElse(DefaultSeed))
+        .predictedLength(spec.level.fold(DefaultLevel)(_.toInt))

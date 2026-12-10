@@ -292,32 +292,34 @@ object SceneValidator extends LazyLogging:
 
   /** An animated scene is checked across its time range: a scene that changes with t (e.g. a
     * sponge whose level rises) can be invalid at any frame, not only at t = 0. */
-  private def checkInvariants(loaded: LoadedScene): ValidationResult =
-    val evaluated: List[(Float, Either[InvariantFinding, Scene])] = loaded match
-      case LoadedScene.Static(s) => List(0f -> Right(s))
+  private[tools] def checkInvariants(loaded: LoadedScene): ValidationResult =
+    // Each sampled scene is mapped to its specs once, for all the checks and its snapshot: a
+    // ParametricSurface is tessellated by it, and it was, per check and per sample (menger#142).
+    val evaluated: List[(Float, Either[InvariantFinding, SceneParts])] = loaded match
+      case LoadedScene.Static(s) => List(0f -> Right(SceneParts(s)))
       case animated @ LoadedScene.Animated(f) =>
         sampleTimes(animated.duration).map { t =>
-          t -> Try(f(t)).toEither.left.map { e =>
+          t -> Try(SceneParts(f(t))).toEither.left.map { e =>
             val cause = Option(e.getCause).getOrElse(e)
             InvariantFinding("scene-evaluation", s"scene($t) threw: ${cause.getMessage}")
           }
         }
     // An over-budget scene is not checked further: the other checks build its geometry.
-    val checked: List[(List[InvariantFinding], Option[Scene])] = evaluated.map {
+    val checked: List[(List[InvariantFinding], Option[SceneParts])] = evaluated.map {
       case (_, Left(failure)) => (List(failure), None)
-      case (_, Right(scene))  =>
-        val overBudget = costFindings(scene)
+      case (_, Right(parts))  =>
+        val overBudget = costFindings(parts)
         if overBudget.nonEmpty then (overBudget, None)
         else (
-          geometricFindings(scene) ++ buildFindings(scene) ++ assetPathFindings(scene) ++
-            parametricSurfaceFindings(scene) ++ opaqueOnlyFindings(scene),
-          Some(scene)
+          geometricFindings(parts) ++ buildFindings(parts) ++ assetPathFindings(parts) ++
+            parametricSurfaceFindings(parts) ++ opaqueOnlyFindings(parts),
+          Some(parts)
         )
     }
     val findings =
-      (checked.flatMap(_._1) ++ colouringFindings(checked.flatMap(_._2))).distinct
+      (checked.flatMap(_._1) ++ colouringFindingsOf(checked.flatMap(_._2))).distinct
     val snapshots = evaluated.flatMap {
-      case (t, Right(scene)) => SceneSnapshot.of(t, scene)
+      case (t, Right(parts)) => SceneSnapshot.of(t, parts.scene, Some(parts.specs))
       case _                 => None
     }
     val cameraPath = loaded match
@@ -342,8 +344,8 @@ object SceneValidator extends LazyLogging:
     * `level` and `size` (both range-checked by the DSL), and building a sponge from level 3
     * up ran the sandbox out of heap (usability review 2026-09, F31).
     */
-  private def geometricFindings(scene: Scene): List[InvariantFinding] =
-    sceneObjectSpecs(scene)
+  private def geometricFindings(parts: SceneParts): List[InvariantFinding] =
+    parts.specs
       .filterNot(spec => ObjectType.is4DSponge(spec.objectType))
       .flatMap(MeshFactory.mesh4D)
       .flatMap(mesh => PolytopeInvariants.check(mesh))
@@ -351,27 +353,34 @@ object SceneValidator extends LazyLogging:
   /** Contracts for the two free-form/lambda DSL types (usability review 2026-09, T3#13) --
     * checked against the raw `SceneObject`, before `.toObjectSpec` loses `closedU`/`closedV`
     * and the `f` lambda itself into a flattened mesh. */
-  private def parametricSurfaceFindings(scene: Scene): List[InvariantFinding] =
-    sceneObjects(scene).flatMap {
+  private def parametricSurfaceFindings(parts: SceneParts): List[InvariantFinding] =
+    parts.objects.flatMap {
       case s: menger.dsl.ParametricSurface => menger.dsl.ParametricSurfaceContracts.check(s)
       case c: menger.dsl.Curve             => menger.dsl.ParametricSurfaceContracts.check(c)
       case _                               => Nil
     }
 
-  private def sceneObjects(scene: Scene): List[menger.dsl.SceneObject] =
-    scene.objects ++ scene.root.toList.flatMap(_.allLeafGeometry)
-
-  private def sceneObjectSpecs(scene: Scene): List[ObjectSpec] =
-    sceneObjects(scene).map(_.toObjectSpec)
+  /** A scene's objects (flat `objects` list plus the scene-graph `root`'s leaf geometry) and
+    * their specs. The specs are made once: `toObjectSpec` of a `ParametricSurface` tessellates
+    * it, which the validator did for every check at every sampled time (about 100 times for one
+    * maximum-size surface, menger#142). */
+  private[tools] final class SceneParts(val scene: Scene):
+    val objects: List[menger.dsl.SceneObject] =
+      scene.objects ++ scene.root.toList.flatMap(_.allLeafGeometry)
+    lazy val specs: List[ObjectSpec] = objects.map(_.toObjectSpec)
 
   private[tools] val CostInvariant = "scene-budget"
 
-  /** The scene-wide budget (review 2026-10-14, menger#80), at every sampled t. */
   private[tools] def costFindings(scene: Scene): List[InvariantFinding] =
+    costFindings(SceneParts(scene))
+
+  /** The scene-wide budget (review 2026-10-14, menger#80), at every sampled t. */
+  private def costFindings(parts: SceneParts): List[InvariantFinding] =
+    val scene = parts.scene
     val caustics = scene.caustics.filter(_.enabled).fold(SceneCost.CausticsLoad.None)(c =>
       SceneCost.CausticsLoad(c.photonsPerIteration.toLong, c.iterations.toLong))
     val accumulation = scene.render.fold(1)(_.accumulation)
-    SceneCost.check(SceneCost.estimate(sceneObjectSpecs(scene), accumulation, caustics))
+    SceneCost.check(SceneCost.estimate(parts.specs, accumulation, caustics))
       .left.toOption.map(InvariantFinding(CostInvariant, _)).toList
 
   private val AssetPathInvariant = "asset-path"
@@ -384,9 +393,10 @@ object SceneValidator extends LazyLogging:
     * rejections are base-independent (they never touch the filesystem); only its
     * symlink check needs a real, existing file, which never happens here since nothing is
     * mounted. */
-  private def assetPathFindings(scene: Scene): List[InvariantFinding] =
+  private def assetPathFindings(parts: SceneParts): List[InvariantFinding] =
+    val scene = parts.scene
     val placeholderBaseDir = "."
-    val paths = sceneObjectSpecs(scene).flatMap { spec =>
+    val paths = parts.specs.flatMap { spec =>
       List(
         spec.texture,
         spec.textureMaps.normalMap,
@@ -411,8 +421,11 @@ object SceneValidator extends LazyLogging:
     * the caustics photons use) also gets no caustic. The material checked is the one the
     * builder uses, so a transparent `color` or an `ior` without a material counts too. */
   private[tools] def opaqueOnlyFindings(scene: Scene): List[InvariantFinding] =
-    sceneObjects(scene).zipWithIndex
-      .map((obj, index) => (obj, index, obj.toObjectSpec))
+    opaqueOnlyFindings(SceneParts(scene))
+
+  private def opaqueOnlyFindings(parts: SceneParts): List[InvariantFinding] =
+    parts.objects.zip(parts.specs).zipWithIndex
+      .map { case ((obj, spec), index) => (obj, index, spec) }
       .filter((_, _, spec) => ObjectType.isOpaqueOnly(spec.objectType))
       .flatMap { (obj, index, spec) =>
         val material = MaterialExtractor.extract(spec)
@@ -445,8 +458,11 @@ object SceneValidator extends LazyLogging:
     * view) is built once for all the sampled times; a failure of the build that is not the
     * colouring's is `buildFindings`' business. */
   private[tools] def colouringFindings(scenes: Seq[Scene]): List[InvariantFinding] =
+    colouringFindingsOf(scenes.map(SceneParts(_)))
+
+  private def colouringFindingsOf(parts: Seq[SceneParts]): List[InvariantFinding] =
     given ProfilingConfig = ProfilingConfig.disabled
-    scenes.flatMap(sceneObjectSpecs).filter(_.colouring.isDefined).map(VertexColouring.probeOf)
+    parts.flatMap(_.specs).filter(_.colouring.isDefined).map(VertexColouring.probeOf)
       .distinct.toList.flatMap { probe =>
         Try(MeshFactory.create(probe)).failed.toOption.collect {
           case VertexColouring.ColouringFailure(message) =>
@@ -460,8 +476,11 @@ object SceneValidator extends LazyLogging:
     * killing the render window (usability review 2026-09, F19) -- the same `BuildPrecheck` the
     * windows run before a live reload. */
   private[tools] def buildFindings(scene: Scene): List[InvariantFinding] =
+    buildFindings(SceneParts(scene))
+
+  private def buildFindings(parts: SceneParts): List[InvariantFinding] =
     given ProfilingConfig = ProfilingConfig.disabled
-    BuildPrecheck.problems(sceneObjectSpecs(scene)).map(InvariantFinding(BuildInvariant, _))
+    BuildPrecheck.problems(parts.specs).map(InvariantFinding(BuildInvariant, _))
 
 /** Isolates the three process-level side effects `ArchitectureSpec` restricts to classes
   * whose name matches `.*Main.*` (writing to stdout/stderr, calling `sys.exit`) -- same

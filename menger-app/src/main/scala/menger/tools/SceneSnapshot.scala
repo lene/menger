@@ -156,9 +156,12 @@ object SceneSnapshot:
   val CameraPathStepSeconds = 0.05f
   val MaxCameraPathSamples = 401
 
-  /** `None` when the scene does not convert (its failure is reported by the other checks). */
-  def of(t: Float, scene: Scene): Option[Snapshot] =
-    Try(SceneConverter.convert(scene, CausticsSettings.Disabled)).toOption.map { configs =>
+  /** `None` when the scene does not convert (its failure is reported by the other checks).
+    * `objectSpecs`: the specs of `scene`'s objects, if the caller has them already (a
+    * `ParametricSurface`'s are costly to make, menger#142). */
+  def of(t: Float, scene: Scene, objectSpecs: Option[List[ObjectSpec]] = None): Option[Snapshot] =
+    Try(SceneConverter.convert(scene, CausticsSettings.Disabled, knownObjectSpecs = objectSpecs))
+      .toOption.map { configs =>
       Snapshot(
         t = t,
         camera = CameraValues(

@@ -3,6 +3,7 @@ package menger.dsl
 import scala.annotation.tailrec
 
 import menger.common.Const
+import menger.objects.LSystemGrammar
 import menger.objects.higher_d.NdSponge
 
 /** Central resource ceilings, enforced identically wherever a scene can request them: DSL
@@ -127,6 +128,12 @@ object ResourceLimits:
     * before it has a renderer); an engine with a renderer uses what the free GPU memory takes
     * instead (`VramBudget`, menger#179), which on a bigger GPU is more. */
   val sceneMaxTriangles = 16_000_000L
+
+  /** Symbols of expanded L-system strings and control points of curves, all objects together:
+    * what a build of these objects (neither has a triangle mesh) allocates and walks. It is the
+    * longest string one L-system rewrite may reach (`LSystemGrammar.MaxLength`), which that
+    * rewrite already refused one step too late. */
+  val sceneMaxProceduralElements: Long = LSystemGrammar.MaxLength
 
   /** Whole renders per displayed frame: level-mix worlds (`LevelMix.worldCount`) x accumulation. */
   val sceneMaxRendersPerFrame = 128L
