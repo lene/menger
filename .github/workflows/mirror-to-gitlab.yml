@@ -5,26 +5,29 @@ name: Mirror to GitLab (backup)
 # a local machine (bootstrap.sh disables the gitlab push URL locally). See
 # docs/WORKSPACE_STRATEGY.md.
 #
-# One-time setup: add a GitHub Actions secret GITLAB_MIRROR_TOKEN — a GitLab personal or
+# One-time setup: the environment secret GITLAB_MIRROR_TOKEN (below) — a GitLab personal or
 # project access token with `write_repository` scope on lilacashes/menger. Until it is
 # set, this job no-ops with a warning (it never fails the push).
 #
 # Token scope (menger#143). A workflow triggered by a push runs the file as it stands on the
-# pushed ref, so a branch push could rewrite this job and read the token. The token is therefore
-# used only by runs of this file as it stands on `main`, or by a tag push (see below):
-#   * push to main   -> mirrors main at once;
-#   * push of a tag  -> mirrors the tags at once;
-#   * daily schedule -> mirrors EVERY branch (schedules always run main's copy of this file),
-#                       so sprint branches stay backed up, at most a day late.
-# There is no branch-push trigger and no workflow_dispatch (a dispatch also runs the file from the
-# branch it is dispatched on). A tag push does carry its own copy of this file: restrict who can
-# create tags with a tag ruleset, or drop the `tags` trigger and rely on the next main push/schedule.
-# The retry helper is inlined, not sourced from ./standards: that directory comes from the same ref.
+# pushed ref, so a branch push could rewrite this job and read the token. The job therefore
+# declares `environment: gitlab-mirror`, and GITLAB_MIRROR_TOKEN is an *environment* secret of it,
+# available only to runs on `main` (the environment's deployment branches setting). Both triggers
+# qualify, because both run main's copy of this file:
+#   * push to main   -> mirrors main and every tag at once (create-tag pushes with GITHUB_TOKEN,
+#                       which starts no workflow, so tags go out with the next main push);
+#   * daily schedule -> mirrors EVERY branch (schedules always run on the default branch), so
+#                       sprint branches stay backed up, at most a day late.
+# There is no branch/tag-push trigger and no workflow_dispatch: those run the file from the ref
+# they were started on. The retry helper is inlined, not sourced from ./standards: that directory
+# comes from the same ref.
+#
+# Setup: environment `gitlab-mirror`, deployment branches limited to `main`, secret
+# GITLAB_MIRROR_TOKEN (see menger#143).
 
 on:
   push:
     branches: [main]
-    tags: ['**']
   schedule:
     - cron: '30 2 * * *'   # all branches, from main's copy of this file
 
@@ -37,7 +40,7 @@ concurrency:
 
 jobs:
   mirror:
-    # Skip branch/tag deletions: the backup keeps stale refs harmlessly rather than
+    # Skip branch deletions: the backup keeps stale refs harmlessly rather than
     # propagating deletions from the source.
     if: ${{ github.event.deleted != true }}
     # Interim (Sprint 35 Task 4.0c): the GitLab token's role cannot push to protected
@@ -46,6 +49,7 @@ jobs:
     # protected-branch permission is fixed, then revert this flag.
     continue-on-error: true
     runs-on: ubuntu-latest
+    environment: gitlab-mirror
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -94,13 +98,17 @@ jobs:
           # GitHub is authoritative, so force GitLab to follow it faithfully. This is safe,
           # not blind: the remotes were reconciled (github == gitlab) before this workflow
           # was enabled, so GitLab only ever receives GitHub's own current state.
+          # Every push is attempted whatever the others did (GitLab's protected `main` rejects
+          # pushes today, and that must not keep the tags from going out); the job fails at the end.
+          failed=0
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             branches=()
             while IFS= read -r b; do
               [ "$b" = "HEAD" ] || branches+=("refs/remotes/origin/$b:refs/heads/$b")
             done < <(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin)
-            retry_with_backoff "push all branches to gitlab" git push --force "$url" "${branches[@]}"
-          elif [[ "$GITHUB_REF" == refs/heads/* ]]; then
-            retry_with_backoff "push ref to gitlab" git push --force "$url" "${GITHUB_SHA}:${GITHUB_REF}"
+            retry_with_backoff "push all branches to gitlab" git push --force "$url" "${branches[@]}" || failed=1
+          else
+            retry_with_backoff "push ref to gitlab" git push --force "$url" "${GITHUB_SHA}:${GITHUB_REF}" || failed=1
           fi
-          retry_with_backoff "push tags to gitlab" git push --force --tags "$url"
+          retry_with_backoff "push tags to gitlab" git push --force --tags "$url" || failed=1
+          exit "$failed"
