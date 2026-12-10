@@ -164,7 +164,8 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
     val needed = TrackedMeshes.transientBytes(state, List(sponge(2.6f, "chrome")))
     val mesh = state.alphaMeshesPerSpec.head.head.mesh
     needed shouldBe
-      mesh.numTriangles.toLong * VramBudget.BytesPerTriangle + VramBudget.HeadroomBytes
+      TrackedMeshes.updateBytes(mesh.vertices.length, mesh.numTriangles) +
+        VramBudget.HeadroomBytes
 
   "A fractional glass sponge" should "move to another fraction in place, its two levels mixed" in:
     movedLikeFresh(List(sponge(1.3f, "glass")), List(sponge(1.6f, "glass")))

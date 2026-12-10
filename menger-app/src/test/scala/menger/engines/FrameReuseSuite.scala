@@ -1,6 +1,7 @@
 package menger.engines
 
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 import io.github.lene.optix.OptiXRenderer
 import menger.common.CausticsConfig
@@ -17,6 +18,7 @@ import menger.dsl.Scene
 import menger.dsl.Sponge
 import menger.dsl.SpongeType
 import menger.dsl.Vec3
+import menger.engines.scene.VramBudget
 import menger.geometry.MengerRenderer
 import menger.optix.OptiXRendererWrapper
 import org.scalatest.flatspec.AnyFlatSpec
@@ -36,6 +38,8 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
   private val glass = Material.Glass
   private val turn = 0.4f
   private val shift = 0.3f
+  private val SpareBytes = 16L * VramBudget.BytesPerMiB
+  private val PlentyFreeBytes = 16L * 1024 * VramBudget.BytesPerMiB
 
   private final case class Frame(
     level: Float, material: Material = steel, x: Float = 0f, rotationY: Float = 0f
@@ -51,8 +55,11 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
 
   /** Plays `frames` through `prepareFrame` on a real renderer, and counts how often the
     * renderer's instances were cleared, which is every full rebuild. */
-  private def clearsPlaying(frames: List[Frame]): Int =
+  private def clearsPlaying(frames: List[Frame], freeAfterFirst: Option[Long] = None): Int =
     val clears = AtomicInteger(0)
+    // The device's free memory, once the first frame is built (what the first frame has to
+    // build is not the point), and no first render still to come to take memory.
+    val free = AtomicReference[Option[Long]](None)
     val wrapper = new OptiXRendererWrapper(ExecutionConfig().maxInstances):
       override protected def newRenderer: OptiXRenderer = new MengerRenderer:
         override def clearAllInstances(): Unit =
@@ -67,10 +74,17 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
       causticsSettings = caustics
     ):
       override protected val rendererWrapper: OptiXRendererWrapper = wrapper
+      // A rebuild clears the scene first, and what it held is free then.
+      override protected def freeGpuMemoryBytes: Option[Long] =
+        free.get.map(f => if clears.get > 1 then PlentyFreeBytes else f)
+          .orElse(super.freeGpuMemoryBytes)
+      override protected def firstRenderPending: Boolean =
+        free.get.isEmpty && super.firstRenderPending
     try
       frames.indices.foreach { index =>
         val configs = FrameRebuild.configsAt(engine.sceneFunction, index.toFloat, caustics).get
         engine.prepareFrame(configs, index.toFloat, imageSize)
+        if index == 0 then free.set(freeAfterFirst)
       }
       clears.get
     finally wrapper.dispose()
@@ -99,3 +113,18 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
   it should "rebuild when its level becomes a whole one" in:
     needsGpu()
     clearsPlaying(List(Frame(2.5f), Frame(3f))) shouldBe 2
+
+  // The renderer builds the replacement of a mesh whose vertex alpha is rewritten before it
+  // frees the old one: where the device cannot hold both, the frame rebuilds, which frees first.
+  // The rebuild still fits the scene budget, which counts the scene it replaces as free.
+  // (level 3.x draws the level 4 mesh, 1.4M triangles, which is what a refusal needs to be about)
+  private val sameFraction = List(Frame(3.2f), Frame(3.5f))
+  private val almostNothingFree = Some(VramBudget.HeadroomBytes + SpareBytes)
+
+  it should "rebuild a fraction change when the device cannot hold the old and the new mesh" in:
+    needsGpu()
+    clearsPlaying(sameFraction, almostNothingFree) shouldBe 2
+
+  it should "update that fraction change in place when the device can" in:
+    needsGpu()
+    clearsPlaying(sameFraction, Some(PlentyFreeBytes)) shouldBe 1

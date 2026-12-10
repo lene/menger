@@ -203,14 +203,32 @@ object TrackedMeshes extends LazyLogging:
     )
 
   /** The device memory an update to `next` needs on top of the scene while it runs: the largest
-    * merged mesh whose alpha changes, at the cost per triangle `VramBudget` measured, and the
-    * headroom it keeps free. Zero when no vertex alpha is written. */
+    * merged mesh whose alpha changes ([[updateBytes]]) and the headroom `VramBudget` keeps free.
+    * Zero when no vertex alpha is written. */
   def transientBytes(state: State, next: List[ObjectSpec]): Long =
     val rewritten = next.indices.flatMap(i =>
       if state.specs(i).level != next(i).level then state.alphaMeshesPerSpec(i) else Vector.empty)
     if rewritten.isEmpty then 0L
-    else rewritten.map(_.mesh.numTriangles.toLong).max * VramBudget.BytesPerTriangle +
+    else rewritten.map(m => updateBytes(m.mesh.vertices.length, m.mesh.numTriangles)).max +
       VramBudget.HeadroomBytes
+
+  /** What `updateCpuTriangleMesh` allocates before it frees the old mesh: the new vertex buffer,
+    * the new index buffer, and the new geometry acceleration structure with the scratch its
+    * build needs. The structure is not compacted by an update, which is why its cost per
+    * triangle is not the `VramBudget` one. */
+  def updateBytes(vertexFloats: Long, triangles: Long): Long =
+    vertexFloats * FloatBytes + triangles * IndicesPerTriangle * IndexBytes +
+      triangles * GasBytesPerTriangle
+
+  private val FloatBytes = 4L
+  private val IndexBytes = 4L
+  private val IndicesPerTriangle = 3L
+
+  // Measured (menger#191, RTX A1000, OptiX 9, quiet GPU, level 4.02 to 4.98): the level 5 sponge's
+  // 13.7M triangles took 3566 MiB resident, 4510 MiB after the vertex buffer, 4668 MiB after the
+  // index buffer and 5516 MiB at the peak of the acceleration structure build: 848 MiB, or 65 B
+  // per triangle, for the uncompacted structure and its build scratch.
+  private val GasBytesPerTriangle = 65L
 
   /** Applies `next` (for which `canUpdateInPlace(state.specs, next)` holds) to the built scene:
     * the new projection on every projected mesh, the new hole-cap coverage on every caps
