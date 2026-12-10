@@ -210,10 +210,9 @@ trait WithPreview extends RenderEngine with LazyLogging:
     val behind =
       if skipped > 0f then f" | behind real time: ${skipped}%.1f s skipped" else ""
     val idle = if idlePaused.get() then " | paused: idle (Space resumes)" else ""
-    val notes = List(renderingNote.get(), slowFrameNote.get(), title4D.get(), reloadNote.get())
-    GdxRuntime.setWindowTitle(WindowTitle.compose(
+    GdxRuntime.setWindowTitle(WindowTitle.preview(
       f"$windowTitle | t=$t%.3f | frame $frame/${previewConfig.frames}" + failures + behind + idle,
-      notes
+      reloadNote.get(), renderingNote.get(), slowFrameNote.get(), title4D.get()
     ))
 
   abstract override def create(): Unit =

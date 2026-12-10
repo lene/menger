@@ -230,19 +230,23 @@ class InteractiveEngine(
       renderResources.markNeedsRender()
       GdxRuntime.requestRendering()
     else
-      setTitle(s"${GdxRuntime.DefaultWindowTitle} | ${Window4DState.NoObject}")
+      setState4D(Window4DState.NoObject)
 
-  // The title without the rendering note, which comes and goes around every render.
-  private val title = new AtomicReference[String](GdxRuntime.DefaultWindowTitle)
+  // The title's notes, composed by `WindowTitle.interactive`; the rendering note comes and goes
+  // around every render.
+  private val state4D = new AtomicReference[Option[String]](None)
 
   // A rejected live reload or a scene of the other kind, until the next good reload (menger#148).
   private val reloadNote = new AtomicReference[Option[String]](None)
 
-  // The title as the window shows it between renders: the base with the reload note.
-  private def shownTitle: String = WindowTitle.compose(title.get(), List(reloadNote.get()))
+  private def titleWith(rendering: Boolean): String =
+    WindowTitle.interactive(
+      GdxRuntime.DefaultWindowTitle, reloadNote.get(), state4D.get(), rendering)
 
-  private def setTitle(value: String): Unit =
-    title.set(value)
+  private def shownTitle: String = titleWith(rendering = false)
+
+  private def setState4D(state: String): Unit =
+    state4D.set(Some(state))
     GdxRuntime.setWindowTitle(shownTitle)
 
   override protected def showReloadNote(note: Option[String]): Unit =
@@ -253,9 +257,7 @@ class InteractiveEngine(
 
   // The 4D view state in the title (usability review 2026-10, session 5, F116, menger#131).
   private def show4DState(specs: Option[List[ObjectSpec]]): Unit =
-    Window4DState.describe(specs.getOrElse(Nil)).foreach(state =>
-      setTitle(s"${GdxRuntime.DefaultWindowTitle} | $state")
-    )
+    Window4DState.describe(specs.getOrElse(Nil)).foreach(setState4D)
 
   /** Per-mesh GPU 4D-projection update path. Mirrors `WithAnimation.tryAnim4DFastPath`.
     * Returns true iff every spec is 4D-projected, slot mapping is cached, and the
@@ -766,8 +768,7 @@ class InteractiveEngine(
       if renderResources.needsRender then
         val size = ImageSize(width, height)
         // The render blocks the window; a first frame or caustics can take minutes (menger#133).
-        GdxRuntime.setWindowTitle(
-          WindowTitle.compose(shownTitle, List(Some(WithPreview.RenderingNote))))
+        GdxRuntime.setWindowTitle(titleWith(rendering = true))
         val maybeBytes = maybeRenderWithStats(width, height)
         GdxRuntime.setWindowTitle(shownTitle)
         maybeBytes match

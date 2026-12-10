@@ -24,9 +24,25 @@ object ReloadNote:
     if line.length <= MaxReasonLength then line
     else line.take(MaxReasonLength - Ellipsis.length) + Ellipsis
 
-/** A window title: the base with the notes that are set, each after a bar. */
+/** A window title: the base with the notes that are set, each after a bar. The scene agent's
+  * contained window copies only the first characters of the title, so the notes that matter most
+  * come first: the reload note, which says why the window does not change, before the long 4D
+  * view state and the transient rendering note. */
 object WindowTitle:
   val Separator: String = " | "
 
   def compose(base: String, notes: Seq[Option[String]]): String =
     base + notes.flatten.map(Separator + _).mkString
+
+  /** The interactive window's title. */
+  def interactive(
+    base: String, reloadNote: Option[String], state4D: Option[String], rendering: Boolean
+  ): String =
+    compose(base, List(reloadNote, state4D, Option.when(rendering)(WithPreview.RenderingNote)))
+
+  /** The preview window's title: `status` is its frame, failure and playback text. */
+  def preview(
+    status: String, reloadNote: Option[String], rendering: Option[String],
+    slowFrame: Option[String], state4D: Option[String]
+  ): String =
+    compose(status, List(reloadNote, rendering, slowFrame, state4D))

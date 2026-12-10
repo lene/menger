@@ -129,6 +129,53 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
   it should "be the bare title without notes" in:
     WindowTitle.compose("Menger Sponges", List(None, None)) shouldBe "Menger Sponges"
 
+  // The agent's contained window copies the first 200 characters of the title: the reload note
+  // comes right after the base title, before the long 4D view state and the rendering note.
+  private val longState4D = "4D view: " + "x" * 95
+  private val failedNote = Some(ReloadNote.failed(SceneFailure.Invalid("scene over budget")))
+
+  "WindowTitle.interactive" should "put the reload note before the 4D state and the rendering" in:
+    val title =
+      WindowTitle.interactive("Menger Sponges", failedNote, Some(longState4D), rendering = true)
+    title shouldBe s"Menger Sponges | reload failed: scene over budget | $longState4D | " +
+      WithPreview.RenderingNote
+
+  it should "keep the reload note inside the first 200 characters with a long 4D state" in:
+    val title =
+      WindowTitle.interactive("Menger Sponges", failedNote, Some(longState4D), rendering = true)
+    title.take(200) should include(failedNote.get)
+
+  it should "show the rendering note between renders only when rendering" in:
+    WindowTitle.interactive("Sponges", None, None, rendering = false) shouldBe "Sponges"
+    WindowTitle.interactive("Sponges", None, None, rendering = true) shouldBe
+      s"Sponges | ${WithPreview.RenderingNote}"
+
+  it should "show the title the engine's last note leaves after a kind change and a good reload" in:
+    val engine = TestEngine()
+    engine.changeKind(toAnimated = true)
+    WindowTitle.interactive("T", engine.notes.last, Some("4D"), rendering = false) shouldBe
+      "T | restart to pick up the animated scene | 4D"
+    engine.reload()
+    WindowTitle.interactive("T", engine.notes.last, Some("4D"), rendering = false) shouldBe "T | 4D"
+
+  // A reload that changed only the camera is still a good reload: it clears the note.
+  it should "drop the note after a reload that changed only the camera" in:
+    val engine = TestEngine()
+    engine.failReload(SceneFailure.Invalid("scene over budget"))
+    engine.reload()
+    WindowTitle.interactive("T", engine.notes.last, None, rendering = false) shouldBe "T"
+
+  "WindowTitle.preview" should "put the reload note first among the notes" in:
+    WindowTitle.preview(
+      "T | t=0.000 | frame 0/10", failedNote, Some("rendering…"), Some("slow: last frame 2 s"),
+      Some(longState4D)) shouldBe
+      s"T | t=0.000 | frame 0/10 | reload failed: scene over budget | rendering… | " +
+        s"slow: last frame 2 s | $longState4D"
+
+  it should "be the status alone without notes" in:
+    WindowTitle.preview("T | t=0.000 | frame 0/10", None, None, None, None) shouldBe
+      "T | t=0.000 | frame 0/10"
+
   "BuildPrecheck" should "find nothing in an empty scene" in:
     BuildPrecheck.problems(Nil) shouldBe empty
 
