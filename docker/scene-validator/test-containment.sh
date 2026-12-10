@@ -53,6 +53,7 @@ refuses_symlinked_scene() {
 
 flags() {
   mkdir -p "$TMP/bin" "$TMP/session/window"
+  REAL_TMP="$(cd "$TMP" && pwd -P)"
   cat > "$TMP/bin/docker" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -75,15 +76,28 @@ EOF
   ln -s current.scala "$TMP/session/window/linked.scala"
   refuses_symlinked_scene "run-sandboxed.sh" "$HERE/run-sandboxed.sh" \
     "$TMP/session/window/linked.scala"
-  # `-L` looks at the last component only: a symlinked directory in front of the file is refused
-  # too, and the mounted file is a copy made after the checks, so that nothing can be swapped
-  # between the check and the bind mount (menger#142 review).
+  # A symlinked ancestor of the scene is followed, not refused (/home -> /var/home): the wrapper
+  # resolves it, copies the file once after its checks and mounts the copy, so nothing swapped
+  # between the check and the bind mount can change what is mounted (menger#142 review).
   ln -s window "$TMP/session/linkdir"
-  refuses_symlinked_scene "run-sandboxed.sh (symlinked directory)" "$HERE/run-sandboxed.sh" \
-    "$TMP/session/linkdir/current.scala"
-  if grep -q "^type=bind,source=$TMP/session/window/current.scala," "$TMP/validator.args"
+  rm -f "$TMP/ancestor.args"
+  DOCKER_ARGS_FILE="$TMP/ancestor.args" PATH="$TMP/bin:$PATH" \
+    "$HERE/run-sandboxed.sh" "$TMP/session/linkdir/current.scala" >/dev/null 2>&1
+  if [ -e "$TMP/ancestor.args" ]; then ok "run-sandboxed.sh accepts a symlinked ancestor"
+  else fail "run-sandboxed.sh refuses a scene under a symlinked ancestor"; fi
+  if grep -q "^type=bind,source=$REAL_TMP/session/window/current.scala," "$TMP/validator.args" ||
+     grep -q "^type=bind,source=$TMP/session/window/current.scala," "$TMP/validator.args"
   then fail "run-sandboxed.sh mounts the scene file itself, not a copy of it"
   else ok "run-sandboxed.sh mounts a copy of the scene file"; fi
+  # A pipe in place of the file must not hang the copy (a swap after the first check).
+  mkfifo "$TMP/session/window/pipe.scala"
+  rm -f "$TMP/fifo.args"
+  fifo_out="$(DOCKER_ARGS_FILE="$TMP/fifo.args" PATH="$TMP/bin:$PATH" \
+    timeout 20 "$HERE/run-sandboxed.sh" "$TMP/session/window/pipe.scala" 2>/dev/null)"
+  fifo_status=$?
+  if [ "$fifo_status" -eq 2 ] && [ ! -e "$TMP/fifo.args" ]
+  then ok "run-sandboxed.sh refuses a pipe as the scene file"
+  else fail "run-sandboxed.sh did not refuse a pipe (exit $fifo_status: $fifo_out)"; fi
 
   # The window needs an X socket and a cookie; fake both so the wrapper reaches `docker run`.
   mkdir -p "$TMP/x"
@@ -109,8 +123,16 @@ EOF
     rm -f "$socket_dir/X77"
     refuses_symlinked_scene "run-render-window.sh" "$HERE/run-render-window.sh" \
       --scene "$TMP/session/window/linked.scala" --headless
-    refuses_symlinked_scene "run-render-window.sh (symlinked directory)" \
-      "$HERE/run-render-window.sh" --scene "$TMP/session/linkdir/current.scala" --headless
+    # A symlinked ancestor is resolved: the real directory is mounted and passed to the window.
+    rm -f "$TMP/ancestor-window.args"
+    DOCKER_ARGS_FILE="$TMP/ancestor-window.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+      "$HERE/run-render-window.sh" --scene "$TMP/session/linkdir/current.scala" --headless \
+      >/dev/null 2>&1
+    if grep -qx "type=bind,source=$REAL_TMP/session/window,target=$REAL_TMP/session/window" \
+         "$TMP/ancestor-window.args" 2>/dev/null &&
+       grep -qx "$REAL_TMP/session/window/current.scala" "$TMP/ancestor-window.args"
+    then ok "run-render-window.sh resolves a symlinked ancestor of the scene"
+    else fail "run-render-window.sh does not mount and pass the resolved scene directory"; fi
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
       >/dev/null 2>&1

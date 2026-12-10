@@ -62,11 +62,16 @@ command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (a
 # The window mounts the scene's directory, and the compiler would read whatever a link points at
 # (menger#142): a symlinked scene file is refused, as by run-sandboxed.sh.
 [ ! -L "$scene" ] || refuse "render window: scene file may not be a symlink: $scene"
-scene_dir="$(cd "$(dirname "$scene")" && pwd)"
-# The directory is mounted read-write, so it cannot be copied (see the header): a symlink in the
-# path to it, which could be swapped before the mount, is refused instead.
-[ "$scene_dir" = "$(cd "$scene_dir" && pwd -P)" ] \
-  || refuse "render window: scene file may not be reached through a symlinked directory: $scene"
+# The directory is mounted read-write, so it cannot be copied (see the header). It is resolved
+# (`pwd -P`), mounted and handed to the window at its real path, so that a symlink in the path to
+# it (/home -> /var/home, /tmp on macOS) is followed once and the mount source names what was
+# checked. That narrows the window for swapping a link in before the mount; it does not close
+# it, as a read-write directory the agent writes to cannot be made immutable.
+scene_dir="$(cd "$(dirname "$scene")" && pwd -P)"
+scene_real="$scene_dir/$(basename "$scene")"
+for ((i = 0; i < ${#container_args[@]}; i++)); do
+  [ "${container_args[i]}" != "$scene" ] || container_args[i]="$scene_real"
+done
 
 display_number="${display#*:}"; display_number="${display_number%%.*}"
 [[ "$display_number" =~ ^[0-9]+$ ]] || refuse "render window: no X display (DISPLAY='$display')"

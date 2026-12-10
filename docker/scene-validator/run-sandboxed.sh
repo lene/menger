@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SA-AD-18's sandboxed run wrapper for the scene-validator image: no network egress, no Linux
 # capabilities, an immutable root filesystem, resource/wall-clock bounds, and a mount topology
-# reduced to exactly one read-only file -- the scene under validation. Nothing else is mounted:
+# reduced to exactly one read-only file -- a copy of the scene under validation. Nothing else is mounted:
 # not the texture directory, not an output directory, and (this is load-bearing, not an
 # omission) no manifest/corpus artifact directory. SA-AD-9 scopes the manifest+corpus artifact to
 # the agent side only; a scene-validator run has no legitimate reason to read or write it.
@@ -119,11 +119,10 @@ if [ -n "$EXPECTED_DSL_REVISION" ]; then
   fi
 fi
 
-# `-L` above looks at the last component only: a symlinked directory on the way to the file is
-# refused as well (the logical and the physical path of the directory differ).
-SCENE_DIR="$(cd "$(dirname "$SCENE_FILE")" && pwd)"
-[ "$SCENE_DIR" = "$(cd "$SCENE_DIR" && pwd -P)" ] || \
-  refuse "Scene file may not be reached through a symlinked directory: $SCENE_FILE"
+# The directory is resolved (`pwd -P`): a symlinked ancestor (/home -> /var/home, /tmp on macOS)
+# is followed, and what is copied and mounted below is the file at its real path. Only a
+# symlinked scene file itself is refused (above); the copy below closes the swap window.
+SCENE_DIR="$(cd "$(dirname "$SCENE_FILE")" && pwd -P)"
 SCENE_FILE_ABS="$SCENE_DIR/$(basename "$SCENE_FILE")"
 SCENE_BASENAME="$(basename "$SCENE_FILE")"
 
@@ -154,7 +153,8 @@ esac
 #   --read-only + tmpfs /tmp            root filesystem is immutable; SceneCompiler's
 #                                        Files.createTempDirectory("menger-scene-") writes to
 #                                        java.io.tmpdir (/tmp), which is the one writable path
-#   single read-only bind mount         the scene file itself and nothing else
+#   single read-only bind mount         a copy of the scene file, made after the checks, and
+#                                        nothing else
 #   (the image additionally runs as a non-root user -- see Dockerfile's USER)
 #
 # Wall-clock teardown (review round 2): `timeout --signal=KILL ... docker run` sent SIGKILL to
@@ -178,9 +178,13 @@ trap cleanup EXIT INT TERM
 
 # The container gets a copy, made once after the checks above: a file swapped for a link, or a
 # directory for a symlink, between those checks and the bind mount cannot change what is mounted.
-# `cp -P` copies a link as a link, which the test then refuses.
+# Only a regular file is copied (a FIFO swapped in would hang `cp`, hence also the timeout), and
+# `cp -P` copies a link as a link, which the test below then refuses.
 SCENE_COPY="$SCENE_COPY_DIR/$SCENE_BASENAME"
-cp -P -- "$SCENE_FILE_ABS" "$SCENE_COPY" 2>/dev/null || refuse "Scene file could not be copied: $SCENE_FILE"
+{ [ -f "$SCENE_FILE_ABS" ] && [ ! -L "$SCENE_FILE_ABS" ]; } || \
+  refuse "Scene file must be a regular file, not a link or a pipe: $SCENE_FILE"
+timeout 10 cp -P -- "$SCENE_FILE_ABS" "$SCENE_COPY" 2>/dev/null || \
+  refuse "Scene file could not be copied: $SCENE_FILE"
 { [ -f "$SCENE_COPY" ] && [ ! -L "$SCENE_COPY" ]; } || \
   refuse "Scene file may not be a symlink: $SCENE_FILE"
 chmod 444 "$SCENE_COPY"
