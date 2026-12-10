@@ -23,6 +23,9 @@ private[tools] object WorkerOutput:
     * parent runs with a small heap. */
   val MaxResultBytes = 4 * 1024 * 1024
 
+  /** The longest phase report taken as one: nonce, `phase:` and a name are a few dozen bytes. */
+  private val MaxPhaseLineBytes = 256
+
   /** `result` is the text after the nonce on the first line that carried it (None if no line
     * did); `resultTooLarge` is set when that line was longer than [[MaxResultBytes]], and then
     * `result` is None as well. `sceneOutput` is the first [[MaxQuotedLines]] lines of the scene,
@@ -42,7 +45,7 @@ private[tools] object WorkerOutput:
 
   /** Reads `source` until the result line or the end of the stream. Stops reading at the result
     * line: the worker has nothing more to say, and a scene could go on printing forever. */
-  def read(source: InputStream, nonce: String): Captured =
+  def read(source: InputStream, nonce: String, onPhase: String => Unit = _ => ()): Captured =
     val in = new BufferedInputStream(source)
     val prefix = WorkerProtocol.resultPrefix(nonce).getBytes(UTF_8)
 
@@ -51,8 +54,17 @@ private[tools] object WorkerOutput:
       val head = in.readNBytes(prefix.length)
       in.reset()
       if head.sameElements(prefix) then
-        val line = readLine(in, MaxResultBytes)
-        line.fold(acc)(resultFrom(acc, _, prefix.length))
+        readLine(in, MaxResultBytes) match
+          case None => acc
+          case Some(line) =>
+            val payload =
+              new String(line.kept, prefix.length, line.kept.length - prefix.length, UTF_8)
+            val isPhase = payload.startsWith(WorkerProtocol.PhasePrefix) &&
+              line.length <= MaxPhaseLineBytes
+            if isPhase then
+              onPhase(payload.stripPrefix(WorkerProtocol.PhasePrefix))
+              loop(acc)
+            else resultFrom(acc, line, prefix.length)
       else readLine(in, MaxQuotedLineBytes) match
         case None       => acc
         case Some(line) => loop(withSceneLine(acc, line))

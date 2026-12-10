@@ -1,0 +1,136 @@
+package menger.tools
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.Files
+
+import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.FiniteDuration
+
+import menger.tools.SceneValidator.Tag
+import menger.tools.SceneValidator.ValidationResult
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+import upickle.default.write
+
+/** A slow scene gets a tagged result instead of the wrapper's exit 124 (menger#142): the worker
+  * reports the phase it enters, and the supervisor ends a worker that stays in one for longer
+  * than the phase's limit. */
+class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
+
+  private val Generous = 60.seconds
+  private val Short = 1.second
+  private val WrapperTimeout = 120.seconds
+  private val OkResult = ValidationResult(Tag.Ok, Nil)
+  private val phases = ValidationPhase.values.toList
+
+  private def fakeWorker(body: String): List[String] =
+    List("bash", "-c", s"read -r nonce\n$body")
+
+  private def phaseMarker(phase: ValidationPhase) =
+    s"""printf '\\n%s phase:%s\\n' "$$nonce" ${phase.wire}"""
+
+  private def signedOk =
+    val json = write(OkResult)
+    s"""json='$json'; mac=$$(printf '%s' "$$json" | openssl dgst -sha256 -hmac "$$nonce" -r | """ +
+      s"""cut -d' ' -f1); printf '%s %s %s\\n' "$$nonce" "$$mac" "$$json" """
+
+  private def onlyLimit(phase: ValidationPhase, limit: FiniteDuration)(p: ValidationPhase) =
+    if p == phase then limit else Generous
+
+  // --- the limits -----------------------------------------------------------------------------
+
+  "The phase limits" should "add up to less than the supervisor's limit, which is under the wrapper's" in:
+    val total = phases.map(_.limit).foldLeft(0.seconds)(_ + _)
+    total should be < ValidationSupervisor.DefaultTimeLimit
+    ValidationSupervisor.DefaultTimeLimit should be < WrapperTimeout
+
+  it should "name the five phases the worker reports" in:
+    phases.map(_.wire) shouldBe List("load", "cost", "geometry", "build", "snapshot")
+    phases.map(p => ValidationPhase.fromWire(p.wire)) shouldBe phases.map(Some(_))
+    ValidationPhase.fromWire("no-such-phase") shouldBe None
+
+  // --- the protocol ---------------------------------------------------------------------------
+
+  "WorkerProtocol.phaseLine" should "start with a line break and the nonce, like the result line" in:
+    new String(WorkerProtocol.phaseLine("key", ValidationPhase.Cost), UTF_8) shouldBe
+      "\nkey phase:cost\n"
+
+  "WorkerOutput.read" should "report the phases and take them for neither result nor scene output" in:
+    val reported = scala.collection.mutable.ListBuffer.empty[String]
+    val text = "hello\nN phase:load\nN phase:cost\nN abc {}\nlater\n"
+    val captured = WorkerOutput.read(
+      new ByteArrayInputStream(text.getBytes(UTF_8)), "N", reported += _)
+    reported.toList shouldBe List("load", "cost")
+    captured.result shouldBe Some("abc {}")
+    captured.sceneOutput shouldBe List("hello")
+
+  // --- the supervisor, against fake workers ---------------------------------------------------
+
+  "ValidationSupervisor.supervise" should "end a worker that stays in one phase too long, naming it" in:
+    for phase <- phases do
+      withClue(s"in ${phase.wire}: ") {
+        val started = System.nanoTime()
+        val result = ValidationSupervisor.supervise(
+          fakeWorker(s"${phaseMarker(phase)}; sleep 600"), Generous, onlyLimit(phase, Short))
+        val seconds = (System.nanoTime() - started) / 1e9
+        result.tag shouldBe Tag.LintFindings
+        result.findings.map(_.invariant) shouldBe List(s"phase-timeout:${phase.wire}")
+        result.messages.head should startWith(s"phase-timeout:${phase.wire}: ")
+        seconds should be < 20.0
+      }
+
+  it should "leave a worker that moves on in time alone, each phase getting its own limit" in:
+    val slowButSteady = phases.map(p => s"${phaseMarker(p)}; sleep 0.6").mkString("; ")
+    val result = ValidationSupervisor.supervise(
+      fakeWorker(s"$slowButSteady; $signedOk"), Generous, _ => Short)
+    result shouldBe OkResult
+
+  it should "keep the result of a worker with no phase reports as it was" in:
+    ValidationSupervisor.supervise(fakeWorker(signedOk), Generous, _ => Short) shouldBe OkResult
+
+  it should "not take a phase line of a scene, which lacks the nonce, for a report" in:
+    val forged = "printf 'phase:cost\\n'; sleep 3"
+    val result = ValidationSupervisor.supervise(
+      fakeWorker(s"$forged; $signedOk"), Generous, onlyLimit(ValidationPhase.Cost, 1.second))
+    result shouldBe OkResult
+
+  // --- the real worker ------------------------------------------------------------------------
+
+  private def sceneFile(source: String): File =
+    val file = Files.createTempFile("phase-scene-", ".scala").toFile
+    file.deleteOnExit()
+    Files.writeString(file.toPath, source)
+    file
+
+  "The real worker" should "report the cost phase of a scene that is slow in it" in:
+    val file = sceneFile(
+      """import menger.dsl._
+        |object SlowInCost:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(ParametricSurface(
+        |      f = (u, v) => { Thread.sleep(20); Vec3(u, v, u * v) },
+        |      uSteps = 20, vSteps = 20
+        |    )),
+        |    lights  = List()
+        |  )
+        |""".stripMargin)
+    val result = ValidationSupervisor.supervise(
+      ValidationSupervisor.workerCommand(file.getAbsolutePath), Generous,
+      onlyLimit(ValidationPhase.Cost, 3.seconds))
+    result.tag shouldBe Tag.LintFindings
+    result.findings.map(_.invariant) shouldBe List("phase-timeout:cost")
+
+  it should "leave a normal scene's verdict alone" in:
+    val file = sceneFile(
+      """import menger.dsl._
+        |object PhasedOk:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Sphere()),
+        |    lights  = List()
+        |  )
+        |""".stripMargin)
+    ValidationSupervisor.validate(file.getAbsolutePath) shouldBe SceneValidator.validate(file)

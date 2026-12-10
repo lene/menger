@@ -166,10 +166,12 @@ object SceneValidator extends LazyLogging:
   /** Validates in this JVM, which runs the scene's code: what the worker does, and what tests
     * observe without a second JVM or `sys.exit`, mirroring `ManifestGenerator.run`/
     * `CorpusExporter.run`. `main` does not call it. */
-  def run(args: Array[String]): Either[String, ValidationResult] =
+  def run(
+    args: Array[String], phase: ValidationPhase.Reporter = ValidationPhase.NoReport
+  ): Either[String, ValidationResult] =
     args.headOption match
       case None       => Left(UsageMessage)
-      case Some(path) => Right(validate(new File(path)))
+      case Some(path) => Right(validate(new File(path), phase = phase))
 
   /** Runs the full stage-1 + stage-4 gauntlet against `file` and returns SA-AD-5's tagged
     * result. Does not throw for any failure a scene file can provoke: unexpected exceptions,
@@ -184,7 +186,11 @@ object SceneValidator extends LazyLogging:
     * repo's own dev/test/container environments, so nothing exercised this method's
     * `Refused`-via-bad-classpath branch before -- a test now injects a forced failure here
     * rather than needing to actually corrupt the JVM's live classpath to reach it. */
-  def validate(file: File, preflightCheck: () => Option[String] = RestrictedClasspath.preflight): ValidationResult =
+  def validate(
+    file: File,
+    preflightCheck: () => Option[String] = RestrictedClasspath.preflight,
+    phase: ValidationPhase.Reporter = ValidationPhase.NoReport
+  ): ValidationResult =
     preflightCheck() match
       case Some(reason) =>
         ValidationResult(Tag.Refused, List(s"restricted classpath is not usable: $reason"))
@@ -205,9 +211,10 @@ object SceneValidator extends LazyLogging:
         // the map is there, from a stand-in if not (the sandbox mounts no texture directory).
         EnvMapSuns.configure(".", strict = false)
         try
+          phase(ValidationPhase.Load)
           (SceneLoader.load(scenePath) match
             case Left(err)     => classifyLoadFailure(err)
-            case Right(loaded) => checkInvariants(loaded)
+            case Right(loaded) => checkInvariants(loaded, phase)
           ).copy(scene = Some(scenePath))
         catch
           // A `require()` rejection inside a compiled scene's static initializer (e.g.
@@ -292,13 +299,16 @@ object SceneValidator extends LazyLogging:
 
   /** An animated scene is checked across its time range: a scene that changes with t (e.g. a
     * sponge whose level rises) can be invalid at any frame, not only at t = 0. */
-  private[tools] def checkInvariants(loaded: LoadedScene): ValidationResult =
+  private[tools] def checkInvariants(
+    loaded: LoadedScene, phase: ValidationPhase.Reporter = ValidationPhase.NoReport
+  ): ValidationResult =
     // Each sampled scene is mapped to its specs once, for all the checks and its snapshot: a
     // ParametricSurface is tessellated by it, and it was, per check and per sample (menger#142).
     val evaluated: List[(Float, Either[InvariantFinding, SceneParts])] = loaded match
       case LoadedScene.Static(s) => List(0f -> Right(SceneParts(s)))
       case animated @ LoadedScene.Animated(f) =>
         sampleTimes(animated.duration).map { t =>
+          phase(ValidationPhase.Load)
           t -> Try(SceneParts(f(t))).toEither.left.map { e =>
             val cause = Option(e.getCause).getOrElse(e)
             InvariantFinding("scene-evaluation", s"scene($t) threw: ${cause.getMessage}")
@@ -308,16 +318,20 @@ object SceneValidator extends LazyLogging:
     val checked: List[(List[InvariantFinding], Option[SceneParts])] = evaluated.map {
       case (_, Left(failure)) => (List(failure), None)
       case (_, Right(parts))  =>
+        phase(ValidationPhase.Cost)
         val overBudget = costFindings(parts)
         if overBudget.nonEmpty then (overBudget, None)
-        else (
-          geometricFindings(parts) ++ buildFindings(parts) ++ assetPathFindings(parts) ++
-            parametricSurfaceFindings(parts) ++ opaqueOnlyFindings(parts),
-          Some(parts)
-        )
+        else
+          phase(ValidationPhase.Geometry)
+          val geometry = geometricFindings(parts) ++ parametricSurfaceFindings(parts)
+          phase(ValidationPhase.Build)
+          val build = buildFindings(parts) ++ assetPathFindings(parts) ++ opaqueOnlyFindings(parts)
+          (geometry ++ build, Some(parts))
     }
+    phase(ValidationPhase.Build)
     val findings =
       (checked.flatMap(_._1) ++ colouringFindingsOf(checked.flatMap(_._2))).distinct
+    phase(ValidationPhase.Snapshot)
     val snapshots = evaluated.flatMap {
       case (t, Right(parts)) => SceneSnapshot.of(t, parts.scene, Some(parts.specs))
       case _                 => None

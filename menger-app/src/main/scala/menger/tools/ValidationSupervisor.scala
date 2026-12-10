@@ -5,12 +5,14 @@ import java.lang.ProcessBuilder.Redirect
 import java.lang.management.ManagementFactory
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
+import scala.annotation.tailrec
 import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
-import scala.concurrent.TimeoutException
 import scala.concurrent.blocking
+import scala.concurrent.duration.Duration
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.duration.FiniteDuration
 import scala.jdk.CollectionConverters._
@@ -19,6 +21,7 @@ import scala.util.Success
 import scala.util.Try
 
 import com.typesafe.scalalogging.LazyLogging
+import menger.tools.SceneValidator.Finding
 import menger.tools.SceneValidator.Tag
 import menger.tools.SceneValidator.ValidationResult
 import upickle.default.read
@@ -70,31 +73,83 @@ object ValidationSupervisor extends LazyLogging:
   /** Runs `command` as the worker: gives it a fresh nonce on its standard input, reads its
     * standard output for the result line, and ends it as soon as that arrives (a scene may keep
     * the JVM alive with a thread) or when `timeLimit` passes. */
-  private[tools] def supervise(command: List[String], timeLimit: FiniteDuration): ValidationResult =
+  private[tools] def supervise(
+    command: List[String],
+    timeLimit: FiniteDuration,
+    phaseLimit: ValidationPhase => FiniteDuration = _.limit
+  ): ValidationResult =
     Try(new ProcessBuilder(command.asJava).redirectError(Redirect.INHERIT).start()) match
       case Failure(e) =>
         logger.error(s"Starting the validation worker failed: ${command.mkString(" ")}", e)
         ValidationResult(Tag.Refused, List(s"could not start the validation worker: ${e.getMessage}"))
-      case Success(worker) => superviseStarted(worker, timeLimit)
+      case Success(worker) => superviseStarted(worker, timeLimit, phaseLimit)
 
-  private def superviseStarted(worker: Process, timeLimit: FiniteDuration): ValidationResult =
+  /** The phase the worker last reported and when (`System.nanoTime`). */
+  private final case class Entered(phase: ValidationPhase, atNanos: Long)
+
+  /** How the wait for the worker's output ended. */
+  private enum Outcome:
+    case Finished(captured: Try[WorkerOutput.Captured])
+    case TimedOut
+    case Overran(phase: ValidationPhase)
+
+  /** How often the phase clock is looked at while the worker's output is awaited. */
+  private val PollInterval = 100.millis
+
+  private def superviseStarted(
+    worker: Process, timeLimit: FiniteDuration, phaseLimit: ValidationPhase => FiniteDuration
+  ): ValidationResult =
     val nonce = WorkerProtocol.newNonce()
     sendNonce(worker, nonce)
+    val entered = new AtomicReference[Option[Entered]](None)
+    def enter(wire: String): Unit =
+      ValidationPhase.fromWire(wire).foreach(phase =>
+        entered.set(Some(Entered(phase, System.nanoTime()))))
     // A daemon thread of the global pool: if a scene's subprocess keeps the pipe open past
     // the worker's end, the read stays blocked without holding the validator up.
-    val output = Future(blocking(WorkerOutput.read(worker.getInputStream, nonce)))(using
+    val output = Future(blocking(WorkerOutput.read(worker.getInputStream, nonce, enter)))(using
       ExecutionContext.global)
-    val captured = Try(Await.result(output, timeLimit))
-    val exitStatus = captured.toOption.filter(_.result.isEmpty).flatMap(_ => exitStatusIfEnded(worker))
+    val outcome = awaitOutput(output, entered, System.nanoTime() + timeLimit.toNanos, phaseLimit)
+    val exitStatus = outcome match
+      case Outcome.Finished(Success(c)) if c.result.isEmpty => exitStatusIfEnded(worker)
+      case _ => None
     endProcessTree(worker)
-    captured match
-      case Success(c) => resultOf(c, nonce, exitStatus)
-      case Failure(_: TimeoutException) =>
+    outcome match
+      case Outcome.Finished(Success(c)) => resultOf(c, nonce, exitStatus)
+      case Outcome.Overran(phase) => phaseTimeout(phase, phaseLimit(phase))
+      case Outcome.TimedOut =>
         refusedWithoutResult(
           s"the validation did not finish within ${timeLimit.toSeconds} s and was ended", None)
-      case Failure(e) =>
+      case Outcome.Finished(Failure(e)) =>
         logger.error("Reading the validation worker's output failed", e)
         refusedWithoutResult(s"reading the validation worker's output failed: ${e.getMessage}", None)
+
+  /** Waits for the worker's output to end, for the overall deadline, and for each phase the worker
+    * reports to end within its own limit (menger#142). */
+  @tailrec private def awaitOutput(
+    output: Future[WorkerOutput.Captured],
+    entered: AtomicReference[Option[Entered]],
+    deadlineNanos: Long,
+    phaseLimit: ValidationPhase => FiniteDuration
+  ): Outcome =
+    val now = System.nanoTime()
+    val overran = entered.get.filter(e => now - e.atNanos > phaseLimit(e.phase).toNanos)
+    if output.isCompleted then Outcome.Finished(Try(Await.result(output, Duration.Zero)))
+    else if overran.isDefined then overran.fold(Outcome.TimedOut)(e => Outcome.Overran(e.phase))
+    else if now >= deadlineNanos then Outcome.TimedOut
+    else
+      Try(Await.ready(output, PollInterval))
+      awaitOutput(output, entered, deadlineNanos, phaseLimit)
+
+  /** The scene is too slow in `phase`: a finding its author can act on, which the sandbox
+    * wrapper's own kill (exit 124, no result) is not. */
+  private def phaseTimeout(phase: ValidationPhase, limit: FiniteDuration): ValidationResult =
+    val invariant = s"phase-timeout:${phase.wire}"
+    val message = s"the validation spent more than ${limit.toSeconds} s in its ${phase.wire} " +
+      "phase and was ended: lower the size, level or detail of the scene's objects"
+    ValidationResult(
+      Tag.LintFindings, List(s"$invariant: $message"), List(Finding(invariant, message))
+    )
 
   /** A worker that closed its output without a result usually ended with it; one that did not is
     * a scene holding the JVM open, and gets no more than the grace period. */

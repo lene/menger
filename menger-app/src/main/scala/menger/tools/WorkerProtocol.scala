@@ -47,6 +47,16 @@ private[tools] object WorkerProtocol:
   def resultLine(nonce: String, json: String): Array[Byte] =
     s"\n${resultPrefix(nonce)}${mac(nonce, json)} $json\n".getBytes(UTF_8)
 
+  /** What follows the nonce on a line that reports a phase, then the phase's name. The result
+    * is `<hmac> <json>`, which cannot start with this. */
+  val PhasePrefix = "phase:"
+
+  /** The line that says the worker enters `phase`: line break, nonce, `phase:<name>`. Only the
+    * worker knows the nonce, so a scene cannot make one; it needs no signature, since all a
+    * report can do is start a phase's clock. */
+  def phaseLine(nonce: String, phase: ValidationPhase): Array[Byte] =
+    s"\n${resultPrefix(nonce)}$PhasePrefix${phase.wire}\n".getBytes(UTF_8)
+
   /** The result in what follows the nonce on a result line (`<hmac> <json>`), or None when the
     * HMAC is missing or does not match: something other than the worker wrote into the line. */
   def authenticated(nonce: String, payload: String): Option[String] =
