@@ -16,6 +16,7 @@ import menger.config.AnimationSpecificationSequence
 import menger.config.OptiXEngineConfig
 import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
+import menger.engines.scene.TrackedMesh4D
 import menger.input.GdxRuntime
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
@@ -41,6 +42,9 @@ class CliAnimationEngine(
   private val frameCounter = new AtomicInteger(0)
   // The geometry the renderer holds, after a frame that built it successfully (menger#86).
   private val lastGeometry = new AtomicReference[Option[FrameChange.Geometry]](None)
+  // The meshes the renderer holds with their handles, for the frames that only change a level's
+  // fraction, a material, a pose or a 4D view (menger#191).
+  private val tracked = TrackedStates[TrackedMesh4D.State]()
 
   override protected def textureDir: String       = execution.textureDir
   override protected def renderConfig: RenderConfig = config.render
@@ -107,22 +111,39 @@ class CliAnimationEngine(
     configureOutputMode(renderer)
     val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
       animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
-    if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
+    val change = FrameChange.classify(lastGeometry.get, geometry, WithAnimation.frameReuse)
+    if change != FrameChange.Unchanged then
       // Not the base for the next frame until it is built and its state restored (menger#138).
       lastGeometry.set(None)
-      // A builder that grows the renderer drops what create() set: it is set again (menger#139).
-      val rebuilt = restoring(renderer, heldAfterReinitialize, engineFrameSettings)(_ => ()):
-        FrameRebuild.run(
-          precheck = withinBudget(animatedSpecs, accumulationFrames),
-          clear = clearScene(renderer),
-          build = buildSceneFromSpecs(animatedSpecs, renderer),
-          configure = configureAfterRebuild(renderer)
-        )
-      // A frame that cannot be built is a failed frame, not one saved with the previous
-      // frame's geometry: render() reports and skips it.
-      rebuilt.result.get
+      // One that was to be moved in place and cannot be is built as any other (menger#191).
+      if !(change == FrameChange.InPlace && moveTrackedMeshes(tracked, animatedSpecs, renderer))
+      then rebuildFrame(animatedSpecs, renderer)
       lastGeometry.set(Some(geometry))
     cameraState.updateCameraAspectRatio(renderer, size)
+
+  private def rebuildFrame(
+    animatedSpecs: List[menger.spec.ObjectSpec], renderer: io.github.lene.optix.OptiXRenderer
+  ): Unit =
+    // A builder that grows the renderer drops what create() set: it is set again (menger#139).
+    val rebuilt = restoring(renderer, heldAfterReinitialize, engineFrameSettings)(_ => ()):
+      FrameRebuild.run(
+        precheck = withinBudget(animatedSpecs, accumulationFrames),
+        clear = clearSceneForgetting(renderer, tracked),
+        build = building(animatedSpecs, accumulationFrames)(
+          buildTrackedOrWhole(animatedSpecs, renderer)),
+        configure = configureAfterRebuild(renderer)
+      )
+    // A frame that cannot be built is a failed frame, not one saved with the previous
+    // frame's geometry: render() reports and skips it.
+    rebuilt.result.get
+
+  // A scene of meshes is built with its handles recorded, so that the next frame can move it.
+  private def buildTrackedOrWhole(
+    animatedSpecs: List[menger.spec.ObjectSpec], renderer: io.github.lene.optix.OptiXRenderer
+  ): Try[Unit] =
+    if TrackedMesh4D.isTrackable(animatedSpecs) then
+      buildTrackedMeshes(tracked, animatedSpecs, renderer)
+    else buildSceneFromSpecs(animatedSpecs, renderer)
 
   override def render(): Unit =
     GdxRuntime.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT)

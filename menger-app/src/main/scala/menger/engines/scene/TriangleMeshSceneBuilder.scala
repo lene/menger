@@ -8,6 +8,7 @@ import io.github.lene.optix.TextureIndex
 import menger.common.Material
 import menger.common.ProfilingConfig
 import menger.common.TransformUtil
+import menger.common.TriangleMeshData
 import menger.common.Vector
 import menger.dsl.ResourceLimits
 import menger.engines.scene.TriangleMeshSceneBuilder.RecursiveIASInstance
@@ -39,11 +40,19 @@ class TriangleMeshSceneBuilder(
   // (spec index, instance id) of a fractional 4D sponge's hole-cap instance, whose alpha an
   // animation can then update in place (TrackedMesh4D, F52).
   holeCapsRecorder: (Int, InstanceId) => Unit = (_, _) => (),
-  // (spec index, instance id) of every triangle-mesh instance, so an animation can move or
-  // rotate it in place via setInstanceTransform (TrackedMesh4D, F52).
-  instanceRecorder: (Int, InstanceId) => Unit = (_, _) => ()
+  // (spec index, instance id, role) of every triangle-mesh instance, so an animation can move,
+  // rotate and re-material it in place (TrackedMesh4D, F52, menger#191). The role says which
+  // alternative of a mixed object (LevelMixing) the instance draws.
+  instanceRecorder: (Int, InstanceId, Option[TriangleMeshSceneBuilder.LevelRole]) => Unit =
+    (_, _, _) => (),
+  // (spec index, mesh slot, mesh) of a fractional 3D sponge's merged mesh, whose vertex alpha
+  // an animation can then rewrite in place (TrackedMesh4D, menger#191).
+  alphaMeshRecorder: (Int, MeshSlot, TriangleMeshData) => Unit = (_, _, _) => ()
 )(using profilingConfig: ProfilingConfig)
   extends SceneBuilder:
+
+  private[scene] type LevelRole = TriangleMeshSceneBuilder.LevelRole
+  private[scene] val LevelRole = TriangleMeshSceneBuilder.LevelRole
 
   override def validate(specs: List[ObjectSpec], maxInstances: Int): Either[String, Unit] =
     lazy val fractionalProjectionSpec =
@@ -102,7 +111,8 @@ class TriangleMeshSceneBuilder(
         if !ObjectType.isRecursiveIASSponge(spec.objectType) then
           op.plan match
             case MeshUploadPlan.Cpu(data) =>
-              renderer.addTriangleMesh(data)
+              val slot = renderer.addTriangleMesh(data)
+              if isMergedFractionalSponge(spec, op) then alphaMeshRecorder(specIdx, slot, data)
             case MeshUploadPlan.Gpu4D(quads4D, vertsPerFace, proj) =>
               val meshIdx = renderer.setProjectedMesh(
                 quads4D, vertsPerFace, uvs = null, // scalafix:ok DisableSyntax.null
@@ -140,7 +150,7 @@ class TriangleMeshSceneBuilder(
           else (addMeshInstance(spec, op, textureIndex, renderer), Nil)
         setCoverage(renderer, instanceId, op.coverage)
         applyInstanceTextures(instanceId, spec, textureIndices, renderer)
-        instanceRecorder(specIdx, instanceId)
+        instanceRecorder(specIdx, instanceId, op.role)
         if op.isHoleCaps then holeCapsRecorder(specIdx, instanceId)
         val levelInfo = spec.level.map(l => f"level=$l%.2f").getOrElse("")
         val textureInfo =
@@ -268,11 +278,6 @@ class TriangleMeshSceneBuilder(
     role: Option[LevelRole] = None
   )
 
-  // Which alternative of a mixed object (LevelMixing) an instance draws: its plain side, or one
-  // level of its refractive side.
-  private[scene] enum LevelRole:
-    case Plain, Lower, Upper
-
   private def setCoverage(renderer: OptiXRenderer, id: InstanceId, coverage: Float): Unit =
     if coverage < 1f then renderer.setInstanceCoverage(id, coverage)
 
@@ -341,6 +346,14 @@ class TriangleMeshSceneBuilder(
     (ObjectType.is4DSponge(spec.objectType) || ObjectType.isNdSponge(spec.objectType)) &&
       spec.level.exists(LevelMixing.isFractional)
 
+  /** A fractional 3D mesh sponge drawn as one mesh, level n+1 with the hole caps of level n
+    * merged in at vertex alpha 1 - fractional (`FractionalLevelSponge`): not the two whole
+    * levels of a refractive one. */
+  private def isMergedFractionalSponge(spec: ObjectSpec, op: FractionalOp): Boolean =
+    ObjectType.normalize(spec.objectType) == ObjectType.MeshSponge &&
+      spec.level.exists(LevelMixing.isFractional) &&
+      op.role.forall(_ == LevelRole.Plain)
+
   private def invalidRecursiveIASLevel(spec: ObjectSpec): Boolean =
     if !ObjectType.isRecursiveIASSponge(spec.objectType) then false
     else spec.level match
@@ -349,6 +362,11 @@ class TriangleMeshSceneBuilder(
       case None => true
 
 object TriangleMeshSceneBuilder:
+  /** Which alternative of a mixed object (LevelMixing) an instance draws: its plain side, or one
+    * level of its refractive side. */
+  enum LevelRole:
+    case Plain, Lower, Upper
+
   /** A CPU mesh without triangles, which no renderer should be given. */
   private[scene] def isEmptyCpuMesh(plan: MeshUploadPlan): Boolean = plan match
     case MeshUploadPlan.Cpu(data) => data.indices.isEmpty

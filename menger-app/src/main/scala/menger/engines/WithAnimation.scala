@@ -11,6 +11,7 @@ import scala.util.Try
 
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
+import com.typesafe.scalalogging.Logger
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
@@ -23,12 +24,11 @@ import menger.config.TAnimationConfig
 import menger.dsl.Scene
 import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
+import menger.engines.scene.TrackedMesh4D
 import menger.engines.scene.TrackedMixed4D
-import menger.engines.scene.TriangleMeshSceneBuilder
 import menger.geometry.VideoLoader
 import menger.input.GdxRuntime
 import menger.spec.ObjectSpec
-import menger.spec.ObjectType
 import menger.video.AnimationTimeRange
 import menger.video.EnvMapVideo
 import menger.video.VideoPlayback
@@ -46,12 +46,11 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
 
   protected val frameCounter: AtomicInteger = new AtomicInteger(0)
 
-  /** Cached state for the GPU 4D-projection animation fast path: when the only
-    * frame-to-frame change is `Projection4DSpec` on 4D-projected specs, we
-    * call `renderer.updateMesh4DProjection` instead of clearAllInstances+rebuild.
-    * Set only when the scene is purely 4D-projected triangle meshes. */
-  private val tracked = TrackedStates[WithAnimation.Anim4DState]()
-  private def anim4DState = tracked.mesh
+  /** The triangle-mesh scene the renderer holds with its handles, for the frames that change
+    * only a level's fraction, a material, a pose or a 4D view (`FrameChange.InPlace`): those are
+    * set on the instances instead of clearAllInstances + rebuild (menger#191). Set only for a
+    * scene `TrackedMesh4D.isTrackable` takes. */
+  private val tracked = TrackedStates[TrackedMesh4D.State]()
   // The same for an edge-rendered 4D scene: its cylinders move in place (menger#129).
   private def animEdgesState = tracked.edges
   // And for a 4D scene with edges on some objects only (session 6, menger#129).
@@ -111,8 +110,10 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       // The conversion and everything that configures the renderer are in the Try with the scene
       // function: a scene that is invalid only at this t skips the frame, it does not end the
       // export (menger#138).
+      val buildStart = System.nanoTime()
       val prepared = FrameRebuild.configsAt(sceneFunction, t, causticsSettings).flatMap(configs =>
         Try(prepareFrame(configs, t, ImageSize(width, height))))
+      val buildNanos = System.nanoTime() - buildStart
       prepared match
         case Failure(e) =>
           logger.error(
@@ -120,7 +121,10 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
           )
           frameCounter.incrementAndGet()
         case Success(_) =>
-          rendererWrapper.renderScene(ImageSize(width, height)) match
+          val renderStart = System.nanoTime()
+          val rendered = rendererWrapper.renderScene(ImageSize(width, height))
+          WithAnimation.logFrameTiming(frame + 1, buildNanos, System.nanoTime() - renderStart)
+          rendered match
             case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
             case None            => () // render failed (logged); skip this frame
           saveImage()
@@ -145,13 +149,18 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     val renderer = rendererWrapper.renderer
     frameSettingsFor(configs).applyTo(renderer)
     val geometry = FrameChange.Geometry.of(configs)
-    if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
+    val change = FrameChange.classify(lastGeometry.get, geometry, WithAnimation.frameReuse)
+    WithAnimation.timingLogger.debug(s"Frame change: $change")
+    if change != FrameChange.Unchanged then
       // Not the base for the next frame until it is built and its state restored: a restore
       // that throws must not leave the previous geometry's claim on a renderer that changed.
       lastGeometry.set(None)
       // A frame that cannot be built is a failed frame, not one saved with this frame's camera
       // on the previous frame's geometry: the render loop reports and skips it (menger#138).
-      updateFrameGeometry(configs, geometry.specs, renderer, t).get
+      // One that was to be moved in place and cannot be is built as any other.
+      if !(change == FrameChange.InPlace && moveTrackedMeshes(tracked, geometry.specs, renderer))
+      then
+        updateFrameGeometry(configs, geometry.specs, renderer, t).get
       lastGeometry.set(Some(geometry))
     sceneConfigurator.configureLights(renderer, configs.lights.toArray)
     configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
@@ -445,7 +454,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       !planesChanged && tryVideoFastPath(configs, newSpecs, renderer, t)
     val geometryFastPathTaken =
       if planesChanged || (videoSourcesPresent && !videoFastPathTaken) then false
-      else tryAnim4DFastPath(newSpecs, renderer)
+      else tryEdgedFastPath(newSpecs, renderer)
     if videoFastPathTaken || geometryFastPathTaken then Success(())
     else
       // The budget is asked before the scene is cleared: a frame over it leaves the scene, and
@@ -471,37 +480,26 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       if !retained then state.source.close()
     }
 
-  /** If conditions are met, drive frame N from frame N−1 via per-mesh
-    * `updateMesh4DProjection` calls and return true. Otherwise return false
-    * and let the caller take the rebuild path, which also resets the tracked states. A move
-    * that throws takes the rebuild path too: it used to escape `render()` and end the
-    * animation (menger#103). */
-  private def tryAnim4DFastPath(newSpecs: List[ObjectSpec], renderer: OptiXRenderer): Boolean =
-    anim4DState.get match
-      case None =>
-        val edgesMoved = animEdgesState.get.flatMap(
-          InPlaceMove.attempt(_)(TrackedEdges4D.update(_, newSpecs, renderer))
-        )
-        edgesMoved.foreach(state => animEdgesState.set(Some(state)))
-        // At most one of the two is tracked: each build clears the other.
-        val mixedMoved = animMixedState.get.flatMap(
-          InPlaceMove.attempt(_)(TrackedMixed4D.update(_, newSpecs, renderer))
-        )
-        mixedMoved.foreach(state => animMixedState.set(Some(state)))
-        edgesMoved.isDefined || mixedMoved.isDefined
-      case Some(prev) =>
-        val moved = InPlaceMove.attempt(prev) { state =>
-          Option.when(RotationFastPath.tryFastPath(
-            newSpecs, renderer, state.specs, state.slotsPerSpec, RotationFastPath.meshSlotUpdater
-          ))(state.copy(specs = newSpecs))
-        }
-        moved.foreach(state => anim4DState.set(Some(state)))
-        moved.isDefined
+  /** If conditions are met, drive frame N from frame N−1 via the edge cylinders' or the mixed
+    * 4D scene's in-place updates and return true. Otherwise return false and let the caller
+    * take the rebuild path, which also resets the tracked states. A move that throws takes the
+    * rebuild path too (menger#103). */
+  private def tryEdgedFastPath(newSpecs: List[ObjectSpec], renderer: OptiXRenderer): Boolean =
+    val edgesMoved = animEdgesState.get.flatMap(
+      InPlaceMove.attempt(_)(TrackedEdges4D.update(_, newSpecs, renderer))
+    )
+    edgesMoved.foreach(state => animEdgesState.set(Some(state)))
+    // At most one of the two is tracked: each build clears the other.
+    val mixedMoved = animMixedState.get.flatMap(
+      InPlaceMove.attempt(_)(TrackedMixed4D.update(_, newSpecs, renderer))
+    )
+    mixedMoved.foreach(state => animMixedState.set(Some(state)))
+    edgesMoved.isDefined || mixedMoved.isDefined
 
-  /** Rebuild path: when the scene is 4D-only triangle-mesh, build via a
-    * recorder-equipped TriangleMeshSceneBuilder so subsequent frames can attempt
-    * the fast path. Otherwise fall back to the generic `buildSceneFromConfigs`
-    * path and clear any cached fast-path state. */
+  /** Rebuild path: when the scene is triangle meshes (and what some other builder takes whole),
+    * build via a recorder-equipped TriangleMeshSceneBuilder so subsequent frames can be updated
+    * in place. Otherwise fall back to the generic `buildSceneFromConfigs` path and clear any
+    * cached fast-path state. */
   private def buildAnim4DTrackedOrFallback(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
@@ -517,28 +515,9 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     newSpecs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Try[Unit] =
-    if WithAnimation.is4DOnlyTriangleMeshScene(newSpecs) then
-      val slotsBuf: scala.collection.mutable.Map[Int, ArrayBuffer[MeshSlot]] =
-        scala.collection.mutable.Map.empty
-      val builder = TriangleMeshSceneBuilder(
-        textureDir,
-        mesh4DRecorder = (specIdx: Int, slot: MeshSlot) =>
-          slotsBuf.getOrElseUpdate(specIdx, ArrayBuffer.empty[MeshSlot]) += slot
-      )(using profilingConfig)
-      val effectiveMaxInstances = computeEffectiveMaxInstances(builder, newSpecs)
-      val result = buildWithVideoTextureTracking(newSpecs):
-        builder.validateAndBuild(newSpecs, renderer, effectiveMaxInstances)
-      result.foreach { _ =>
-        if slotsBuf.size == newSpecs.size then
-          val slotsPerSpec = newSpecs.indices.map(i =>
-            slotsBuf.getOrElse(i, ArrayBuffer.empty[MeshSlot]).toVector
-          ).toVector
-          anim4DState.set(Some(WithAnimation.Anim4DState(newSpecs, slotsPerSpec)))
-        else
-          anim4DState.set(None)
-      }
-      val recovered = result.recover { case _ => anim4DState.set(None) }
-      recovered
+    if TrackedMesh4D.isTrackable(newSpecs) then
+      buildWithVideoTextureTracking(newSpecs):
+        buildTrackedMeshes(tracked, newSpecs, renderer)
     else if TrackedEdges4D.isEdgeScene(newSpecs) then
       buildWithVideoTextureTracking(newSpecs):
         TrackedEdges4D.build(newSpecs, renderer, textureDir,
@@ -591,14 +570,23 @@ object WithAnimation:
 
     override def close(): Unit = loader.close()
 
-  /** Eligibility: every spec is a 4D-projected type (tesseract, tesseract-sponge).
-    * Recursive-IAS sponges and non-4D meshes block the
-    * fast path because their slot mapping isn't 1:1. */
-  def is4DOnlyTriangleMeshScene(specs: List[ObjectSpec]): Boolean =
-    specs.nonEmpty && specs.forall(s =>
-      // Edge tubes are not part of the in-place mesh path (TriangleMeshSceneBuilder ignores
-      // them): an edged scene takes the full build, which has them (session 4, F97).
-      ObjectType.isProjected4D(s.objectType) && !s.hasEdgeRendering
+  /** Where the split of a frame's cost into building and rendering goes, at debug level, so that
+    * it can be switched on alone: `menger.engines.frame-timing` (menger#191). */
+  private[engines] val timingLogger = Logger("menger.engines.frame-timing")
+
+  /** Whether a frame that keeps the meshes may be moved in place (`FrameChange.InPlace`).
+    * `-Dmenger.frame-reuse=off` rebuilds every frame that changed, as before menger#191: the
+    * baseline of the comparison that shows the two give the same pixels. */
+  private[engines] def frameReuse: Boolean = !sys.props.get(FrameReuseProperty).contains("off")
+
+  private val FrameReuseProperty = "menger.frame-reuse"
+
+  private val NanosPerMilli = 1e6
+
+  private[engines] def logFrameTiming(frame: Int, buildNanos: Long, renderNanos: Long): Unit =
+    timingLogger.debug(
+      f"Frame $frame: build ${buildNanos / NanosPerMilli}%.1f ms, " +
+        f"render ${renderNanos / NanosPerMilli}%.1f ms"
     )
 
   /** True iff the two spec lists have the same length and differ at most in

@@ -353,7 +353,8 @@ trait WithPreview extends RenderEngine with LazyLogging:
     val geometry = FrameChange.Geometry.of(configs)
     FrameChange.classify(lastGeometry.get, geometry) match
       case FrameChange.Unchanged => WithPreview.Updated(cleared = false, built = None)
-      case FrameChange.Rebuild =>
+      // `moveOrRebuild` moves what it tracks in place, and rebuilds the rest.
+      case FrameChange.InPlace | FrameChange.Rebuild =>
         // Not the base for the next frame while it is being built: after a failure, the next
         // frame rebuilds even when its geometry is the same.
         lastGeometry.set(None)
@@ -400,9 +401,8 @@ trait WithPreview extends RenderEngine with LazyLogging:
     renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
     val maxInstances = computeEffectiveMaxInstances(_, specs)
-    if WithAnimation.is4DOnlyTriangleMeshScene(specs) then
-      scene.TrackedMesh4D.build(specs, renderer, textureDir, maxInstances)(using
-        profilingConfig).map(tracked4D.set)
+    if scene.TrackedMesh4D.isTrackable(specs) then
+      buildTrackedMeshes(tracked, specs, renderer)
     else if scene.TrackedEdges4D.isEdgeScene(specs) then
       scene.TrackedEdges4D.build(specs, renderer, textureDir, maxInstances)(using
         profilingConfig).map(trackedEdges.set)

@@ -195,7 +195,7 @@ class NdSpongeSceneSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
     val builder = TriangleMeshSceneBuilder(
       ".",
       holeCapsRecorder = (_, id) => { caps += id.value; () },
-      instanceRecorder = (_, id) => { instances += id.value; () }
+      instanceRecorder = (_, id, _) => { instances += id.value; () }
     )
     val spec = sponge(NSponge, 5, 1.4f, material = Some(Material.Matte))
     builder.calculateInstanceCount(List(spec)) shouldBe 2L
@@ -210,7 +210,7 @@ class NdSpongeSceneSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
     val builder = TriangleMeshSceneBuilder(
       ".",
       holeCapsRecorder = (_, id) => { caps += id.value; () },
-      instanceRecorder = (_, id) => { instances += id.value; () }
+      instanceRecorder = (_, id, _) => { instances += id.value; () }
     )
     val spec = sponge(NSponge, 5, 1.4f, material = Some(Material.Glass))
     builder.calculateInstanceCount(List(spec)) shouldBe 2L

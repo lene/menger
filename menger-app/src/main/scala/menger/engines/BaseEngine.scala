@@ -15,6 +15,7 @@ import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.engines.scene.SceneBuilder
 import menger.engines.scene.SceneCost
+import menger.engines.scene.TrackedMesh4D
 import menger.engines.scene.TriangleBudget
 import menger.engines.scene.VramBudget
 import menger.failure.Fail
@@ -317,6 +318,34 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
           case None =>
             logger.warn(s"Cannot rebuild scene type: $sceneType")
             Fail.unsupported(s"rebuilding a scene of type $sceneType")
+
+  /** Builds a scene `TrackedMesh4D.isTrackable` takes, remembering its handles in `tracked` for
+    * the frames that move it in place (menger#191); what is no tracked mesh is built group by
+    * group as a mixed scene is. */
+  protected def buildTrackedMeshes(
+    tracked: TrackedStates[TrackedMesh4D.State],
+    specs: List[ObjectSpec],
+    renderer: OptiXRenderer
+  ): Try[Unit] =
+    TrackedMesh4D.build(
+      specs, renderer, textureDir, computeEffectiveMaxInstances(_, specs),
+      fixed => Try(buildMixedSceneObjects(fixed, renderer))
+    )(using profilingConfig).map(tracked.mesh.set)
+
+  /** Moves the tracked meshes to `specs` in place; false when there are none or they cannot take
+    * the frame, and the caller rebuilds. A move that throws is a rebuild too: it used to escape
+    * `render()` and end the animation (menger#103). */
+  protected def moveTrackedMeshes(
+    tracked: TrackedStates[TrackedMesh4D.State],
+    specs: List[ObjectSpec],
+    renderer: OptiXRenderer
+  ): Boolean =
+    val moved = tracked.mesh.get.flatMap(InPlaceMove.attempt(_) { state =>
+      Option.when(TrackedMesh4D.canUpdateInPlace(state.specs, specs))(
+        TrackedMesh4D.updateInPlace(state, specs, renderer))
+    })
+    moved.foreach(state => tracked.mesh.set(Some(state)))
+    moved.isDefined
 
   /** Builds each `SceneGroups.buildOrder` group with its own builder: triangle meshes
     * TriangleMeshSceneBuilder (H-sponge-showcase-crash fix), edge-rendered 4D objects

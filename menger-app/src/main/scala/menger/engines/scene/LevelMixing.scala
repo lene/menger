@@ -86,6 +86,19 @@ object LevelMixing:
   def blendsAcrossSwitch(spec: ObjectSpec): Boolean =
     isBlendable(spec) && blends(MaterialExtractor.extract(spec))
 
+  /** How an object's alternatives are laid out, which is what a change of material can change:
+    * `Unmixed` is drawn as it is (a fractional level as level n+1 and the caps of level n),
+    * `Refractive` as its two whole levels, `Blended` as its plain and its refractive side. A
+    * frame that keeps an object's class keeps its instances; a frame that changes it rebuilds
+    * them (the switch of the fractional method, menger#191). */
+  enum MixClass:
+    case Unmixed, Refractive, Blended
+
+  def mixClassOf(spec: ObjectSpec): MixClass =
+    if blendsAcrossSwitch(spec) then MixClass.Blended
+    else if appliesTo(spec.level, MaterialExtractor.extract(spec)) then MixClass.Refractive
+    else MixClass.Unmixed
+
   // The refractive side's weight, if the object is mixed at all.
   private def shareOf(spec: ObjectSpec): Option[Float] =
     val material = MaterialExtractor.extract(spec)

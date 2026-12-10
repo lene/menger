@@ -2,6 +2,7 @@ package menger.spec
 
 object ObjectType:
 
+  val MeshSponge = "sponge"
   val NSponge = "n-sponge"
   val TesseractSponge = "tesseract-sponge"
 

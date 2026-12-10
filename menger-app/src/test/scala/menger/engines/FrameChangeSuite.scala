@@ -1,7 +1,9 @@
 package menger.engines
 
 import menger.common.Axis
+import menger.common.Color
 import menger.common.Const
+import menger.common.Material
 import menger.common.PlaneSpec
 import menger.config.PlaneConfig
 import menger.spec.ObjectRotation
@@ -27,11 +29,55 @@ class FrameChangeSuite extends AnyFlatSpec with Matchers:
   it should "leave a frame with the same objects, planes and environment map alone" in:
     FrameChange.classify(Some(geometry()), geometry()) shouldBe FrameChange.Unchanged
 
-  it should "rebuild when an object changes" in:
-    val turned = sponge.copy(rotation = ObjectRotation(y = Radians(0.5f)))
-    FrameChange.classify(Some(geometry()), geometry(List(turned))) shouldBe FrameChange.Rebuild
+  it should "rebuild when an object changes its level" in:
     val deeper = sponge.copy(level = Some(3f))
     FrameChange.classify(Some(geometry()), geometry(List(deeper))) shouldBe FrameChange.Rebuild
+
+  // menger#191: the meshes and acceleration structures stay, only instance data changes.
+  private val fractional = sponge.copy(level = Some(2.3f), material = Some(Material.Chrome))
+
+  private def classifyFrames(before: ObjectSpec, after: ObjectSpec) =
+    FrameChange.classify(Some(geometry(List(before))), geometry(List(after)))
+
+  it should "update in place when an object turns or moves" in:
+    val turned = sponge.copy(rotation = ObjectRotation(y = Radians(0.5f)))
+    FrameChange.classify(Some(geometry()), geometry(List(turned))) shouldBe FrameChange.InPlace
+    classifyFrames(fractional, fractional.copy(x = 1f)) shouldBe FrameChange.InPlace
+
+  it should "update in place when the fraction of a level changes within its integer" in:
+    classifyFrames(fractional, fractional.copy(level = Some(2.8f))) shouldBe FrameChange.InPlace
+
+  it should "update in place when the material changes within its class" in:
+    val bronze = Material(color = Color(0.8f, 0.5f, 0.2f), metallic = 1f)
+    classifyFrames(fractional, fractional.copy(material = Some(bronze))) shouldBe
+      FrameChange.InPlace
+
+  it should "rebuild when the integer level is crossed, or a whole level becomes fractional" in:
+    classifyFrames(fractional, fractional.copy(level = Some(3.1f))) shouldBe FrameChange.Rebuild
+    classifyFrames(fractional, fractional.copy(level = Some(2f))) shouldBe FrameChange.Rebuild
+
+  it should "rebuild when the material changes how the fractional level is drawn" in:
+    val glass = fractional.copy(material = Some(Material.Glass))
+    classifyFrames(fractional, glass) shouldBe FrameChange.Rebuild
+    val inBand = fractional.copy(material = Some(Material.Glass.copy(ior = 1.07f)))
+    classifyFrames(fractional, inBand) shouldBe FrameChange.Rebuild
+    classifyFrames(glass, inBand) shouldBe FrameChange.Rebuild
+    classifyFrames(glass, glass.copy(level = Some(2.9f))) shouldBe FrameChange.InPlace
+
+  it should "rebuild when something that shapes the mesh changes" in:
+    classifyFrames(fractional, fractional.copy(size = 2f)) shouldBe FrameChange.Rebuild
+
+  it should "rebuild when an object other than a mesh changes" in:
+    val ball = ObjectSpec("sphere")
+    FrameChange.classify(Some(geometry(List(ball))), geometry(List(ball.copy(x = 1f)))) shouldBe
+      FrameChange.Rebuild
+
+  it should "update in place the meshes beside a sphere that stays" in:
+    val ball = ObjectSpec("sphere")
+    FrameChange.classify(
+      Some(geometry(List(ball, fractional))),
+      geometry(List(ball, fractional.copy(level = Some(2.4f))))
+    ) shouldBe FrameChange.InPlace
 
   // menger#192: a colouring holds a function, which compares by reference.
   it should "leave a frame whose coloured object uses the same colouring instance alone" in:
@@ -53,6 +99,10 @@ class FrameChangeSuite extends AnyFlatSpec with Matchers:
     val floor = PlaneConfig(PlaneSpec(Axis.Y, false, Const.defaultFloorPlaneY), colorSpec = None)
     FrameChange.classify(Some(geometry()), geometry(planes = List(floor))) shouldBe
       FrameChange.Rebuild
+    FrameChange.classify(
+      Some(geometry(List(fractional))),
+      geometry(List(fractional.copy(level = Some(2.4f))), planes = List(floor))
+    ) shouldBe FrameChange.Rebuild
 
   it should "rebuild when the environment map changes" in:
     FrameChange.classify(Some(geometry()), geometry(envMap = Some("sky.hdr"))) shouldBe

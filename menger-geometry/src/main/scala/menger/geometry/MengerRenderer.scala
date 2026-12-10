@@ -83,6 +83,13 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     val _ = levelMixes.updateAndGet(_.map(mix =>
       if mix.contains(instanceId) then mix.withFraction(fraction) else mix))
 
+  /** The fraction and the refractive share of the registered object one of whose alternatives
+    * contains `instanceId`, for an in-place animation of a material that moves through the band
+    * of the refractive switch; the instances stay as registered. */
+  def setLevelMix(instanceId: InstanceId, fraction: Float, share: Float): Unit =
+    val _ = levelMixes.updateAndGet(_.map(mix =>
+      if mix.contains(instanceId) then mix.copy(fraction = fraction, share = share) else mix))
+
   def levelMixCount: Int = levelMixes.get().size
 
   override def clearAllInstances(): Unit =

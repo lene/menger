@@ -320,9 +320,9 @@ class FourDPathAgreementSuite extends AnyFlatSpec with Matchers with BeforeAndAf
     val edged = pair("matte", Seq(Procedural, Edges), Seq(Procedural, Edges))(0)
     val mixed = pair("matte", Seq(Procedural, Edges), Seq(Procedural))(0)
     val plain = pair("matte", Seq(Procedural), Seq(Procedural))(0)
-    WithAnimation.is4DOnlyTriangleMeshScene(edged) shouldBe false
-    WithAnimation.is4DOnlyTriangleMeshScene(mixed) shouldBe false
-    WithAnimation.is4DOnlyTriangleMeshScene(plain) shouldBe true
+    TrackedMesh4D.isTrackable(edged) shouldBe false
+    TrackedMesh4D.isTrackable(mixed) shouldBe false
+    TrackedMesh4D.isTrackable(plain) shouldBe true
     TrackedEdges4D.isEdgeScene(edged) shouldBe true
     TrackedMixed4D.isMixedScene(mixed) shouldBe true
 
