@@ -15,13 +15,61 @@ object FieldConstraints:
 
   /** A field's bounds: values outside [min, max] are rejected, `warnAt` and above is slow. */
   final case class Bounds(min: Option[Double], max: Option[Double], warnAt: Option[Double] = None):
+    /** NaN is in no range: every comparison with it is false, which is how it used to slip past
+      * the `>` guards of the level caps and the scene cost (menger#142). Infinity is in a range
+      * that has no bound on its side (`Occlusion.radius` means unlimited by it). */
     def admits(value: Double): Boolean =
-      min.forall(value >= _) && max.forall(value <= _)
+      !value.isNaN && min.forall(value >= _) && max.forall(value <= _)
+
+    /** What the value must be, for the message of a rejection (`Size must be positive, got 0`). */
+    def expectation: String = (min, max) match
+      case (Some(lo), Some(hi)) => s"in [${Bounds.shown(lo)}, ${Bounds.shown(hi)}]"
+      case (Some(lo), None) if lo == Bounds.PositiveMin => "positive"
+      case (Some(lo), None) if lo == 0d => "non-negative"
+      case (Some(lo), None) => s">= ${Bounds.shown(lo)}"
+      case (None, Some(hi)) => s"<= ${Bounds.shown(hi)}"
+      case (None, None) => "a number"
+
+    /** [[expectation]] for a value that must also be finite: infinity is a bound's miss, which
+      * only a range without a bound on its side would let through. */
+    def finiteExpectation: String = (min, max) match
+      case (None, None)       => "finite"
+      case (Some(_), Some(_)) => expectation
+      case _                  => s"$expectation and finite"
 
   object Bounds:
+    /** Exclusive zero, as the smallest normal float: `admits` is closed on both sides. */
+    val PositiveMin: Double = java.lang.Float.MIN_NORMAL.toString.toDouble
+    val Positive: Bounds = Bounds(Some(PositiveMin), None)
+    val NonNegative: Bounds = Bounds(Some(0d), None)
+    val Unit: Bounds = Bounds(Some(0d), Some(1d))
+    /** Any number, but NaN: the bound of a field that has none, which the CLI still requires to
+      * be finite. */
+    val Any: Bounds = Bounds(None, None)
+
     def between(min: Double, max: Double): Bounds = Bounds(Some(min), Some(max))
     def level(limit: ResourceLimits.LevelLimit): Bounds =
       Bounds(Some(0d), Some(limit.max.toDouble), Some(limit.warnAt.toDouble))
+
+    private[FieldConstraints] def shown(v: Double): String =
+      if v == math.rint(v) then v.toLong.toString else v.toString
+
+  /** The bounds the scene objects and materials have in common, which the DSL constructors and
+    * the CLI's `ObjectSpecParser` both take, so that one cannot admit what the other refuses
+    * (menger#142). Not in [[fields]]: they are not exported to the manifest, only enforced. */
+  object Shared:
+    val size: Bounds = Bounds.Positive
+    val ior: Bounds = Bounds.NonNegative
+    val roughness: Bounds = Bounds.Unit
+    val metallic: Bounds = Bounds.Unit
+    val specular: Bounds = Bounds.Unit
+    val emission: Bounds = Bounds.NonNegative
+    val filmThickness: Bounds = Bounds.NonNegative
+    val dispersion: Bounds = Bounds.NonNegative
+
+  /** The `require` of a [[Shared]] bound: "`label` must be `expectation`, got `value`". */
+  def requireShared(label: String, bounds: Bounds, value: Float): Unit =
+    require(bounds.admits(value.toDouble), s"$label must be ${bounds.expectation}, got $value")
 
   /** Bounds that depend on another field's value (`Sponge.level` on `spongeType`). */
   final case class BySubtype(field: String, values: Map[String, Bounds])
@@ -80,9 +128,7 @@ object FieldConstraints:
     ("Caustics", "photonsPerIteration") ->
       Bounds.between(1d, CausticsConfig.MaxPhotonsPerIteration.toDouble),
     ("Caustics", "iterations") -> Bounds.between(1d, CausticsConfig.MaxIterations.toDouble),
-    // exclusive 0: the smallest normal float
-    ("Caustics", "intensity") -> Bounds.between(
-      java.lang.Float.MIN_NORMAL.toString.toDouble, Caustics.MaxIntensity.toDouble)
+    ("Caustics", "intensity") -> Bounds.between(Bounds.PositiveMin, Caustics.MaxIntensity.toDouble)
   )
 
   val products: List[ProductCap] = List(
@@ -106,4 +152,4 @@ object FieldConstraints:
     case (None, Some(hi))     => s"<= ${shown(hi)}"
     case _                    => "any value"
 
-  private def shown(v: Double): String = if v == math.rint(v) then v.toLong.toString else v.toString
+  private def shown(v: Double): String = Bounds.shown(v)

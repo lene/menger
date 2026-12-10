@@ -13,13 +13,14 @@ case class Material(
   filmThickness: Float = 0.0f,
   dispersion: Float = 0.0f
 ):
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
-  require(roughness >= 0f && roughness <= 1f, s"Roughness must be in [0, 1], got $roughness")
-  require(metallic >= 0f && metallic <= 1f, s"Metallic must be in [0, 1], got $metallic")
-  require(specular >= 0f && specular <= 1f, s"Specular must be in [0, 1], got $specular")
-  require(emission >= 0f, s"Emission must be non-negative, got $emission")
-  require(filmThickness >= 0f, s"Film thickness must be non-negative, got $filmThickness")
-  require(dispersion >= 0f, s"Dispersion (Abbe number) must be non-negative, got $dispersion")
+  private val shared = FieldConstraints.Shared
+  FieldConstraints.requireShared("IOR", shared.ior, ior)
+  FieldConstraints.requireShared("Roughness", shared.roughness, roughness)
+  FieldConstraints.requireShared("Metallic", shared.metallic, metallic)
+  FieldConstraints.requireShared("Specular", shared.specular, specular)
+  FieldConstraints.requireShared("Emission", shared.emission, emission)
+  FieldConstraints.requireShared("Film thickness", shared.filmThickness, filmThickness)
+  FieldConstraints.requireShared("Dispersion (Abbe number)", shared.dispersion, dispersion)
 
   /** Check material for physical plausibility. Returns advisory warning strings.
     * Never throws — use the existing require() calls for hard failures. */

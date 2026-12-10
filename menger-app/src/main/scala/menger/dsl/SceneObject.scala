@@ -107,8 +107,8 @@ case class Sphere(
   proceduralScale: Float = 1.0f,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec("sphere")
 
@@ -143,8 +143,8 @@ case class Cube(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -186,8 +186,8 @@ case class Tetrahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -213,8 +213,8 @@ case class Octahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -240,8 +240,8 @@ case class Dodecahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -267,8 +267,8 @@ case class Icosahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -298,8 +298,8 @@ case class Cone(
   radius: Option[Float] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   require(radius.forall(_ > 0f), s"Radius must be positive, got ${radius.getOrElse(0f)}")
 
   def toObjectSpec: ObjectSpec =
@@ -330,8 +330,8 @@ case class Cylinder(
   radius: Option[Float] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   require(radius.forall(r => r > 0f && r.isFinite),
     s"Radius must be positive and finite, got ${radius.getOrElse(0f)}")
   require(p0.isDefined == p1.isDefined, "p0 and p1 go together: give both or neither")
@@ -370,8 +370,8 @@ case class Sponge(
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   ResourceLimits.levelLimitByObjectType.get(ObjectType.normalize(spongeType.objectTypeName)).foreach { limit =>
     require(level <= limit.max,
       s"${spongeType.objectTypeName} level $level exceeds hard maximum ${limit.max}")
@@ -446,8 +446,8 @@ case class Tesseract(
   scale: Option[Scale[4]] = None,
   colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -499,8 +499,8 @@ case class Hypercube(
   colouring: Option[Colouring] = None
 ) extends SceneObject:
   FieldConstraints.check("Hypercube", "dimension", dimension)
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   scale.foreach { factors =>
     require(
       factors.dimension == dimension,
@@ -568,8 +568,8 @@ case class HypercubeSponge(
       s"$dimension (an upper limit from the scene's triangle budget; " +
       "a scene is checked against the budget when it loads)"
   )
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   scale.foreach { factors =>
     require(
       factors.dimension == dimension,
@@ -621,8 +621,8 @@ case class Pentachoron(
   scale: Option[Scale[4]] = None,
   colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "pentachoron", projection = projection, edgeRadius = edgeRadius,
@@ -654,8 +654,8 @@ case class Hexadecachoron(
   scale: Option[Scale[4]] = None,
   colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "16-cell", projection = projection, edgeRadius = edgeRadius,
@@ -687,8 +687,8 @@ case class Icositetrachoron(
   scale: Option[Scale[4]] = None,
   colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "24-cell", projection = projection, edgeRadius = edgeRadius,
@@ -720,8 +720,8 @@ case class Hexacosichoron(
   scale: Option[Scale[4]] = None,
   colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "600-cell", projection = projection, edgeRadius = edgeRadius,
@@ -753,8 +753,8 @@ case class Hecatonicosachoron(
   scale: Option[Scale[4]] = None,
   colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
     "120-cell", projection = projection, edgeRadius = edgeRadius,
@@ -788,8 +788,8 @@ case class TesseractSponge(
   colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   require(
     level <= ResourceLimits.tesseractSpongeLevel.max,
     s"${TesseractSponge.ObjectTypeName} level $level exceeds hard maximum " +
@@ -869,7 +869,7 @@ case class PentachoronGasket(
   // 2026-10-14, menger#106).
   FieldConstraints.check("PentachoronGasket", "level", level)
   ProjectionRules.requireProjection4D("PentachoronGasket", projection)
-  require(size > 0f, s"Size must be positive, got $size")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -916,7 +916,7 @@ case class Menger4D(
   require(level >= 0f, s"Level must be non-negative, got $level")
   FieldConstraints.check("Menger4D", "level", level)
   ProjectionRules.requireProjection4D("Menger4D", projection)
-  require(size > 0f, s"Size must be positive, got $size")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -951,7 +951,7 @@ case class HexadecachoronGasket(
   require(level >= 0f, s"Level must be non-negative, got $level")
   FieldConstraints.check("HexadecachoronGasket", "level", level)
   ProjectionRules.requireProjection4D("HexadecachoronGasket", projection)
-  require(size > 0f, s"Size must be positive, got $size")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -1005,8 +1005,8 @@ case class ParametricSurface(
 ) extends SceneObject:
   FieldConstraints.check("ParametricSurface", "uSteps", uSteps)
   FieldConstraints.check("ParametricSurface", "vSteps", vSteps)
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   require(
     uSteps.toLong * vSteps.toLong <= ResourceLimits.parametricSurfaceMaxSamples,
     s"uSteps * vSteps ($uSteps x $vSteps = ${uSteps.toLong * vSteps.toLong}) exceeds hard " +

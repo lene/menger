@@ -765,3 +765,99 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     val spec = ObjectSpecParser.parse("type=cone:radius=0.3").fold(e => fail(e), identity)
     spec.radius shouldBe Some(0.3f)
     spec.cylinderRadius shouldBe None
+
+/** The CLI refuses what the DSL's constructors refuse (menger#142): a number that is not finite
+  * (`NaN` makes every `>` guard false, so `level=NaN` slipped past the level caps and the scene
+  * cost) or that is outside the range the DSL's range table gives its field. */
+class ObjectSpecParserRangeSuite extends AnyFlatSpec with Matchers:
+
+  private val NonFinite = List("NaN", "Infinity", "-Infinity")
+
+  private def parseFails(spec: String): String =
+    ObjectSpecParser.parse(spec) match
+      case Left(err) => err
+      case Right(_)  => fail(s"Expected Left for $spec")
+
+  private def everyNonFiniteValueFails(type_ : String, key: String, build: String => String)
+      : Unit =
+    for value <- NonFinite do
+      withClue(s"type=$type_:$key=$value: ") {
+        parseFails(s"type=$type_:${build(value)}") should include(key)
+      }
+
+  "ObjectSpecParser.parse" should "refuse a level that is not a number, whatever the type" in:
+    for objectType <- List("sphere", "sponge", "tesseract-sponge", "lsystem", "menger4d") do
+      everyNonFiniteValueFails(objectType, "level", v => s"level=$v")
+
+  it should "refuse a non-finite position, size, ior and dispersion" in:
+    everyNonFiniteValueFails("sphere", "pos", v => s"pos=$v,0,0")
+    everyNonFiniteValueFails("sphere", "pos", v => s"pos=0,0,$v")
+    everyNonFiniteValueFails("sphere", "size", v => s"size=$v")
+    everyNonFiniteValueFails("sphere", "ior", v => s"ior=$v")
+    everyNonFiniteValueFails("sphere", "dispersion", v => s"dispersion=$v")
+
+  it should "refuse a non-finite rotation" in:
+    for key <- List("rot-x", "rot-y", "rot-z") do
+      everyNonFiniteValueFails("sphere", key, v => s"$key=$v")
+
+  it should "refuse a non-finite material override" in:
+    for key <- List("roughness", "metallic", "specular", "emission", "film-thickness") do
+      everyNonFiniteValueFails("sphere", key, v => s"material=glass:$key=$v")
+
+  it should "refuse a non-finite 4D projection parameter" in:
+    for key <- List("eye-w", "screen-w", "rot-xw", "rot-yw", "rot-zw") do
+      everyNonFiniteValueFails("tesseract", key, v => s"$key=$v")
+
+  it should "refuse a non-finite edge parameter" in:
+    for key <- List("edge-radius", "edge-emission") do
+      everyNonFiniteValueFails("tesseract", key, v => s"$key=$v")
+
+  it should "refuse a non-finite cone, plane or procedural parameter" in:
+    everyNonFiniteValueFails("cone", "apex", v => s"apex=0,$v,0")
+    everyNonFiniteValueFails("cone", "base", v => s"base=0,$v,0")
+    everyNonFiniteValueFails("cone", "radius", v => s"radius=$v")
+    everyNonFiniteValueFails("plane", "normal", v => s"normal=0,$v,0")
+    everyNonFiniteValueFails("plane", "distance", v => s"distance=$v")
+    everyNonFiniteValueFails("plane", "checker-size", v => s"checker-size=$v")
+    everyNonFiniteValueFails("sphere", "proc-scale", v => s"proc-scale=$v")
+    everyNonFiniteValueFails("sphere", "uv-scale", v => s"uv-scale=$v")
+
+  it should "refuse a non-finite l-system angle and curve control point or radius" in:
+    everyNonFiniteValueFails("lsystem", "angle", v => s"angle=$v")
+    everyNonFiniteValueFails("curve", "control-points", v => s"control-points=0,0,0,$v,1,1")
+    everyNonFiniteValueFails("curve", "radius", v => s"control-points=0,0,0,1,1,1:radius=$v")
+
+  it should "refuse a size that is not positive" in:
+    for size <- List("0", "-1") do parseFails(s"type=sphere:size=$size") should include("size")
+
+  it should "refuse a level above the cap of the 4D IFS types" in:
+    val max = menger.dsl.ResourceLimits.ifs4dMaxLevel
+    for objectType <- List("menger4d", "sierpinski4d", "hexadecachoron4d") do
+      ObjectSpecParser.parse(s"type=$objectType:level=$max") shouldBe a[Right[?, ?]]
+      parseFails(s"type=$objectType:level=${max + 1}") should include("exceeds hard maximum")
+
+  it should "refuse an l-system level that truncates under the cap" in:
+    val max = menger.dsl.ResourceLimits.lsystemMaxIterations
+    parseFails(s"type=lsystem:level=${max + 0.5}") should include("exceeds hard maximum")
+
+  // The CLI and the DSL take their ranges from one table: every value the DSL's Material
+  // refuses, the CLI refuses, and the other way round.
+  it should "accept and refuse the same material values as the DSL" in:
+    val cases = List(
+      ("ior", "-0.5"), ("ior", "1.5"), ("roughness", "1.5"), ("roughness", "-0.1"),
+      ("roughness", "1"), ("metallic", "2"), ("metallic", "0"), ("specular", "-1"),
+      ("emission", "-1"), ("emission", "20"), ("film-thickness", "-5"), ("dispersion", "-1")
+    )
+    for (key, value) <- cases do
+      val cli = ObjectSpecParser.parse(s"type=sphere:material=glass:$key=$value")
+      val dsl = scala.util.Try(dslMaterial(key, value.toFloat))
+      withClue(s"$key=$value: ") { cli.isRight shouldBe dsl.isSuccess }
+
+  private def dslMaterial(key: String, value: Float): menger.dsl.Material = key match
+    case "ior"            => menger.dsl.Material(ior = value)
+    case "roughness"      => menger.dsl.Material(roughness = value)
+    case "metallic"       => menger.dsl.Material(metallic = value)
+    case "specular"       => menger.dsl.Material(specular = value)
+    case "emission"       => menger.dsl.Material(emission = value)
+    case "film-thickness" => menger.dsl.Material(filmThickness = value)
+    case _                => menger.dsl.Material(dispersion = value)
