@@ -213,6 +213,11 @@ Controls: **Left/Right** step `t` by one frame, **Shift+Left/Right** take larger
 **Space** plays/pauses, **Home/End** jump to the start/end of the range. `--frames`
 (default 100) sets the step size. `--preview` requires an animated scene.
 
+Add `--loop` and the preview starts playing and, after the last frame, restarts at `--start-t`
+instead of stopping. Every frame is still rendered (a slow frame slows the loop, it skips no
+frames). `--loop` needs `--preview` or `--playback every-frame`; the every-frame playback of a
+scene with `val durationSeconds` loops anyway.
+
 #### Included Animated Examples
 
 - **OrbitingSphere** — Chrome sphere orbiting the origin in the XZ plane. `t` maps to angle (radians); use `t` from 0 to 2π for a full orbit.

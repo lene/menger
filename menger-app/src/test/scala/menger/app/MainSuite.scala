@@ -163,6 +163,20 @@ class MainSuite extends AnyFlatSpec with Matchers:
     val opts = MengerCLIOptions(Seq("--scene", timedSceneFile(), "--t", "2"))
     Main.createEngine(opts) shouldBe a [InteractiveEngine]
 
+  "--preview" should "stop after the last frame by default and loop with --loop" in:
+    val plain = Main.createEngine(MengerCLIOptions(Seq("--scene", timedSceneFile(), "--preview")))
+    val looping = Main.createEngine(
+      MengerCLIOptions(Seq("--scene", timedSceneFile(), "--preview", "--loop")))
+    (plain, looping) match
+      case (p: PreviewEngine, l: PreviewEngine) =>
+        p.loop shouldBe false
+        l.loop shouldBe true
+      case other => fail(s"Expected PreviewEngines, got $other")
+
+  it should "take the lock when it loops, like the other open-ended playing windows" in:
+    val opts = MengerCLIOptions(Seq("--scene", timedSceneFile(), "--preview", "--loop"))
+    Main.shouldLock(Main.createEngine(opts), opts) shouldBe true
+
   // Review round 2: shouldLock, RenderLock.tryAcquire and refusedResultJson were each tested
   // in isolation and nothing composed them, so deleting Main's entire lock branch left every
   // test green. These pin the composition -- SA-AD-16's actual behaviour.

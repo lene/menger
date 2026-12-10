@@ -93,6 +93,27 @@ class TAnimationCLIOptionsSuite extends AnyFlatSpec with Matchers:
         "--animate", "frames=10:rot-y=0-360"
       ))
 
+  // menger#71 (F95): the preview restarts at --start-t after the last frame.
+  "--loop" should "be off by default" in:
+    SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--preview")).loop() shouldBe false
+
+  it should "be accepted with --preview" in:
+    SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--preview", "--loop")).loop() shouldBe true
+
+  it should "be accepted with --playback every-frame" in:
+    val opts = SafeMengerCLIOptions(
+      Seq("--scene", "glass-sphere", "--playback", "every-frame", "--loop"))
+    opts.loop() shouldBe true
+
+  it should "be rejected without --preview or --playback every-frame, naming both" in:
+    val e = the[ScallopException] thrownBy
+      SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--loop"))
+    e.getMessage should (include("--loop") and include("--preview") and include("every-frame"))
+
+  it should "be rejected with the default real-time playback" in:
+    an[ScallopException] should be thrownBy
+      SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--playback", "realtime", "--loop"))
+
   "--start-t and --end-t" should "have defaults of 0 and 1" in:
     val opts = SafeMengerCLIOptions(Seq(
       "--scene", "glass-sphere",

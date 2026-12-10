@@ -44,6 +44,8 @@ trait CliValidation:
   protected def endT: ScallopOption[Float]
   protected def tFrames: ScallopOption[Int]
   protected def preview: ScallopOption[Boolean]
+  protected def playback: ScallopOption[String]
+  protected def loop: ScallopOption[Boolean]
   protected def video: ScallopOption[String]
   protected def videoQuality: ScallopOption[Int]
   protected def keepFrames: ScallopOption[Boolean]
@@ -211,6 +213,14 @@ trait CliValidation:
         sn match
           case Some(name) if name.contains("%") => Right(())
           case _ => Left("--frames requires --save-name containing '%' for frame numbering (e.g., frame_%04d.png)")
+      else Right(())
+    }
+
+    // --loop restarts a playing animation window: the preview, or the every-frame playback
+    validateOpt(loop, preview, playback) { (lp, pv, pb) =>
+      val everyFrame = pb.contains(MengerCLIOptions.EveryFramePlayback)
+      if lp.contains(true) && !pv.contains(true) && !everyFrame then
+        Left("--loop requires --preview or --playback every-frame")
       else Right(())
     }
 

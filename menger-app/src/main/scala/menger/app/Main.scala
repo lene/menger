@@ -89,7 +89,7 @@ object Main:
     rendering match
       case _: InteractiveEngine => !opts.headless()
       // A real-time looping preview is an open-ended window session too, not a batch render.
-      case p: PreviewEngine if p.realtime || p.everyFrame => !opts.headless()
+      case p: PreviewEngine if p.realtime || p.everyFrame || p.loop => !opts.headless()
       case _ => false
 
   /** A run that opens a window for the user rather than rendering a fixed set of frames or a
@@ -323,7 +323,9 @@ object Main:
           denoiseModeOverride = cliDenoiseOverride(opts),
           ambientOverride = opts.ambient.toOption,
           userSetMaxInstances = opts.userSetMaxInstances,
-          watchScenePath = sceneFileToWatch(opts, sceneName)
+          watchScenePath = sceneFileToWatch(opts, sceneName),
+          idlePause       = opts.idlePauseSeconds().toDouble,
+          loop            = opts.loop()
         )
 
       case Right(LoadedScene.Animated(fn)) if opts.tFrames.isSupplied =>
@@ -365,7 +367,7 @@ object Main:
         // The scene declares its duration in seconds: play it looping, in real time or (with
         // `--playback every-frame`) rendering every frame -- what the scene agent's render
         // window needs to show an animation at all.
-        val everyFrame = opts.playback() == "every-frame"
+        val everyFrame = opts.playback() == MengerCLIOptions.EveryFramePlayback
         val duration = animated.duration.getOrElse(0f)
         PreviewEngine(
           initialSceneFunction = fn,

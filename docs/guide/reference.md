@@ -139,6 +139,7 @@ with `Error: SceneConfig must provide objectSpecs`.
 -e, --end-t <f>              End of t range (default: 1)
     --frames <n>             Number of frames (needs --save-name with %)
     --preview                Interactive scrubbing: Left/Right, Shift+Left/Right, Space, Home/End
+    --loop                   With --preview: play and restart at --start-t after the last frame
 ```
 All of these require `--scene` with an animated scene and are mutually exclusive with `--animate`.
 

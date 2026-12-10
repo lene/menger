@@ -36,6 +36,11 @@ trait WithPreview extends RenderEngine with LazyLogging:
     * but never faster than real time, and the loop restarts at the end. Starts playing. */
   protected def everyFrame: Boolean = false
 
+  /** `--preview --loop` (menger#71, F95): the frame-by-frame playback restarts at the start
+    * after the last frame instead of stopping there, and starts playing. The every-frame and
+    * real-time playbacks always loop. */
+  protected def loop: Boolean = false
+
   /** Seconds without input or reload after which a playing window pauses itself, so a window
     * left open does not hold the GPU (menger#75); 0 disables. */
   protected def idlePauseSeconds: Double = 600.0
@@ -229,7 +234,7 @@ trait WithPreview extends RenderEngine with LazyLogging:
     IblSetup.applySceneIBL(renderer, firstFrameConfigs)
     GdxRuntime.setContinuousRendering(false)
     updateTitle()
-    if playingClockMode then togglePlay()
+    if playingClockMode || loop then togglePlay()
 
   abstract override def render(): Unit =
     GdxRuntime.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT)
@@ -267,7 +272,8 @@ trait WithPreview extends RenderEngine with LazyLogging:
         needsRender.set(true)
       }
     else if isPlaying.get() then
-      val (next, finished) = WithPreview.nextStepped(currentT.get(), tStep, startT, endT)
+      val (next, finished) =
+        WithPreview.nextStepped(currentT.get(), tStep, startT, endT, loop)
       currentT.set(next)
       if finished then togglePlay()
       updateTitle()
@@ -468,10 +474,14 @@ object WithPreview:
     if step > 0.0 then math.ceil((endT - startT) / step - GridTolerance).toInt else 0
 
   /** The next frame of the playback that stops at the end: the frame after the one `t` is
-    * nearest to, and whether that is the end (then `endT`). */
-  def nextStepped(t: Double, step: Double, startT: Double, endT: Double): (Double, Boolean) =
+    * nearest to, and whether that is the end (then `endT`). With `loop`, the end is shown like
+    * any frame, the tick after it wraps to `startT`, and the playback never finishes. */
+  def nextStepped(
+    t: Double, step: Double, startT: Double, endT: Double, loop: Boolean = false
+  ): (Double, Boolean) =
     val next = frameIndexAt(t, startT, step) + 1
-    if next >= endIndex(startT, endT, step) then (endT, true)
+    if loop && t >= endT then (startT, false)
+    else if next >= endIndex(startT, endT, step) then (endT, !loop)
     else (tAtFrame(next, startT, step), false)
 
   /** The playhead after a tick of the real-time playback: t, and the scene time skipped since

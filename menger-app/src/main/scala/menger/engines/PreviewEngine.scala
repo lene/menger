@@ -42,7 +42,9 @@ class PreviewEngine(
   // Every-frame looping playback instead of real time (`--playback every-frame`, session 4,
   // F95), and the idle pause (menger#75).
   override val everyFrame: Boolean = false,
-  idlePause: Double = 600.0
+  idlePause: Double = 600.0,
+  // `--preview --loop` (menger#71): restart at the start after the last frame.
+  override val loop: Boolean = false
 )(using ProfilingConfig)
     extends BaseEngine(executionConfig.maxInstances)
     with WithPreview

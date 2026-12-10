@@ -39,6 +39,15 @@
 
 ### Added
 
+- `--preview --loop` (lene/menger#71, usability finding F95; name decided by user 2026-12-09:
+  "--preview --loop"): the frame-by-frame preview starts playing and, after the last frame,
+  restarts at `--start-t` instead of stopping, rendering every frame (a slow frame slows the loop,
+  it skips no scene time). The playhead derives from the frame index, which the loop wraps. The
+  window locks the GPU like the other playing windows. `--loop` without `--preview` or `--playback
+  every-frame` fails naming both; with `--playback every-frame`, which already looped (the scene
+  agent's window), it changes nothing. The real-time mode already says in the title when it
+  skipped scene time ("behind real time: N s skipped", "slow: last frame N s"). A preview now
+  honours `--idle-pause-seconds`, which it ignored.
 - `Caustics.intensity` and `--caustics-intensity` (lene/menger#66; usability finding F69: "make
   the caustics 5 times more intense" was answered with the photon count). The factor, default
   1.0 (today's look) and in (0, 100], multiplies the caustic radiance before tone mapping (the

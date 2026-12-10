@@ -36,6 +36,9 @@ final class MengerExitException(val code: Int, message: String)
     extends RuntimeException(message)
 
 object MengerCLIOptions:
+  val RealtimePlayback = "realtime"
+  val EveryFramePlayback = "every-frame"
+
   /** Sane default under the system temp directory (never hardcoded to a project-relative
     * path, per the Consistency Conventions rule that injected paths must not be discovered
     * or assumed) -- always resolves to a directory that already exists, so a fresh/default
@@ -257,11 +260,18 @@ class MengerCLIOptions(arguments: Seq[String])
   )
 
   val playback: ScallopOption[String] = opt[String](
-    name = "playback", required = false, default = Some("realtime"), group = tAnimationGroup,
-    validate = Set("realtime", "every-frame").contains,
+    name = "playback", required = false, default = Some(MengerCLIOptions.RealtimePlayback),
+    group = tAnimationGroup,
+    validate = Set(MengerCLIOptions.RealtimePlayback, MengerCLIOptions.EveryFramePlayback).contains,
     descr = "How a scene with val durationSeconds plays in the window: realtime (scene time " +
       "follows the clock and skips frames when rendering is slow) or every-frame (every frame " +
       "is rendered at 25 steps per second at most, slow frames slow the playback, loops)"
+  )
+  val loop: ScallopOption[Boolean] = opt[Boolean](
+    name = "loop", required = false, default = Some(false), group = tAnimationGroup,
+    descr = "With --preview: play the animation from the start and restart at --start-t after " +
+      "the last frame instead of stopping. With --playback every-frame, which always loops, " +
+      "it changes nothing"
   )
   val idlePauseSeconds: ScallopOption[Float] = opt[Float](
     name = "idle-pause-seconds", required = false, default = Some(600f), group = tAnimationGroup,

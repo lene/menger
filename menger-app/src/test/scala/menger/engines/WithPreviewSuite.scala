@@ -69,6 +69,32 @@ class WithPreviewSuite extends AnyFlatSpec with Matchers:
     visited.size shouldBe 100
     visited.last._1 shouldBe (9.9 +- 1e-12)
 
+  // menger#71 (F95): --preview --loop restarts at --start-t after the last frame, instead of
+  // stopping there.
+  it should "stay on the last frame and finish when it is already there, without loop" in:
+    WithPreview.nextStepped(1.0, 0.1, 0.0, 1.0) shouldBe (1.0, true)
+
+  it should "show the last frame, then wrap to the start, with loop" in:
+    val frameStep = 0.1
+    WithPreview.nextStepped(0.9, frameStep, 0.0, 1.0, loop = true) shouldBe (1.0, false)
+    WithPreview.nextStepped(1.0, frameStep, 0.0, 1.0, loop = true) shouldBe (0.0, false)
+
+  it should "wrap to a non-zero start with loop" in:
+    WithPreview.nextStepped(7.0, 0.5, 5.0, 7.0, loop = true) shouldBe (5.0, false)
+
+  it should "step as before inside the range with loop" in:
+    WithPreview.nextStepped(0.0, 0.1, 0.0, 1.0, loop = true) shouldBe (0.1, false)
+
+  it should "visit every frame once per round and never finish with loop" in:
+    val (start, end, frameStep) = (0.0, 10.0, 0.1)
+    val times = Iterator.iterate((start, false))((t, _) =>
+      WithPreview.nextStepped(t, frameStep, start, end, loop = true))
+    val twoRounds = times.drop(1).take(202).toList
+    twoRounds.exists(_._2) shouldBe false
+    twoRounds(99)._1 shouldBe end
+    twoRounds(100)._1 shouldBe start
+    twoRounds(200)._1 shouldBe (end +- 1e-12)
+
   "WithPreview.frameIndexAt" should "name the frame a time is nearest to" in:
     WithPreview.frameIndexAt(0.26, 0.0, 0.1) shouldBe 3
     WithPreview.frameIndexAt(5.0, 5.0, 0.1) shouldBe 0
