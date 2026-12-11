@@ -169,6 +169,36 @@ window_output_is_capped() {
   else fail "run-render-window.sh passed back ${#err} bytes of stderr (cap $OUTPUT_LIMIT)"; fi
 }
 
+# window_events_are_split: the window's stdout is split line by line while it runs: a marked line
+# goes, without the marker, to the events file, every other line passes on, a marked line the cap
+# cut off (no closing brace) is dropped (menger#78: the scene's directory is read-only, the window
+# prints its events instead of writing them).
+window_events_are_split() {
+  local dir="$TMP/events-split" seen m="menger-window-event "
+  mkdir -p "$dir"; : > "$dir/events.jsonl"
+  ( . "$HERE/output-cap.sh"
+    { printf '%s\n' 'log line one' "$m"'{"kind":"up"}'; sleep 3
+      printf '%s\n' "$m"'{"kind":"first_frame"}' "${m}"'{"kind":"cut' 'log line two'
+      printf '%s' 'last, unterminated'; } | split_window_events "$dir/events.jsonl" \
+      > "$dir/passed" ) &
+  local runner=$!
+  sleep 1.5
+  seen="$(cat "$dir/events.jsonl" "$dir/passed")"
+  if [[ "$seen" == *'{"kind":"up"}'* && "$seen" == *'log line one'* ]]
+  then ok "window events: reach their file and the log while the window still runs"
+  else fail "window events: held back until the window ends (seen after 1.5 s: '$seen')"; fi
+  wait "$runner"
+  if [ "$(cat "$dir/events.jsonl")" = '{"kind":"up"}
+{"kind":"first_frame"}' ]
+  then ok "window events: the file holds the marked lines, stripped, whole ones only"
+  else fail "window events: the file holds '$(cat "$dir/events.jsonl")'"; fi
+  if [ "$(cat "$dir/passed")" = 'log line one
+log line two
+last, unterminated' ]
+  then ok "window events: every other line, the unterminated last one too, is passed on"
+  else fail "window events: passed on '$(cat "$dir/passed")'"; fi
+}
+
 # refuses_render_args <label> <window wrapper arguments...>: the tagged `refused` result, exit 2,
 # and neither an X server nor a container started (the host X server is sized from these values).
 refuses_render_args() {
@@ -646,6 +676,7 @@ EOF
     collector_copies_only_regular_files
     render_lock_follows_the_app
     window_output_is_capped
+    window_events_are_split
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
       >/dev/null 2>&1
@@ -674,7 +705,7 @@ EOF
     local tmpfs_options="rw,noexec,nosuid,nodev,size=$tmpfs_size,nr_inodes=100000,mode=0700"
     require_args "run-render-window.sh" "$TMP/window.args" \
       "--tmpfs $export_dir:$tmpfs_options,uid=$(id -u),gid=$(id -g)" \
-      "-e MENGER_WINDOW_STATE_FILE=/tmp/.window-state.json"
+      "-e MENGER_WINDOW_STATE_FILE=/tmp/.window-state.json" "-e MENGER_WINDOW_EVENTS_STDOUT=1"
     if grep -q "target=$export_dir" "$TMP/window.args"
     then fail "run-render-window.sh mounts export/ from the host"
     else ok "run-render-window.sh has no host mount for export/"; fi
@@ -778,6 +809,41 @@ window_state_reaches_the_scene_directory() {
      python3 -c 'import json,sys; assert "cameraEye" in json.load(open(sys.argv[1]))' "$state"
   then ok "render window: its state file is copied next to the scene"
   else fail "render window: no valid state file next to the scene ($state)"; fi
+}
+
+# wait_for_event <events-file> <pattern> <seconds>: until a line of the file matches, or the time is
+# up; whether one does.
+wait_for_event() {
+  local file="$1" pattern="$2" end=$((SECONDS + $3))
+  while [ "$SECONDS" -lt "$end" ]; do
+    grep -q -- "$pattern" "$file" 2>/dev/null && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+# window_events_reach_the_host <scene>: the window cannot write into its read-only scene directory,
+# so its `up` and `first_frame`, and the `reloaded` for a scene edit with the hash of the new source,
+# come out through its stdout and the launcher writes them next to the scene (menger#78, msa#64).
+window_events_reach_the_host() {
+  local scene="$1" events="$1.events.jsonl" launcher sha
+  MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" setsid "$HERE/run-render-window.sh" --scene "$scene" \
+    --width 320 --height 240 > "$TMP/events-window.out" 2> "$TMP/events-window.err" &
+  launcher=$!
+  if wait_for_event "$events" '"kind":"first_frame"' 300 && grep -q '"kind":"up"' "$events"
+  then ok "render window: its up and first_frame events reach the host's events file"
+  else fail "render window: no up and first_frame in $events: $(cat "$events" 2>/dev/null)"; fi
+  printf '%s\n' '// edited while the window runs' >> "$scene"
+  sha="$(sha256sum "$scene" | cut -d' ' -f1)"
+  if wait_for_event "$events" "\"kind\":\"reloaded\".*\"sceneSha256\":\"$sha\"" 90
+  then ok "render window: an edit of the scene produces reloaded with its sceneSha256"
+  else fail "render window: no reloaded for $sha in $events: $(tail -3 "$events" 2>/dev/null)"; fi
+  if grep -q "menger-window-event" "$TMP/events-window.out" "$TMP/events-window.err"
+  then fail "render window: an event line was passed on instead of being split off"
+  else ok "render window: the event lines are not passed on to the caller"; fi
+  kill -TERM "$launcher" 2>/dev/null
+  wait "$launcher" 2>/dev/null || true
+  nothing_left "render window: events"
 }
 
 # window_draws_a_frame <scene>: the window, under --ipc none, shows a rendered frame. The nested
@@ -1183,6 +1249,9 @@ live() {
       '    objects = List(Sphere()), lights = List(Directional((1f, -1f, -1f))))' \
       > "$TMP/session/window/sphere.scala"
     window_draws_a_frame "$TMP/session/window/sphere.scala"
+    mkdir -p "$TMP/session/events"
+    cp "$TMP/session/window/sphere.scala" "$TMP/session/events/current.scala"
+    window_events_reach_the_host "$TMP/session/events/current.scala"
     window_resource_bounds_hold
   else
     echo "NOT CHECKED - render window: no X display reachable (DISPLAY='${DISPLAY:-}')"

@@ -564,6 +564,16 @@
 
 ### Fixed
 
+- The contained render window's life-cycle events reach the scene agent again (lene/menger#78,
+  lene/menger-scene-agent#64). With the scene directory read-only, the window could no longer write
+  `<scene file>.events.jsonl`, and `up`, `first_frame`, `reloaded` and the rest were lost silently.
+  A window started with `MENGER_WINDOW_EVENTS_STDOUT=1` (new environment variable of the app; the
+  launcher sets it) prints each event as `menger-window-event <JSON>` on stdout, and
+  `run-render-window.sh` writes those lines, without the marker, to the host's events file as they
+  arrive and passes every other line on. The file is bounded by the stdout cap
+  (`MENGER_OUTPUT_LIMIT_BYTES`, 16 MiB). Without the variable, the window writes the file as before.
+  `contracts/process-result.json` describes the transport (additive).
+
 - A DSL `LSystem` builds and is priced by its own axiom and rules (lene/menger#214). Its
   `toObjectSpec` kept only the iteration count, so the build and the scene budget used the tree
   preset whatever the scene said, so a DSL `LSystem` of another preset (`LSystem.preset("bush")`)

@@ -45,3 +45,25 @@ run_capped() {
   wait "$out_pid" "$err_pid" || true
   return "$status"
 }
+
+# The line prefix with which the window (WindowEvents.Marker, menger-app) prints each of its
+# events on stdout when MENGER_WINDOW_EVENTS_STDOUT=1: it cannot write them next to its scene.
+WINDOW_EVENT_MARKER="menger-window-event "
+
+# split_window_events <events-file>: stdin to stdout, line by line and unbuffered (the window runs
+# for hours and the scene agent polls the file), except that a line with the marker is written,
+# without it, to the end of <events-file> instead. What reaches it has passed capped_copy, so the
+# events file is bounded by the stdout cap with everything else the window prints. A marked line
+# that does not end in `}` is one the cap cut off: dropped, so the file holds whole JSON lines only.
+# GNU sed's -u flushes each line and each `w` (mawk, the usual awk, holds a pipe's input back).
+split_window_events() {
+  sed -u -n \
+    -e "/^$WINDOW_EVENT_MARKER/{" \
+    -e '/}$/{' \
+    -e "s/^$WINDOW_EVENT_MARKER//" \
+    -e "w $1" \
+    -e '}' \
+    -e 'd' \
+    -e '}' \
+    -e 'p'
+}

@@ -28,7 +28,7 @@ trait LiveReload extends LazyLogging:
   protected def eventsFor: Option[File]
 
   private lazy val events: Option[WindowEvents] =
-    eventsFor.map(f => WindowEvents(WindowEvents.pathFor(f)))
+    eventsFor.map(f => WindowEvents(WindowEvents.pathFor(f), WindowEvents.stdoutRequested()))
 
   private def emit(
     kind: WindowEvents.Kind, detail: String, sceneSha256: String = "",

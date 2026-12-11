@@ -5,10 +5,9 @@
 #
 # A drop-in for menger-app's launcher: the same arguments, `--scene <file>` required. Adds what a
 # window needs and nothing more: the GPU (CDI), a nested X display of its own (Xephyr, below)
-# with a cookie for it only, and the scene's own directory read-write at its host path (the agent replaces
-# `current.scala` atomically, and the window writes `current.scala.window-state.json` next to it,
-# so a single-file mount would go stale). Point the scene there from a directory holding nothing
-# else -- the agent uses `<session>/window/`.
+# with a cookie for it only, and the scene's own directory, read-only, at its host path (the agent
+# replaces `current.scala` atomically, so a single-file mount would go stale). Point the scene
+# there from a directory holding nothing else -- the agent uses `<session>/window/`.
 #
 # Environment:
 #   MENGER_RENDER_IMAGE                image (default menger-render-window:latest, see build.sh)
@@ -37,6 +36,17 @@
 # TERM, INT or HUP (the copy comes first, then the container is stopped). The window's state file,
 # which used to sit next to the scene, is read from the container every second and written there
 # by this launcher.
+#
+# The window's events (`<scene file>.events.jsonl`, contracts/process-result.json windowEvents)
+# cannot be written by the window into that read-only directory. It is started with
+# MENGER_WINDOW_EVENTS_STDOUT=1 and prints each event on stdout as a line with the marker
+# `menger-window-event ` before the JSON. The launcher splits its stdout (split_window_events,
+# output-cap.sh): marked lines, stripped of the marker, go to `<scene file>.events.jsonl` on the
+# host, written by this launcher, every other line is passed on as before. The file is created
+# empty (or emptied) at launch, as the window used to, and written line by line while the window
+# runs. It is bounded by the stdout cap (MENGER_OUTPUT_LIMIT_BYTES, 16 MiB), shared with
+# everything else the window prints: past it no more events arrive, and a line the cap cut is
+# dropped. The container still writes nothing to the host but that stream and the export copy.
 #
 # The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
 # `$XDG_RUNTIME_DIR/menger-render-<user>.lock` (mode 0600), the app's own default lock file
@@ -188,7 +198,7 @@ fi
 
 work="$(mktemp -d)"
 name="menger-render-window-$$-$(date +%s)"
-xserver_pid="" title_pid="" collect_pid="" reaper_pid=""
+xserver_pid="" title_pid="" collect_pid="" reaper_pid="" splitter_pid=""
 cleanup() {
   trap '' TERM INT HUP   # a second signal does not cut the copy of the user's exports short
   [ -z "$collect_pid" ] || copy_on_signal "$name" "$collect_pid"
@@ -198,6 +208,7 @@ cleanup() {
   [ -z "$title_pid" ] || kill "$title_pid" 2>/dev/null || true
   [ -z "$collect_pid" ] || kill "$collect_pid" 2>/dev/null || true
   [ -z "$reaper_pid" ] || kill "$reaper_pid" 2>/dev/null || true
+  [ -z "$splitter_pid" ] || kill "$splitter_pid" 2>/dev/null || true
   [ -z "$xserver_pid" ] || kill "$xserver_pid" 2>/dev/null || true
   rm -rf "$work"
 }
@@ -270,12 +281,21 @@ mounts=(
 [ -z "${MENGER_TEXTURE_DIR:-}" ] \
   || mounts+=(--mount "type=bind,source=$MENGER_TEXTURE_DIR,target=$MENGER_TEXTURE_DIR,readonly")
 
+# The events file, created or emptied here before the window can write to it. Refused when it is a
+# link: the launcher writes it, and a link in the (agent-writable) directory could point anywhere.
+events_file="$scene_real.events.jsonl"
+[ ! -L "$events_file" ] || refuse "render window: the events file may not be a symlink: $events_file"
+: > "$events_file" 2>/dev/null || refuse "render window: cannot create the events file $events_file"
+mkfifo "$work/events"
+split_window_events "$events_file" < "$work/events" 9>&- &
+splitter_pid=$!
+
 window_entry "${container_args[@]}"   # WINDOW_ENTRY: the app, started after the cache is copied
 
 # Containment: as run-sandboxed.sh (no network, no capabilities, immutable root, bounded
 # resources, never pull; CONTAINMENT, attestation.sh), plus the GPU and the display the window
 # exists for. What the window prints passes through a cap (output-cap.sh).
-run_capped "$work" - docker run --rm --name "$name" \
+run_capped "$work" "$work/events" docker run --rm --name "$name" \
   "${CONTAINMENT[@]}" \
   --device nvidia.com/gpu=all \
   `# no SysV/POSIX shared memory shared with anyone; MIT-SHM is not needed by GLFW/GLX` \
@@ -286,6 +306,8 @@ run_capped "$work" - docker run --rm --name "$name" \
   `# (output-bound.sh)` \
   --tmpfs "$(output_tmpfs)" \
   -e MENGER_WINDOW_STATE_FILE="$WINDOW_STATE_PATH" \
+  `# the events go to stdout, marked: the scene's directory is read-only (see the header)` \
+  -e MENGER_WINDOW_EVENTS_STDOUT=1 \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
   `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was` \
@@ -306,4 +328,5 @@ collect_pid=$!
 status=0
 wait "$docker_pid" || status=$?
 wait "$collect_pid" || true
+wait "$splitter_pid" || true
 exit "$status"

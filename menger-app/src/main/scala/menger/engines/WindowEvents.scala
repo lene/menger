@@ -1,6 +1,7 @@
 package menger.engines
 
 import java.io.File
+import java.io.PrintStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
@@ -39,6 +40,18 @@ object WindowEvents:
 
   def pathFor(sceneFile: File): File = new File(sceneFile.getPath + ".events.jsonl")
 
+  /** A contained window cannot write next to its scene (its directory is mounted read-only,
+    * menger#78), so its launcher sets this variable to `1`: each event is then one line on stdout,
+    * `Marker` followed by the JSON, which the launcher writes to the file for it. */
+  val StdoutVariable = "MENGER_WINDOW_EVENTS_STDOUT"
+
+  val Marker = "menger-window-event "
+
+  def stdoutRequested(variable: Option[String] = sys.env.get(StdoutVariable)): Boolean =
+    variable.contains("1")
+
+  def markedLine(json: String): String = Marker + json
+
   def line(
     kind: Kind, detail: String, now: Instant = Instant.now(),
     sceneSha256: String = "", firstFrameFollows: Boolean = false
@@ -53,19 +66,31 @@ object WindowEvents:
       .map(bytes => sha256.digest(bytes).map("%02x".format(_)).mkString)
       .getOrElse("")
 
-/** Appends events to one file. Never throws: a failed write only loses that event, the window
-  * goes on. Truncated when created, so one launch's events are one file. */
-final class WindowEvents(target: File):
-  Try(Files.write(target.toPath, Array.emptyByteArray))
+/** Appends events to one file, or, with `toStdout`, writes each as a marked line to `out` and
+  * leaves the file alone. Never throws: a failed write only loses that event, the window goes on.
+  * The file is truncated when created, so one launch's events are one file. */
+final class WindowEvents(
+  target: File,
+  toStdout: Boolean = false,
+  out: PrintStream = System.out
+):
+  if !toStdout then Try(Files.write(target.toPath, Array.emptyByteArray))
 
   def emit(
     kind: WindowEvents.Kind, detail: String = "", sceneSha256: String = "",
     firstFrameFollows: Boolean = false
   ): Unit = synchronized {
-    val _ = Try(Files.write(
-      target.toPath,
-      (WindowEvents.line(kind, detail, sceneSha256 = sceneSha256,
-        firstFrameFollows = firstFrameFollows) + "\n").getBytes(StandardCharsets.UTF_8),
-      StandardOpenOption.CREATE, StandardOpenOption.APPEND
-    ))
+    val json = WindowEvents.line(
+      kind, detail, sceneSha256 = sceneSha256, firstFrameFollows = firstFrameFollows)
+    val _ = Try(if toStdout then writeMarked(json) else append(json))
   }
+
+  private def writeMarked(json: String): Unit =
+    out.print(WindowEvents.markedLine(json) + "\n")
+    out.flush()
+
+  private def append(json: String): Unit =
+    val _ = Files.write(
+      target.toPath, (json + "\n").getBytes(StandardCharsets.UTF_8),
+      StandardOpenOption.CREATE, StandardOpenOption.APPEND
+    )

@@ -46,6 +46,47 @@ class WindowEventsSuite extends AnyFlatSpec with Matchers:
 
     up("firstFrameFollows").bool shouldBe true
 
+  // menger#78: a contained window's scene directory is read-only, so its launcher asks for the
+  // events on stdout, marked, and writes them to the file next to the scene itself.
+  "WindowEvents.markedLine" should "be the marker, one space, and the JSON line" in:
+    val json = WindowEvents.line(WindowEvents.Kind.Up, "", now, firstFrameFollows = true)
+
+    WindowEvents.markedLine(json) shouldBe s"menger-window-event $json"
+
+  "WindowEvents.stdoutRequested" should "be set by the variable being 1, and only then" in:
+    List(Some("1"), Some("0"), Some(""), Some("true"), None).map(v =>
+      WindowEvents.stdoutRequested(v)) shouldBe List(true, false, false, false, false)
+
+  "WindowEvents with stdout requested" should "print each event as a marked line, no file" in:
+    val scene = File.createTempFile("window", ".scala")
+    scene.deleteOnExit()
+    val captured = java.io.ByteArrayOutputStream()
+    val events = WindowEvents(
+      WindowEvents.pathFor(scene), toStdout = true, java.io.PrintStream(captured, true))
+
+    events.emit(WindowEvents.Kind.Reloaded, "1 object(s)", sceneSha256 = "abc")
+    events.emit(WindowEvents.Kind.FirstFrame)
+
+    val lines = captured.toString(StandardCharsets.UTF_8).linesIterator.toList
+    (lines.map(_.startsWith(WindowEvents.Marker)),
+      lines.map(l => parsed(l.stripPrefix(WindowEvents.Marker))("kind").str),
+      Files.exists(WindowEvents.pathFor(scene).toPath)) shouldBe
+        ((List(true, true), List("reloaded", "first_frame"), false))
+
+  "WindowEvents without it" should "write the file and print nothing" in:
+    val scene = File.createTempFile("window", ".scala")
+    scene.deleteOnExit()
+    val captured = java.io.ByteArrayOutputStream()
+    val events = WindowEvents(
+      WindowEvents.pathFor(scene), out = java.io.PrintStream(captured, true))
+    WindowEvents.pathFor(scene).deleteOnExit()
+
+    events.emit(WindowEvents.Kind.Up, "", firstFrameFollows = true)
+
+    val written = Files.readAllLines(WindowEvents.pathFor(scene).toPath).toArray.toList
+    (captured.size, written.size, parsed(written.head.toString)("kind").str) shouldBe
+      ((0, 1, "up"))
+
   "WindowEvents.sha256Of" should "be the hex SHA-256 of the file's bytes" in:
     val file = File.createTempFile("scene", ".scala")
     file.deleteOnExit()
