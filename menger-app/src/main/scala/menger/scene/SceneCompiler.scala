@@ -89,9 +89,10 @@ enum SceneVocabulary:
   case Unchecked, Enforced
 
 object SceneVocabulary:
-  /** Set to `off` by the operator of a validator that must run scenes which are not meant to
-    * pass, the hostile ones the sandbox's own tests feed it (`docker/scene-validator/hostile`).
-    * A scene cannot set it: the validator's environment is not the scene's to choose. */
+  /** The container's validator reads it; `run-sandboxed.sh` sets it to `on` or `off` on every run
+    * and `off` only for its test-only flag (the hostile scenes of the sandbox's own tests,
+    * `docker/scene-validator/hostile`), so the caller's environment never reaches it. A scene
+    * cannot set it: the validator's environment is not the scene's to choose. */
   val SwitchVariable = "MENGER_SCENE_VOCABULARY"
   private val Off = "off"
 

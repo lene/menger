@@ -11,6 +11,7 @@ usage() {
   cat >&2 <<'USAGE'
 Usage: run-sandboxed.sh <scene-file.scala> [--image <tag>] [--expect-dsl-revision <hex>]
        run-sandboxed.sh --attest [--image <tag>]
+       (the sandbox's own tests only: --test-only-no-vocabulary, after either form)
 
 Runs `menger.tools.SceneValidator` against <scene-file.scala> inside the SA-AD-18 sandbox.
 
@@ -21,8 +22,17 @@ Runs `menger.tools.SceneValidator` against <scene-file.scala> inside the SA-AD-1
                      the image's must be the same build (usability review 2026-10, F99).
 
 --attest prints one JSON line saying how this script runs its container (sandbox, network,
-root file system, image, image digest) and starts nothing: the scene agent asserts it instead of
-trusting the script's name (menger-scene-agent#58; contracts/process-result.json, launcherAttestation).
+root file system, image, image digest, and `scene_vocabulary`: "on" or "off") and starts nothing:
+the scene agent asserts it instead of trusting the script's name (menger-scene-agent#58;
+contracts/process-result.json, launcherAttestation).
+
+--test-only-no-vocabulary  TEST ONLY, never for a scene an agent wrote: turns off the validator's
+                     compile-time check of the symbols a scene references (menger#135), so that the
+                     hostile scenes of the sandbox's own tests (docker/scene-validator/hostile)
+                     reach the container they test. Warns on stderr; `--attest` reports
+                     `scene_vocabulary: off`. The validator inside the container reads
+                     MENGER_SCENE_VOCABULARY, which this script sets to on or off on every run:
+                     a variable in the caller's environment is not passed on.
 
 Prints SceneValidator's tagged JSON result (ok | compile-errors | lint-findings | refused) to
 stdout. Exit codes mirror the validator's own: 0 for `ok`, 1 for a scene defect
@@ -86,14 +96,30 @@ CONTAINMENT+=(
 )
 IMAGE_TAG="menger-scene-validator:latest"
 
+# The compile-time check of the symbols a scene references (menger#135) is on, and the container
+# is always told so explicitly, so that nothing the caller's environment or the image sets can
+# change it: the variable the container reads is set from here and from nowhere else. The only way
+# to turn it off is the flag below, which the sandbox's own tests pass (hostile scenes must reach
+# the container to be contained) and nothing else does; it warns on stderr and `--attest` reports it.
+SCENE_VOCABULARY=on
+TEST_ONLY_NO_VOCABULARY=--test-only-no-vocabulary
+
+turn_vocabulary_off() {
+  SCENE_VOCABULARY=off
+  echo "WARNING: $TEST_ONLY_NO_VOCABULARY: the scene vocabulary check is OFF; for the sandbox's own tests only" >&2
+}
+
 # `--attest`: say how the container below is run (the very CONTAINMENT array), start nothing.
 if [ "${1:-}" = "--attest" ]; then
   shift
-  case "$*" in
-    "") ;;
-    "--image "?*) IMAGE_TAG="$2" ;;
-    *) echo "--attest takes only --image <tag>" >&2; usage ;;
-  esac
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --image) IMAGE_TAG="${2:?--image needs a tag}"; shift 2 ;;
+      "$TEST_ONLY_NO_VOCABULARY") turn_vocabulary_off; shift ;;
+      *) echo "--attest takes only --image <tag> and $TEST_ONLY_NO_VOCABULARY" >&2; usage ;;
+    esac
+  done
+  ATTESTATION_EXTRA="$(printf ', "scene_vocabulary": "%s"' "$SCENE_VOCABULARY")"
   attestation "$IMAGE_TAG" "${CONTAINMENT[@]}"
   exit 0
 fi
@@ -115,6 +141,7 @@ while [ $# -gt 0 ]; do
     --image)    IMAGE_TAG="${2:?--image needs a tag}"; shift 2 ;;
     --expect-dsl-revision)
       EXPECTED_DSL_REVISION="${2:?--expect-dsl-revision needs a revision}"; shift 2 ;;
+    "$TEST_ONLY_NO_VOCABULARY") turn_vocabulary_off; shift ;;
     -h|--help)  usage ;;
     *) echo "Unknown argument: $1" >&2; usage ;;
   esac
@@ -207,15 +234,6 @@ timeout 10 cp -P -- "$SCENE_FILE_ABS" "$SCENE_COPY" 2>/dev/null || \
   refuse "Scene file may not be a symlink: $SCENE_FILE"
 chmod 444 "$SCENE_COPY"
 
-# The validator rejects a scene that references a symbol outside the scene vocabulary at compile
-# time (menger#135). The sandbox's own tests feed it hostile scenes that must reach the container
-# to be contained, and set MENGER_SCENE_VOCABULARY=off for that; it is the operator's switch, not
-# part of the containment (a scene cannot set it, and --attest does not report it).
-VOCABULARY_ENV=()
-if [ -n "${MENGER_SCENE_VOCABULARY:-}" ]; then
-  VOCABULARY_ENV=(-e "MENGER_SCENE_VOCABULARY=$MENGER_SCENE_VOCABULARY")
-fi
-
 # What the container prints passes through a cap (output-cap.sh): its stdout into STDOUT_FILE, its
 # stderr to ours, each cut at OUTPUT_LIMIT_BYTES with a marker.
 mkdir "$SCENE_COPY_DIR/capture"
@@ -225,7 +243,7 @@ run_capped "$SCENE_COPY_DIR/capture" "$STDOUT_FILE" \
   docker run --rm \
   --name "$CONTAINER_NAME" \
   "${CONTAINMENT[@]}" \
-  ${VOCABULARY_ENV[@]+"${VOCABULARY_ENV[@]}"} \
+  -e "MENGER_SCENE_VOCABULARY=$SCENE_VOCABULARY" \
   --mount "type=bind,source=$SCENE_COPY,target=/workspace/scene/$SCENE_BASENAME,readonly" \
   "$IMAGE_TAG" \
   "/workspace/scene/$SCENE_BASENAME"

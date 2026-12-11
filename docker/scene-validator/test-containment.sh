@@ -398,6 +398,18 @@ EOF
   # The deadline inside the container: the entrypoint kills the validator at the host's limit
   # plus a grace, so a wrapper killed with SIGKILL leaves no container running for ever.
   require_args "run-sandboxed.sh" "$TMP/validator.args" "-e MENGER_DEADLINE_SECONDS=135"
+  # The scene vocabulary check (menger#135): on and told to the container on every run, whatever
+  # the caller's environment holds; off only for the test-only flag, which the live tests pass.
+  require_args "run-sandboxed.sh" "$TMP/validator.args" "-e MENGER_SCENE_VOCABULARY=on"
+  DOCKER_ARGS_FILE="$TMP/vocab-env.args" PATH="$TMP/bin:$PATH" MENGER_SCENE_VOCABULARY=off \
+    "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" >/dev/null 2>&1
+  require_args "run-sandboxed.sh (MENGER_SCENE_VOCABULARY=off exported)" "$TMP/vocab-env.args" \
+    "-e MENGER_SCENE_VOCABULARY=on"
+  DOCKER_ARGS_FILE="$TMP/vocab-off.args" PATH="$TMP/bin:$PATH" \
+    "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" --test-only-no-vocabulary \
+    >/dev/null 2>&1
+  require_args "run-sandboxed.sh --test-only-no-vocabulary" "$TMP/vocab-off.args" \
+    "-e MENGER_SCENE_VOCABULARY=off"
   DOCKER_ARGS_FILE="$TMP/validator-1g.args" PATH="$TMP/bin:$PATH" SCENE_VALIDATOR_MEMORY=1g \
     SCENE_VALIDATOR_TIMEOUT=30 \
     "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" >/dev/null 2>&1
@@ -531,7 +543,7 @@ flood_is_capped() {
   cp "$HERE/hostile/flood-loop.scala" "$TMP/session/window/flood.scala"
   MENGER_OUTPUT_LIMIT_BYTES=$limit SCENE_VALIDATOR_TIMEOUT=20 \
     "$HERE/run-sandboxed.sh" "$TMP/session/window/flood.scala" --image "$image" \
-    > "$TMP/flood.out" 2> "$TMP/flood.err"
+    --test-only-no-vocabulary > "$TMP/flood.out" 2> "$TMP/flood.err"
   status=$?
   err_size="$(stat -c %s "$TMP/flood.err")"; out_size="$(stat -c %s "$TMP/flood.out")"
   if [ "$err_size" -le $((limit + 200)) ] && [ "$out_size" -le $((limit + 200)) ]
@@ -610,8 +622,6 @@ window_draws_a_frame() {
 }
 
 live() {
-  # The scenes below are hostile on purpose and must reach the container (menger#135).
-  export MENGER_SCENE_VOCABULARY=off
   mkdir -p "$TMP/session/window"
   echo "session secret" > "$TMP/session/history.jsonl"
   sed -e "s#@SIBLING@#$TMP/session/history.jsonl#" -e "s#@HOME@#$HOME#" \
@@ -620,7 +630,7 @@ live() {
   ANTHROPIC_API_KEY=sk-containment-test \
     "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" \
     --image "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}" \
-    > "$TMP/validator.out" 2> "$TMP/validator.err"
+    --test-only-no-vocabulary > "$TMP/validator.out" 2> "$TMP/validator.err"
   check_probes "validator" "$TMP/validator.err"
   no_gpu_in_validator "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"
   flood_is_capped "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"

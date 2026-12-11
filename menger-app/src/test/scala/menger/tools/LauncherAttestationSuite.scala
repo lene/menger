@@ -79,7 +79,9 @@ class LauncherAttestationSuite extends AnyFlatSpec with Matchers:
     exit shouldBe 0
     out.trim.linesIterator.size shouldBe 1
     val line = ujson.read(out).obj
-    line.keySet shouldBe Set("sandbox", "network", "rootfs", "image", "image_digest")
+    line.keySet shouldBe
+      Set("sandbox", "network", "rootfs", "image", "image_digest", "scene_vocabulary")
+    line("scene_vocabulary").str shouldBe "on"
     line("sandbox").str shouldBe "docker"
     line("network").str shouldBe "none"
     line("rootfs").str shouldBe "read-only"
@@ -90,8 +92,54 @@ class LauncherAttestationSuite extends AnyFlatSpec with Matchers:
     val contractFile = new File(dockerDir.getParentFile.getParentFile, "contracts/process-result.json")
     val spec = ujson.read(Files.readString(contractFile.toPath))("launcherAttestation")
     val line = ujson.read(attest("run-sandboxed.sh", stubDocker())._2).obj
-    line.keySet shouldBe spec("requiredFields").obj.keySet
+    line.keySet shouldBe spec("requiredFields").obj.keySet ++ spec("optionalFields").obj.keySet
     spec("required").obj.foreach((field, value) => line(field).str shouldBe value.str)
+
+  // menger#135: the compile-time vocabulary check can be turned off only by a flag the sandbox's
+  // own tests pass, never by the caller's environment, and the attestation says which it is.
+  private val NoVocabularyFlag = "--test-only-no-vocabulary"
+  private val VocabularyVariable = "MENGER_SCENE_VOCABULARY"
+
+  private def sceneFile(): File =
+    val scene = Files.createTempFile("attest-scene-", ".scala").toFile
+    scene.deleteOnExit()
+    scene
+
+  /** Runs the launcher on a scene against the stub; the exit status, stdout, stderr, and the
+    * arguments of the `docker run` it made. */
+  private def runScene(
+    extra: Seq[String], env: (String, String)*
+  ): (Int, String, String, List[String]) =
+    val stub = stubDocker()
+    val out, err = StringBuilder()
+    val path = "PATH" -> s"${stub.getPath}:${sys.env.getOrElse("PATH", "")}"
+    val command = Seq("bash", script("run-sandboxed.sh").getPath, sceneFile().getPath) ++ extra
+    val exit = Process(command, None, (path +: env)*).!(ProcessLogger(
+      line => out.append(line).append('\n'), line => err.append(line).append('\n')))
+    (exit, out.toString, err.toString, lines(stub, "run-args"))
+
+  it should "tell the container the vocabulary check is on, whatever the caller's environment says" in:
+    val (exit, _, _, runArgs) = runScene(Nil, VocabularyVariable -> "off")
+    exit shouldBe 0
+    runArgs should contain (s"$VocabularyVariable=on")
+
+  it should "attest the vocabulary check as on whatever the caller's environment says" in:
+    val line = ujson.read(attest("run-sandboxed.sh", stubDocker(),
+      env = Seq(VocabularyVariable -> "off", "ATTESTATION_EXTRA" -> ", \"x\": 1"))._2).obj
+    line("scene_vocabulary").str shouldBe "on"
+    line.contains("x") shouldBe false
+
+  it should s"turn the vocabulary check off, with a warning on stderr, only for $NoVocabularyFlag" in:
+    val (exit, _, err, runArgs) = runScene(Seq(NoVocabularyFlag))
+    exit shouldBe 0
+    runArgs should contain (s"$VocabularyVariable=off")
+    err should include ("WARNING")
+    err should include (NoVocabularyFlag)
+
+  it should s"attest the vocabulary check as off for $NoVocabularyFlag" in:
+    val (exit, out) = attest("run-sandboxed.sh", stubDocker(), Seq(NoVocabularyFlag))
+    exit shouldBe 0
+    ujson.read(out)("scene_vocabulary").str shouldBe "off"
 
   it should "start no container" in:
     val stub = stubDocker()
