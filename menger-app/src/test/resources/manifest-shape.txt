@@ -1,4 +1,4 @@
-4.1.0
+4.2.0
 cameraPath
 cameraPath.fields
 cameraPath.fields.default
@@ -30,6 +30,7 @@ lights.fields.type
 lights.name
 lights.traits
 materials
+materials.color
 materials.dispersion
 materials.emission
 materials.filmThickness

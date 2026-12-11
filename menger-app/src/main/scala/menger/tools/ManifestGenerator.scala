@@ -111,7 +111,9 @@ object ManifestGenerator extends LazyLogging:
   //        `TesseractSponge` and `HypercubeSponge` are removed.
   // 4.1.0: the per-vertex `colouring` field of the projected nD objects and its `Colouring`
   //        constructors in the conventions (additive, menger#192).
-  private[tools] val SchemaVersion = "4.1.0"
+  // 4.2.0: every material preset carries its `color` as [r, g, b, a] (additive,
+  //        menger-scene-agent#66: a metal is named by its colour).
+  private[tools] val SchemaVersion = "4.2.0"
 
   // Toolchain version pins (Always rule: no sbt-buildinfo -- a hardcoded constant is enough).
   // Keep in sync with menger-app/build.sbt (scalaVersion), build.sbt (optixJniDependency),
@@ -184,7 +186,10 @@ object ManifestGenerator extends LazyLogging:
     dispersion: Float,
     // Light passes through it (alpha below 1, or refractive): what the agent's occlusion
     // checks need, kept by hand there until msa#28.
-    transparent: Boolean
+    transparent: Boolean,
+    // The preset's colour as [r, g, b, a], read off the preset: the one value that tells a
+    // metal preset from another metal (menger-scene-agent#66).
+    color: List[Float]
   ) derives ReadWriter
 
   case class DslManifest(
@@ -342,8 +347,7 @@ object ManifestGenerator extends LazyLogging:
       .sorted
 
   // The Float-valued fields MaterialManifest's fixed JSON shape names, plus `color`, which
-  // isn't a Float and is deliberately left off the manifest here (materials are already
-  // identified by name; color is Material-specific extra detail this manifest doesn't need).
+  // isn't a Float and is read separately below as [r, g, b, a].
   // This is the target shape only -- the *values* below are never hand-read off `m` (e.g.
   // `m.ior`); they come from `Product`, the same compiler-derived introspection every case
   // class carries (`productElementNames`/`productIterator`, index-aligned by the Scala
@@ -379,7 +383,8 @@ object ManifestGenerator extends LazyLogging:
           dispersion = floatValue("dispersion"),
           // Alpha below 1 lets light through; an opaque material's IOR (Plastic's 1.5) only
           // shapes its reflection.
-          transparent = m.color.a < 1f
+          transparent = m.color.a < 1f,
+          color = List(m.color.r, m.color.g, m.color.b, m.color.a)
         )
       case other =>
         Fail.internal(

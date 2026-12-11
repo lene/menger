@@ -47,6 +47,12 @@
 
 ### Added
 
+- The manifest's `materials` carry each preset's `color` as `[r, g, b, a]`, read off the preset
+  (lene/menger-scene-agent#66). Every metal preset shares Gold's other values, so the agent named
+  `Material.metal(Color(0.75f, 0.76f, 0.78f))` "Gold"; a metal is told apart by its colour alone.
+  The manifest is 4.2.0 (additive). menger-scene-agent regenerates its manifest and names a metal
+  preset only when the colour matches too.
+
 - The sandbox's resource bounds are tested with hostile scenes (lene/menger#78):
   `test-containment.sh live`, and so the nightly "Scene Validator Sandbox" job, runs a scene that
   spins and one that sleeps (the validator answers `phase-timeout:load`, exit 1), the wrapper's

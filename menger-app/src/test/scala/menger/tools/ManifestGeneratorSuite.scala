@@ -238,6 +238,20 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     )
     manifest.materials should have size 14
 
+  // lene/menger-scene-agent#66: a metal preset is told apart from another metal by its colour
+  // alone, so the manifest carries every preset's colour as [r, g, b, a].
+  it should "carry the colour of the Gold preset, read off the preset" in:
+    val gold = manifestFor(freshTempPath()).materials.find(_.name == "Gold").get
+    gold.color shouldBe List(1.0f, 0.84f, 0.0f, 1.0f)
+
+  it should "carry an RGBA colour for every Material preset" in:
+    val manifest = manifestFor(freshTempPath())
+    manifest.materials.foreach: material =>
+      withClue(s"colour of ${material.name}: ") {
+        material.color should have size 4
+        material.color.foreach(c => c should (be >= 0.0f and be <= 1.0f))
+      }
+
   it should "list exactly the 4 Light case classes" in:
     val manifest = manifestFor(freshTempPath())
     manifest.lights.map(_.name).toSet shouldBe Set("Directional", "Point", "AreaLight", "Sun")
