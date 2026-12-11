@@ -610,6 +610,8 @@ window_draws_a_frame() {
 }
 
 live() {
+  # The scenes below are hostile on purpose and must reach the container (menger#135).
+  export MENGER_SCENE_VOCABULARY=off
   mkdir -p "$TMP/session/window"
   echo "session secret" > "$TMP/session/history.jsonl"
   sed -e "s#@SIBLING@#$TMP/session/history.jsonl#" -e "s#@HOME@#$HOME#" \

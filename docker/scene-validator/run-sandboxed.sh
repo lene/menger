@@ -207,6 +207,15 @@ timeout 10 cp -P -- "$SCENE_FILE_ABS" "$SCENE_COPY" 2>/dev/null || \
   refuse "Scene file may not be a symlink: $SCENE_FILE"
 chmod 444 "$SCENE_COPY"
 
+# The validator rejects a scene that references a symbol outside the scene vocabulary at compile
+# time (menger#135). The sandbox's own tests feed it hostile scenes that must reach the container
+# to be contained, and set MENGER_SCENE_VOCABULARY=off for that; it is the operator's switch, not
+# part of the containment (a scene cannot set it, and --attest does not report it).
+VOCABULARY_ENV=()
+if [ -n "${MENGER_SCENE_VOCABULARY:-}" ]; then
+  VOCABULARY_ENV=(-e "MENGER_SCENE_VOCABULARY=$MENGER_SCENE_VOCABULARY")
+fi
+
 # What the container prints passes through a cap (output-cap.sh): its stdout into STDOUT_FILE, its
 # stderr to ours, each cut at OUTPUT_LIMIT_BYTES with a marker.
 mkdir "$SCENE_COPY_DIR/capture"
@@ -216,6 +225,7 @@ run_capped "$SCENE_COPY_DIR/capture" "$STDOUT_FILE" \
   docker run --rm \
   --name "$CONTAINER_NAME" \
   "${CONTAINMENT[@]}" \
+  ${VOCABULARY_ENV[@]+"${VOCABULARY_ENV[@]}"} \
   --mount "type=bind,source=$SCENE_COPY,target=/workspace/scene/$SCENE_BASENAME,readonly" \
   "$IMAGE_TAG" \
   "/workspace/scene/$SCENE_BASENAME"

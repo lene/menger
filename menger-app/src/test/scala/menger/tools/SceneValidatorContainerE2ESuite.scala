@@ -14,6 +14,7 @@ import scala.sys.process.Process
 import scala.sys.process.ProcessLogger
 import scala.util.Try
 
+import menger.scene.SceneVocabulary
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -169,8 +170,13 @@ class SceneValidatorContainerE2ESuite extends AnyFlatSpec with Matchers:
       line => { err.append(line).append("\n"); () }
     )
     val started = System.nanoTime()
-    val running = Process(Seq(script.getAbsolutePath, sceneFile.getAbsolutePath, "--image", ImageTag))
-      .run(logger)
+    // The hostile scenes test the container, so they must get past the compile-time vocabulary
+    // check (menger#135), which the operator switches off for them.
+    val running = Process(
+      Seq(script.getAbsolutePath, sceneFile.getAbsolutePath, "--image", ImageTag),
+      None,
+      SceneVocabulary.SwitchVariable -> "off"
+    ).run(logger)
     val finished = Future(running.exitValue())(ExecutionContext.global)
     val exitCode =
       try Await.result(finished, Duration(RunTimeoutSeconds, SECONDS))
