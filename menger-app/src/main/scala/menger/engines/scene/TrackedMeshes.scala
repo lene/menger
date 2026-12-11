@@ -26,28 +26,30 @@ import menger.spec.ObjectType
   * skipped most frames; menger#191: the same for every mesh scene, 3D sponges included, whose
   * build was two thirds of a frame). For every level in [n, n+1) the geometry is the same, level
   * n+1 plus level n's hole caps; only the 4D projection, the caps' coverage (for a 3D sponge,
-  * the caps' vertex alpha in its merged mesh, written into the vertices kept: that mesh's
-  * acceleration structure is rebuilt, the mesh not generated again), the material and the
-  * pose change, and with them the weights of a level mix. They are set on the instances the
-  * renderer holds, which changes no mesh and no geometry acceleration structure; the top-level
-  * structure is refitted on the next render. What a frame cannot take this way is rebuilt: a
-  * level that crosses an integer, a material that changes how the object is laid out
-  * ([[LevelMixing.MixClass]]), and everything that shapes the mesh itself.
+  * the caps' vertex alpha in its merged mesh, written into the vertices kept and copied into
+  * the device buffer the renderer holds), the material and the pose change, and with them the
+  * weights of a level mix. They are set on the instances the renderer holds, which changes no
+  * mesh and no geometry acceleration structure; the top-level structure is refitted on the next
+  * render. What a frame cannot take this way is rebuilt: a level that crosses an integer, a
+  * material that changes how the object is laid out ([[LevelMixing.MixClass]]), and everything
+  * that shapes the mesh itself.
   *
   * A fractional 3D sponge's merged mesh is kept on the CPU for as long as the state lives, the
-  * whole animation: 36 B per vertex (9 floats), next to the same mesh on the device. Writing its
-  * new alpha makes the renderer build the replacement mesh before it frees the old one, so the
-  * device holds the mesh twice for a moment: [[transientBytes]] says how much, and the engine
-  * rebuilds instead (which frees first) when the device cannot take it. */
+  * whole animation: 36 B per vertex (9 floats), next to the same mesh on the device, but only
+  * for the caps' vertices ([[AlphaMesh]]). Writing their new alpha uploads those vertices alone
+  * and allocates nothing on the device: the positions are the same, so the acceleration
+  * structure stays valid (`updateCpuTriangleMeshAttributes`). */
 object TrackedMeshes extends LazyLogging:
 
   /** An instance of a spec and which alternative of a mixed object it draws, if any. */
   final case class Drawn(id: InstanceId, role: Option[LevelRole])
 
-  /** The merged mesh of a fractional 3D sponge as uploaded, level n+1 first and then level n's
-    * hole caps from vertex `capsStart` on, kept so that the caps' vertex alpha can be written
-    * again (`updateAlpha`). It is the array the upload was made from: no copy of the mesh. */
-  final case class AlphaMesh(slot: MeshSlot, mesh: TriangleMeshData, capsStart: Int)
+  /** The merged mesh of a fractional 3D sponge as uploaded is level n+1 first and then level n's
+    * hole caps from vertex `capsStart` to its end. What is kept of it is those last vertices,
+    * `caps`, so that their vertex alpha can be written again and copied to the device alone
+    * (`updateAlpha`): the caps are a twentieth of the mesh, and the rest of it is not held. */
+  final case class AlphaMesh(slot: MeshSlot, capsStart: Int, caps: Array[Float]):
+    def capsVertexCount: Int = caps.length / VertexStride
 
   /** Per spec: its projected-mesh slots, all its instances, for a fractional 4D sponge its
     * hole-cap instance, and for a fractional 3D sponge its merged mesh. A spec that is no
@@ -137,7 +139,9 @@ object TrackedMeshes extends LazyLogging:
       val _ = into.getOrElseUpdate(meshIndices(local), mutable.ArrayBuffer.empty) += item
     def recordAlphaMesh(local: Int, slot: MeshSlot, mesh: TriangleMeshData): Unit =
       capsStartOf(meshes(local), mesh) match
-        case Right(start) => record(alphaMeshes, local, AlphaMesh(slot, mesh, start))
+        case Right(start) =>
+          val caps = mesh.vertices.drop(start * mesh.vertexStride)
+          record(alphaMeshes, local, AlphaMesh(slot, start, caps))
         case Left(why) =>
           logger.debug(s"Frame reuse is off for this scene: ${meshes(local).objectType} " +
             s"level ${meshes(local).level.getOrElse("-")}: $why")
@@ -179,7 +183,8 @@ object TrackedMeshes extends LazyLogging:
     }
 
   private val QuadVerticesPerTriangle = 2  // a quad has 4 vertices and 2 triangles
-  private val AlphaOffset = TriangleMeshData.VertexStrideWithAlpha - 1
+  private val VertexStride = TriangleMeshData.VertexStrideWithAlpha
+  private val AlphaOffset = VertexStride - 1
 
   private def alphaAt(mesh: TriangleMeshData, vertex: Int): Float =
     mesh.vertices(vertex * mesh.vertexStride + AlphaOffset)
@@ -201,34 +206,6 @@ object TrackedMeshes extends LazyLogging:
     renderer.setInstanceMaterial(
       drawn.id, r, g, b, a, ior, roughness, metallic, specular, emission, film, cauchyA, cauchyB
     )
-
-  /** The device memory an update to `next` needs on top of the scene while it runs: the largest
-    * merged mesh whose alpha changes ([[updateBytes]]) and the headroom `VramBudget` keeps free.
-    * Zero when no vertex alpha is written. */
-  def transientBytes(state: State, next: List[ObjectSpec]): Long =
-    val rewritten = next.indices.flatMap(i =>
-      if state.specs(i).level != next(i).level then state.alphaMeshesPerSpec(i) else Vector.empty)
-    if rewritten.isEmpty then 0L
-    else rewritten.map(m => updateBytes(m.mesh.vertices.length, m.mesh.numTriangles)).max +
-      VramBudget.HeadroomBytes
-
-  /** What `updateCpuTriangleMesh` allocates before it frees the old mesh: the new vertex buffer,
-    * the new index buffer, and the new geometry acceleration structure with the scratch its
-    * build needs. The structure is not compacted by an update, which is why its cost per
-    * triangle is not the `VramBudget` one. */
-  def updateBytes(vertexFloats: Long, triangles: Long): Long =
-    vertexFloats * FloatBytes + triangles * IndicesPerTriangle * IndexBytes +
-      triangles * GasBytesPerTriangle
-
-  private val FloatBytes = 4L
-  private val IndexBytes = 4L
-  private val IndicesPerTriangle = 3L
-
-  // Measured (menger#191, RTX A1000, OptiX 9, quiet GPU, level 4.02 to 4.98): the level 5 sponge's
-  // 13.7M triangles took 3566 MiB resident, 4510 MiB after the vertex buffer, 4668 MiB after the
-  // index buffer and 5516 MiB at the peak of the acceleration structure build: 848 MiB, or 65 B
-  // per triangle, for the uncompacted structure and its build scratch.
-  private val GasBytesPerTriangle = 65L
 
   /** Applies `next` (for which `canUpdateInPlace(state.specs, next)` holds) to the built scene:
     * the new projection on every projected mesh, the new hole-cap coverage on every caps
@@ -270,15 +247,15 @@ object TrackedMeshes extends LazyLogging:
       )
     }
 
-  // The new alpha is written into the vertices kept, and the renderer rebuilds that mesh's
-  // geometry acceleration structure from them (updateCpuTriangleMesh): the mesh is not
-  // generated again, which is most of what building it costs.
+  // The new alpha is written into the caps' vertices kept and only those are copied into the
+  // device buffer the slot holds: the positions are unchanged, so the mesh is neither generated
+  // again nor its geometry acceleration structure rebuilt, and nothing is allocated on the device.
   private def updateAlpha(mesh: AlphaMesh, level: Float, renderer: OptiXRenderer): Unit =
-    val data = mesh.mesh
     val alpha = capsAlpha(level)
-    Iterator.range(mesh.capsStart, data.numVertices).foreach(vertex =>
-      data.vertices(vertex * data.vertexStride + AlphaOffset) = alpha)
-    renderer.updateCpuTriangleMesh(mesh.slot, data)
+    Iterator.range(0, mesh.capsVertexCount).foreach(vertex =>
+      mesh.caps(vertex * VertexStride + AlphaOffset) = alpha)
+    renderer.updateCpuTriangleMeshAttributes(
+      mesh.slot, mesh.caps, mesh.capsStart, mesh.capsVertexCount, VertexStride)
 
   private def setCapsCoverage(
     caps: Option[InstanceId], spec: ObjectSpec, renderer: OptiXRenderer

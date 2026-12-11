@@ -7,6 +7,7 @@ import io.github.lene.optix.testing.OptiXTestHooks
 import menger.cli.ObjectSpecParser
 import menger.common.ImageSize
 import menger.common.ProfilingConfig
+import menger.common.TriangleMeshData
 import menger.common.Vector
 import menger.engines.GeometryRegistry
 import menger.geometry.MengerRenderer
@@ -75,13 +76,10 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
 
   private def fullBuilds: Long = OptiXTestHooks.iasUpdateCounts(renderer).fullBuilds
 
-  /** The frame moved in place from `before` to `after` renders as a fresh build of `after`.
-    * Unless `meshRebuilt` (the vertex alpha of a merged mesh was written, which rebuilds that
-    * mesh's acceleration structure), it costs no full build of the instance acceleration
-    * structure either. */
-  private def movedLikeFresh(
-    before: List[ObjectSpec], after: List[ObjectSpec], meshRebuilt: Boolean = false
-  ): Unit =
+  /** The frame moved in place from `before` to `after` renders as a fresh build of `after`, and
+    * costs no full build of the instance acceleration structure: a merged mesh's vertex alpha is
+    * copied into the device buffer, which leaves its geometry acceleration structure as it is. */
+  private def movedLikeFresh(before: List[ObjectSpec], after: List[ObjectSpec]): Unit =
     val state = build(before)
     val first = renderer.render(Size)
     val buildsBefore = fullBuilds
@@ -90,7 +88,7 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
     val updated = TrackedMeshes.updateInPlace(state, after, renderer)
     updated.specs shouldBe after
     val moved = renderer.render(Size)
-    if !meshRebuilt then fullBuilds shouldBe buildsBefore
+    fullBuilds shouldBe buildsBefore
 
     renderer.clearAllInstances()
     build(after)
@@ -104,8 +102,7 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
     movedLikeFresh(
       List(sponge(2.2f, "chrome")),
       List(sponge(2.7f, "chrome", bronze).copy(
-        x = 0.3f, rotation = ObjectRotation(0f, Turned, 0f))),
-      meshRebuilt = true
+        x = 0.3f, rotation = ObjectRotation(0f, Turned, 0f)))
     )
 
   it should "render like a fresh build at every fraction of the level, floor shadow included" in:
@@ -129,13 +126,14 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
     state.slotsPerSpec.head shouldBe empty
     state.alphaMeshesPerSpec.head.size shouldBe 1
     val merged = state.alphaMeshesPerSpec.head.head
-    val alphaAt = (vertex: Int) =>
-      merged.mesh.vertices(vertex * merged.mesh.vertexStride + merged.mesh.vertexStride - 1)
-    alphaAt(merged.capsStart - 1) shouldBe 1f
-    alphaAt(merged.capsStart) shouldBe 0.75f +- 1e-6f
+    val stride = TriangleMeshData.VertexStrideWithAlpha
+    val alphaAt = (vertex: Int) => merged.caps(vertex * stride + stride - 1)
+    merged.capsVertexCount * stride shouldBe merged.caps.length
+    alphaAt(0) shouldBe 0.75f +- 1e-6f
+    alphaAt(merged.capsVertexCount - 1) shouldBe 0.75f +- 1e-6f
     val _ = TrackedMeshes.updateInPlace(state, List(sponge(2.5f, "chrome")), renderer)
-    alphaAt(merged.capsStart - 1) shouldBe 1f
-    alphaAt(merged.mesh.numVertices - 1) shouldBe 0.5f +- 1e-6f
+    alphaAt(0) shouldBe 0.5f +- 1e-6f
+    alphaAt(merged.capsVertexCount - 1) shouldBe 0.5f +- 1e-6f
 
   // updateCpuTriangleMesh must replace the mesh of its slot, whichever meshes the scene holds.
   private def sponges(levels: (Float, Float)): List[ObjectSpec] = List(
@@ -145,27 +143,32 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
 
   "Two fractional sponges at different positions" should
     "both move to another fraction in place" in:
-    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.7f, 1.3f)), meshRebuilt = true)
+    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.7f, 1.3f)))
 
   they should "move one fraction in place and leave the other mesh alone" in:
-    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.2f, 1.3f)), meshRebuilt = true)
+    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.2f, 1.3f)))
     renderer.clearAllInstances()
-    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.7f, 1.6f)), meshRebuilt = true)
+    movedLikeFresh(sponges((2.2f, 1.6f)), sponges((2.7f, 1.6f)))
 
   "A fractional sponge beside a cube mesh" should "move to another fraction in place" in:
     val cube = ObjectSpec("cube", x = 1.6f, size = 0.7f)
-    movedLikeFresh(
-      List(sponge(2.2f, "chrome"), cube), List(sponge(2.8f, "chrome"), cube), meshRebuilt = true)
+    movedLikeFresh(List(sponge(2.2f, "chrome"), cube), List(sponge(2.8f, "chrome"), cube))
 
-  "TrackedMeshes.transientBytes" should "need memory only where a vertex alpha is written" in:
+  // The renderer's device allocations fail from now on, as if the card were full: writing the
+  // caps' vertex alpha must not need one (the merged mesh is not built again, nor its
+  // acceleration structure; menger#191, lene/optix-jni#143).
+  "Writing a fractional sponge's new vertex alpha" should "allocate nothing on the device" in:
     val state = build(List(sponge(2.2f, "chrome")))
-    TrackedMeshes.transientBytes(state, List(sponge(2.2f, "glass"))) shouldBe 0L
-    TrackedMeshes.transientBytes(state, List(sponge(2.2f, "chrome").copy(x = 1f))) shouldBe 0L
-    val needed = TrackedMeshes.transientBytes(state, List(sponge(2.6f, "chrome")))
-    val mesh = state.alphaMeshesPerSpec.head.head.mesh
-    needed shouldBe
-      TrackedMeshes.updateBytes(mesh.vertices.length, mesh.numTriangles) +
-        VramBudget.HeadroomBytes
+    val _ = renderer.render(Size)
+    try
+      OptiXTestHooks.failNextDeviceAllocations(renderer, 1)
+      val updated = TrackedMeshes.updateInPlace(state, List(sponge(2.6f, "chrome")), renderer)
+      updated.specs shouldBe List(sponge(2.6f, "chrome"))
+    finally OptiXTestHooks.failNextDeviceAllocations(renderer, 0)
+    val moved = renderer.render(Size)
+    renderer.clearAllInstances()
+    build(List(sponge(2.6f, "chrome")))
+    moved shouldEqual renderer.render(Size)
 
   "A fractional glass sponge" should "move to another fraction in place, its two levels mixed" in:
     movedLikeFresh(List(sponge(1.3f, "glass")), List(sponge(1.6f, "glass")))
@@ -174,8 +177,7 @@ class TrackedMeshUpdateSuite extends AnyFlatSpec with Matchers with BeforeAndAft
   "A fractional sponge in the band of the refractive switch" should
     "move to another share and fraction in place" in:
     movedLikeFresh(
-      List(sponge(1.4f, "glass", ":ior=1.04")), List(sponge(1.5f, "glass", ":ior=1.07")),
-      meshRebuilt = true)
+      List(sponge(1.4f, "glass", ":ior=1.04")), List(sponge(1.5f, "glass", ":ior=1.07")))
 
   "A whole-level sponge in the band" should "move to another share in place" in:
     movedLikeFresh(

@@ -332,37 +332,21 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
       fixed => Try(buildMixedSceneObjects(fixed, renderer))
     )(using profilingConfig).map(tracked.mesh.set)
 
-  /** Moves the tracked meshes to `specs` in place; false when there are none, they cannot take
-    * the frame, or the device cannot hold the old and the new mesh of a vertex alpha update at
-    * once (`TrackedMeshes.transientBytes`: the renderer builds the new one before it frees the
-    * old one, a rebuild frees first), and the caller rebuilds. A move that throws is a rebuild
-    * too, and the half-moved state goes: it used to escape `render()` and end the animation
-    * (menger#103). */
+  /** Moves the tracked meshes to `specs` in place; false when there are none or they cannot take
+    * the frame, and the caller rebuilds. A vertex alpha update allocates nothing on the device,
+    * so no free memory is needed for it. A move that throws is a rebuild too, and the
+    * half-moved state goes: it used to escape `render()` and end the animation (menger#103). */
   protected def moveTrackedMeshes(
     tracked: TrackedStates[TrackedMeshes.State],
     specs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Boolean =
     val moved = tracked.mesh.get.flatMap(InPlaceMove.attempt(_) { state =>
-      Option.when(
-        TrackedMeshes.canUpdateInPlace(state.specs, specs) &&
-          deviceHolds(TrackedMeshes.transientBytes(state, specs))
-      )(TrackedMeshes.updateInPlace(state, specs, renderer))
+      Option.when(TrackedMeshes.canUpdateInPlace(state.specs, specs))(
+        TrackedMeshes.updateInPlace(state, specs, renderer))
     })
     tracked.mesh.set(moved)
     moved.isDefined
-
-  // Unknown free memory (no renderer, query failed) is no reason to refuse.
-  private def deviceHolds(transientBytes: Long): Boolean =
-    val free = freeGpuMemoryBytes
-    val holds = free.forall(_ >= transientBytes)
-    if !holds then
-      val neededMiB = transientBytes / VramBudget.BytesPerMiB
-      val freeMiB = free.getOrElse(0L) / VramBudget.BytesPerMiB
-      logger.debug(
-        s"Frame reuse is off for this frame: the old and the new mesh need $neededMiB MiB at " +
-          s"once, $freeMiB MiB are free; rebuilding")
-    holds
 
   /** Builds each `SceneGroups.buildOrder` group with its own builder: triangle meshes
     * TriangleMeshSceneBuilder (H-sponge-showcase-crash fix), edge-rendered 4D objects

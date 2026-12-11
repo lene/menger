@@ -114,17 +114,16 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
     needsGpu()
     clearsPlaying(List(Frame(2.5f), Frame(3f))) shouldBe 2
 
-  // The renderer builds the replacement of a mesh whose vertex alpha is rewritten before it
-  // frees the old one: where the device cannot hold both, the frame rebuilds, which frees first.
-  // The rebuild still fits the scene budget, which counts the scene it replaces as free.
-  // (level 3.x draws the level 4 mesh, 1.4M triangles, which is what a refusal needs to be about)
+  // A vertex alpha update copies into the buffer the renderer holds and allocates nothing, so a
+  // card with almost nothing free takes the frame in place, as one with plenty free does.
+  // (level 3.x draws the level 4 mesh, 1.4M triangles)
   private val sameFraction = List(Frame(3.2f), Frame(3.5f))
   private val almostNothingFree = Some(VramBudget.HeadroomBytes + SpareBytes)
 
-  it should "rebuild a fraction change when the device cannot hold the old and the new mesh" in:
+  it should "update a fraction change in place when almost no device memory is free" in:
     needsGpu()
-    clearsPlaying(sameFraction, almostNothingFree) shouldBe 2
+    clearsPlaying(sameFraction, almostNothingFree) shouldBe 1
 
-  it should "update that fraction change in place when the device can" in:
+  it should "update that fraction change in place when plenty is free" in:
     needsGpu()
     clearsPlaying(sameFraction, Some(PlentyFreeBytes)) shouldBe 1

@@ -83,12 +83,3 @@ class TrackedMeshesSpec extends AnyFlatSpec with Matchers:
     val noAlpha = SpongeMesh(scale = 1f, level = 2f).toTriangleMesh
     TrackedMeshes.capsStartOf(meshSponge(2.25f), noAlpha).isLeft shouldBe true
     TrackedMeshes.capsStartOf(ObjectSpec("sponge"), mesh) shouldBe Left("no level")
-
-  // menger#191: measured on a quiet RTX A1000, an in-place update of the level 5 sponge (13.7M
-  // triangles, two vertices of nine floats each per triangle) peaked 1950 MiB above the scene.
-  "TrackedMeshes.updateBytes" should "match the measured transient of the level 5 sponge" in:
-    val triangles = 13734912L
-    val vertexFloats = 2L * triangles * 9
-    val measuredMiB = 1950.0
-    val estimatedMiB = TrackedMeshes.updateBytes(vertexFloats, triangles) / (1024.0 * 1024.0)
-    estimatedMiB shouldBe measuredMiB +- (measuredMiB * 0.02)
