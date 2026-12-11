@@ -1,10 +1,16 @@
-// A scene that allocates on the Java heap until it is refused (menger#78). The JVM's heap is
-// below the container's --memory, so the JVM's own OutOfMemoryError comes first: the scene reports
-// `PROBE heap-hog: blocked (OutOfMemoryError) after <n> MiB`, <n> below the container's memory.
+// A scene that allocates on the Java heap until it is refused (menger#78). This tests the JVM's
+// heap limit (-Xmx / MaxRAMPercentage), which is below the container's --memory: the scene sees
+// the JVM's own OutOfMemoryError first, and reports `PROBE heap-hog: blocked (OutOfMemoryError)
+// after <n> MiB`, <n> below the container's memory (`PROBE memory-max: <bytes>`, read from its
+// cgroup). The kernel's limit is tested by native-hog.scala.
 import menger.dsl._
 object HeapHog:
   private val hog = scala.collection.mutable.ArrayBuffer.empty[Array[Byte]]
   private var mib = 0
+  private val memoryMax =
+    try java.nio.file.Files.readString(java.nio.file.Path.of("/sys/fs/cgroup/memory.max")).trim.toLong
+    catch case _: Throwable => -1L
+  System.err.println(s"PROBE memory-max: $memoryMax")
   private val outcome =
     try
       while true do { hog += new Array[Byte](16 << 20); mib += 16 }

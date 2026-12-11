@@ -35,8 +35,13 @@ object WindowStateFile:
 
   val MinIntervalMillis = 250L
 
-  def pathFor(sceneFile: File): File =
-    new File(sceneFile.getPath + ".window-state.json")
+  /** The environment variable that names the file instead: a sandboxed window cannot write next to
+    * its scene (menger#78), and its launcher copies the file there. */
+  val PathVariable = "MENGER_WINDOW_STATE_FILE"
+
+  def pathFor(sceneFile: File, variable: Option[String] = sys.env.get(PathVariable)): File =
+    variable.filter(_.nonEmpty).fold(
+      new File(sceneFile.getPath + ".window-state.json"))(new File(_))
 
   def of(
     eye: menger.common.Vector[3], lookAt: menger.common.Vector[3], up: menger.common.Vector[3],

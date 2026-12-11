@@ -286,6 +286,17 @@ same way while another window holds it. The launcher locks exactly when the app 
 mount the lock file or its directory into the container, and a `--render-lock-path <file>` given
 to it names the host lock file. The app's own lock, above, is for running `menger-app` directly.
 
+The sandboxed window can write to one directory only: the `export/` directory next to the scene
+file (the scene agent's `/export` writes there). The scene's own directory is mounted read-only.
+Point `--save-name` and `--video` into `export/`; a path anywhere else is refused by the read-only
+file system. What the container may add to `export/` is bounded by `MENGER_RENDER_OUTPUT_LIMIT_MIB`
+(4096, so 4 GiB): no single file is longer than that, and when the directory has grown by more
+than that (or by 100,000 files) since the window started, the launcher stops the window and says
+so. The check runs ten times a second, so a scene can write past the limit what it writes in
+a tenth of a second. A long video export that needs more raises the variable. The window's state
+file (`<scene>.window-state.json`) is written into `export/` by the app (it reads its path from
+`MENGER_WINDOW_STATE_FILE`) and copied next to the scene by the launcher once a second.
+
 ### Caustics (Light Focusing Effects)
 
 

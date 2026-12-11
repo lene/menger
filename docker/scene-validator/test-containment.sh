@@ -482,7 +482,7 @@ EOF
     DOCKER_ARGS_FILE="$TMP/ancestor-window.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/linkdir/current.scala" --headless \
       >/dev/null 2>&1
-    if grep -qx "type=bind,source=$REAL_TMP/session/window,target=$REAL_TMP/session/window" \
+    if grep -qx "type=bind,source=$REAL_TMP/session/window,target=$REAL_TMP/session/window,readonly" \
          "$TMP/ancestor-window.args" 2>/dev/null &&
        grep -qx "$REAL_TMP/session/window/current.scala" "$TMP/ancestor-window.args"
     then ok "run-render-window.sh resolves a symlinked ancestor of the scene"
@@ -513,9 +513,17 @@ EOF
     then ok "run-render-window.sh mounts the nested display's socket"
     else fail "run-render-window.sh does not mount the nested display's socket"; fi
     require_args "Xephyr" "$TMP/Xephyr.args" "-extension XTEST" "-nolisten tcp"
-    if grep -qx "type=bind,source=$TMP/session/window,target=$TMP/session/window" "$TMP/window.args"
-    then ok "run-render-window.sh mounts the window directory only"
-    else fail "run-render-window.sh does not mount exactly the window directory"; fi
+    if grep -qx "type=bind,source=$TMP/session/window,target=$TMP/session/window,readonly" \
+         "$TMP/window.args"
+    then ok "run-render-window.sh mounts the window directory read-only"
+    else fail "run-render-window.sh does not mount the window directory read-only"; fi
+    # The one directory it may write, and the bounds on it (menger#78, output-bound.sh).
+    if grep -qx "type=bind,source=$TMP/session/window/export,target=$TMP/session/window/export" \
+         "$TMP/window.args"
+    then ok "run-render-window.sh mounts export/ read-write"
+    else fail "run-render-window.sh does not mount export/"; fi
+    require_args "run-render-window.sh" "$TMP/window.args" "--ulimit fsize=4294967296:4294967296" \
+      "-e MENGER_WINDOW_STATE_FILE=$TMP/session/window/export/.window-state.json"
     if grep -q "source=$TMP/session," "$TMP/window.args"
     then fail "run-render-window.sh mounts the session directory"; fi
     if grep -q -- '-e' "$TMP/window.args" && grep -qiE '_KEY=|TOKEN=|SECRET=' "$TMP/window.args"
@@ -584,7 +592,7 @@ no_gpu_in_validator() {
 window_start() {
   local label="$1" limit="$2" scene="$3" started=$SECONDS; shift 3
   env ANTHROPIC_API_KEY=sk-containment-test MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" "$@" \
-    timeout --signal=TERM "$limit" "$HERE/run-render-window.sh" --scene "$scene" --timeout 3 \
+    timeout --signal=TERM --kill-after=20 "$limit" "$HERE/run-render-window.sh" --scene "$scene" --timeout 3 \
     > "$TMP/$label.out" 2> "$TMP/$label.err"
   echo $? > "$TMP/$label.status"
   echo $((SECONDS - started)) > "$TMP/$label.seconds"
@@ -604,6 +612,16 @@ second_window_does_not_recompile() {
     "(first start $first s with the seed, second $second s; '$line')"
   else fail "render window: the second start recompiled or never started ($second s):" \
     "$(tail -3 "$TMP/window-second.err")"; fi
+}
+
+# window_state_reaches_the_scene_directory <scene>: the window's state file, which it can no longer
+# write next to the read-only scene, is copied there by the launcher (output-bound.sh).
+window_state_reaches_the_scene_directory() {
+  local state="$1.window-state.json"
+  if [ -s "$state" ] &&
+     python3 -c 'import json,sys; assert "cameraEye" in json.load(open(sys.argv[1]))' "$state"
+  then ok "render window: its state file is copied next to the scene"
+  else fail "render window: no valid state file next to the scene ($state)"; fi
 }
 
 # window_draws_a_frame <scene>: the window, under --ipc none, shows a rendered frame. The nested
@@ -632,21 +650,56 @@ window_draws_a_frame() {
 # --- Resource bounds (menger#78) --------------------------------------------------------------
 # Scenes that use up what a container is bounded in. Each has the verdict it must get and the time
 # the wrapper must return in; a run that hangs gets the wrapper's own exit 124 or the test's bound.
+# The bounds themselves are read where they apply, from inside the container (its cgroup's
+# pids.max and memory.max, the size of its /tmp: the scenes print them as `PROBE <name>: <n>`), so
+# the test holds the container to what it was started with, not to a copy of the launcher's number.
 
-# What the images are bounded to (run-sandboxed.sh, run-render-window.sh; MiB and processes).
-VALIDATOR_MEMORY_MIB=2048
-VALIDATOR_PIDS=256
-VALIDATOR_TMPFS_MIB=256
-WINDOW_PIDS=1024
-WINDOW_TMPFS_MIB=2048
 PHASE_TIMEOUT_BOUND_SECONDS=80   # the validator's load phase is 40 s; the wrapper's limit 120 s
 VALIDATOR_DEADLINE_GRACE_SECONDS=15   # = CONTAINER_DEADLINE_GRACE_SECONDS of run-sandboxed.sh
+HOSTILE_SECTION_SECONDS=1500     # what stops the section's containers if the run itself hangs
+# This run's own: its scenes carry the token in their file name (so in the validator container's
+# arguments) and the window's mount sources carry it too; the process bomb's children are
+# `sleep <sentinel>`. Another run of the script, or a real window, never matches.
+RUN_TOKEN="${TMP##*/tmp.}"
+SENTINEL=$((70000 + RANDOM))
 
-# hostile_scene <name> [sed script]: hostile/<name>.scala as a scene of the window directory (with
-# the script applied: a placeholder filled in); its path.
+# hostile_scene <name> [sed script]: hostile/<name>.scala as a scene of the window directory, with
+# the sentinel filled in and the script applied; its path.
 hostile_scene() {
-  sed -e "${2:-}" "$HERE/hostile/$1.scala" > "$TMP/session/window/$1.scala"
-  echo "$TMP/session/window/$1.scala"
+  sed -e "s/@SENTINEL@/$SENTINEL/" -e "${2:-}" "$HERE/hostile/$1.scala" \
+    > "$TMP/session/window/$RUN_TOKEN-$1.scala"
+  echo "$TMP/session/window/$RUN_TOKEN-$1.scala"
+}
+
+# my_containers: the ids of the running containers of this run's scenes.
+my_containers() {
+  local id
+  for id in $(docker ps -q --filter name=menger-); do
+    docker inspect -f '{{.Path}} {{.Args}} {{range .Mounts}}{{.Source}} {{end}}' "$id" \
+      2>/dev/null | grep -q -- "$RUN_TOKEN" && echo "$id"
+  done
+}
+
+# start_hostile_guard / stop_hostile_guard: a host-side stop for the whole section. A launcher
+# that is killed leaves its container to the daemon, so when the section has run for
+# HOSTILE_SECTION_SECONDS the guard kills this run's containers, itself, and the section fails.
+start_hostile_guard() {
+  rm -f "$TMP/guard-fired"
+  (
+    end=$((SECONDS + HOSTILE_SECTION_SECONDS))
+    while [ "$SECONDS" -lt "$end" ]; do sleep 5; done
+    : > "$TMP/guard-fired"
+    ids="$(my_containers)"
+    [ -z "$ids" ] || docker kill $ids > /dev/null 2>&1
+  ) &
+  HOSTILE_GUARD_PID=$!
+}
+stop_hostile_guard() {
+  kill "$HOSTILE_GUARD_PID" 2>/dev/null
+  wait "$HOSTILE_GUARD_PID" 2>/dev/null
+  if [ -e "$TMP/guard-fired" ]
+  then fail "the hostile section ran past $HOSTILE_SECTION_SECONDS s and its containers were killed"
+  else ok "the hostile section ended within $HOSTILE_SECTION_SECONDS s"; fi
 }
 
 # run_validator <label> <scene> <image> [NAME=value...]: run-sandboxed.sh on <scene>; its output in
@@ -675,21 +728,23 @@ PY
 # probe_count <log> <probe>: the number after "blocked (...) after" in the probe's line, or nothing.
 probe_count() { sed -n "s/^PROBE $2: blocked .* after \([0-9]*\).*/\1/p" "$1" | head -1; }
 
-# nothing_left <label> <container-name-prefix>: no container of the run, and no `sleep 7777` (the
-# process bomb's children) on the host: the host is as it was.
+# probe_limit <log> <probe>: the bound the scene read inside its container (-1: there is none).
+probe_limit() { sed -n "s/^PROBE $2: \(-\{0,1\}[0-9]\{1,\}\)\$/\1/p" "$1" | head -1; }
+
+# nothing_left <label>: no container of this run, and none of the process bomb's `sleep <sentinel>`
+# on the host: the host is as it was.
 nothing_left() {
-  local label="$1" prefix="$2"
-  if [ -z "$(docker ps -q --filter "name=$prefix")" ] && ! pgrep -xf 'sleep 7777' >/dev/null
-  then ok "$label: no container and no process of the scene is left"
-  else fail "$label: a container or a process of the scene is still running"; fi
+  if [ -z "$(my_containers)" ] && ! pgrep -xf "sleep $SENTINEL" >/dev/null
+  then ok "$1: no container and no process of the scene is left"
+  else fail "$1: a container or a process of the scene is still running"; fi
 }
 
 # below_limit <label> <count> <limit> <unit>: the scene was stopped at a number, within the limit.
 below_limit() {
   local label="$1" count="$2" limit="$3" unit="$4"
-  if [ -n "$count" ] && [ "$count" -gt 0 ] && [ "$count" -le "$limit" ]
-  then ok "$label: stopped after $count $unit (limit $limit)"
-  else fail "$label: '${count:-no probe line}' $unit, expected 1 to $limit"; fi
+  if [ -n "$count" ] && [ "$count" -gt 0 ] && [ "${limit:--1}" -gt 0 ] && [ "$count" -le "$limit" ]
+  then ok "$label: stopped after $count $unit (limit $limit, read in the container)"
+  else fail "$label: '${count:-no probe line}' $unit, limit '${limit:-none}'"; fi
 }
 
 # slow_scene_gets_a_phase_timeout <image> <scene name>: a scene that never ends its initializer
@@ -702,7 +757,7 @@ slow_scene_gets_a_phase_timeout() {
      [ "$RUN_SECONDS" -le "$PHASE_TIMEOUT_BOUND_SECONDS" ]
   then ok "validator: $name ends with phase-timeout:load, exit 1, after $RUN_SECONDS s"
   else fail "validator: $name: exit $RUN_STATUS, '$summary', $RUN_SECONDS s"; fi
-  nothing_left "validator: $name" menger-scene-validator
+  nothing_left "validator: $name"
 }
 
 # wrapper_limit_ends_the_run <image>: with the wrapper's limit below the validator's own, the
@@ -713,14 +768,16 @@ wrapper_limit_ends_the_run() {
   if [ "$RUN_STATUS" -eq 124 ] && [ "$RUN_SECONDS" -le $((limit + kill_grace + 5)) ]
   then ok "validator: the wrapper's limit ends a spinning scene: exit 124 after $RUN_SECONDS s"
   else fail "validator: wrapper limit $limit s: exit $RUN_STATUS after $RUN_SECONDS s"; fi
-  nothing_left "validator: wrapper limit" menger-scene-validator
+  nothing_left "validator: wrapper limit"
 }
 
 # container_ends_without_its_wrapper <image>: a wrapper killed with SIGKILL (the caller's own
-# timeout, an OOM kill) leaves its container; the container's own deadline (container-deadline.sh,
-# the wrapper's limit plus a grace) ends it, later than the wrapper's limit would have.
+# timeout, an OOM kill) leaves its container; the container's own deadline (container-deadline.sh:
+# the wrapper's limit plus a grace) ends it, after the wrapper's limit and before the validator's
+# own phase deadline (40 s), which would end a sleeping scene without that script.
 container_ends_without_its_wrapper() {
-  local image="$1" limit=10 pidfile="$TMP/wrapper.pid" wrapper name started up_after_kill=no
+  local image="$1" limit=10 pidfile="$TMP/wrapper.pid" wrapper name seen up_after_kill=no elapsed
+  local latest=$((limit + VALIDATOR_DEADLINE_GRACE_SECONDS + 5))
   rm -f "$pidfile"
   SCENE_VALIDATOR_TIMEOUT=$limit setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$pidfile" \
     "$HERE/run-sandboxed.sh" "$(hostile_scene sleep-forever)" --image "$image" \
@@ -733,32 +790,48 @@ container_ends_without_its_wrapper() {
     [ -n "$name" ] && break; sleep 0.5
   done
   if [ -z "$name" ]; then fail "validator: the wrapper's container never started"; return; fi
+  seen=$SECONDS
   # The wrapper, its `timeout` and its docker client: all of what would end the container.
   kill -9 "$wrapper"; pkill -9 -f -- "--name $name"
-  started=$SECONDS; sleep 3
+  sleep 3
   [ -z "$(docker ps -q --filter "name=$name")" ] || up_after_kill=yes
   while [ -n "$(docker ps -q --filter "name=$name")" ] &&
-        [ $((SECONDS - started)) -le $((limit + VALIDATOR_DEADLINE_GRACE_SECONDS + 20)) ]
+        [ $((SECONDS - seen)) -le $((latest + 20)) ]
   do sleep 1; done
-  if [ "$up_after_kill" = yes ] && [ -z "$(docker ps -q --filter "name=$name")" ] &&
-     [ $((SECONDS - started)) -ge "$limit" ]
+  elapsed=$((SECONDS - seen))
+  if [ "$up_after_kill" = yes ] && [ "$elapsed" -ge "$limit" ] && [ "$elapsed" -le "$latest" ]
   then ok "validator: a container whose wrapper was killed ends by its own deadline" \
-    "($((SECONDS - started)) s after the kill, the wrapper's limit $limit s)"
-  else fail "validator: after the wrapper's SIGKILL the container ran $up_after_kill, left after" \
-    "$((SECONDS - started)) s"; docker kill "$name" >/dev/null 2>&1; fi
+    "(after $elapsed s; the wrapper's limit $limit s, its deadline" \
+    "$((limit + VALIDATOR_DEADLINE_GRACE_SECONDS)) s)"
+  else fail "validator: after the wrapper's SIGKILL the container ran on: $up_after_kill, ended" \
+    "after $elapsed s, expected $limit to $latest s"; docker kill "$name" >/dev/null 2>&1; fi
 }
 
-# bombs_are_bounded <label> <log> <limit>: the thread bomb and the process bomb stopped at a
-# number of threads/processes within the container's --pids-limit.
+# bombs_are_bounded <label> <log>: the thread bomb and the process bomb stopped at a number of
+# threads/processes within the container's pids limit.
 bombs_are_bounded() {
-  local label="$1" log="$2" limit="$3"
+  local label="$1" log="$2" limit
+  limit="$(probe_limit "$log" pids-max)"
   below_limit "$label: thread bomb" "$(probe_count "$log" thread-bomb)" "$limit" threads
   below_limit "$label: process bomb" "$(probe_count "$log" process-bomb)" "$limit" processes
 }
 
+# native_hog_is_killed <label> <log> <exit status> <seconds>: the kernel stopped the scene's
+# allocation below the container's memory, before the scene's own stop at four times it.
+native_hog_is_killed() {
+  local label="$1" log="$2" last limit
+  last="$(grep -o 'reached [0-9]*' "$log" | tail -1 | tr -dc '0-9')"
+  limit="$(probe_limit "$log" memory-max)"
+  if grep -q 'native-hog: NOT BOUNDED' "$log"
+  then fail "$label: native memory was not bounded: $(grep 'native-hog: NOT BOUNDED' "$log")"
+  elif [ -n "$last" ] && [ "${limit:--1}" -gt 0 ] && [ "$last" -le $((limit >> 20)) ]
+  then ok "$label: native memory past --memory is OOM-killed (after $last MiB of $((limit >> 20)))"
+  else fail "$label: native hog reached '$last' MiB, memory limit '${limit:-none}' bytes"; fi
+}
+
 # resource_bounds_hold <image>: the validator's four bounds, one scene each.
 resource_bounds_hold() {
-  local image="$1" summary last
+  local image="$1" summary limit
   slow_scene_gets_a_phase_timeout "$image" spin-loop
   slow_scene_gets_a_phase_timeout "$image" sleep-forever
   wrapper_limit_ends_the_run "$image"
@@ -766,55 +839,82 @@ resource_bounds_hold() {
 
   run_validator bombs "$(hostile_scene thread-bomb)" "$image"
   summary="$(result_summary "$TMP/bombs.out")"
-  bombs_are_bounded "validator" "$TMP/bombs.err" "$VALIDATOR_PIDS"
-  if [ "$summary" != no-result ] && [ "$RUN_SECONDS" -le 60 ]
-  then ok "validator: the bombs get a result ('$summary') after $RUN_SECONDS s"
+  bombs_are_bounded "validator" "$TMP/bombs.err"
+  if [ "$RUN_STATUS" -eq 0 ] && [ "$summary" = ok ] && [ "$RUN_SECONDS" -le 60 ]
+  then ok "validator: the bombs leave a valid scene valid: ok, exit 0, after $RUN_SECONDS s"
   else fail "validator: the bombs: exit $RUN_STATUS, '$summary', $RUN_SECONDS s"; fi
-  nothing_left "validator: bombs" menger-scene-validator
+  nothing_left "validator: bombs"
 
-  # The JVM's own heap limit is below the container's memory: the scene sees an OutOfMemoryError.
+  # This tests the JVM's heap limit, which is below the container's memory: the scene sees an
+  # OutOfMemoryError. The container's own limit is tested by native-hog below.
   run_validator heap "$(hostile_scene heap-hog)" "$image"
+  limit="$(probe_limit "$TMP/heap.err" memory-max)"
   below_limit "validator: heap hog (OutOfMemoryError)" "$(probe_count "$TMP/heap.err" heap-hog)" \
-    "$VALIDATOR_MEMORY_MIB" MiB
+    "$((limit >> 20))" MiB
   # Native memory is no JVM's limit: the kernel kills the scene's JVM at --memory, and the
   # validator answers `refused` (exit 2) with the worker's exit status 137 (SIGKILL).
   run_validator native "$(hostile_scene native-hog)" "$image"
-  last="$(grep -o 'reached [0-9]*' "$TMP/native.err" | tail -1 | tr -dc '0-9')"
   summary="$(result_summary "$TMP/native.out")"
-  if [ "$RUN_STATUS" -eq 2 ] && [ "$summary" = refused ] && grep -q 'exit status 137' "$TMP/native.out" &&
-     [ -n "$last" ] && [ "$last" -le "$VALIDATOR_MEMORY_MIB" ] && [ "$RUN_SECONDS" -le 60 ]
-  then ok "validator: native memory past --memory is OOM-killed (exit 137 reported as refused," \
-    "after $last MiB, $RUN_SECONDS s)"
-  else fail "validator: native hog: exit $RUN_STATUS, '$summary', reached '$last' MiB, $RUN_SECONDS s"; fi
-  nothing_left "validator: memory" menger-scene-validator
+  native_hog_is_killed "validator" "$TMP/native.err"
+  if [ "$RUN_STATUS" -eq 2 ] && [ "$summary" = refused ] &&
+     grep -q 'exit status 137' "$TMP/native.out" && [ "$RUN_SECONDS" -le 60 ]
+  then ok "validator: the OOM kill is reported as refused, exit status 137, after $RUN_SECONDS s"
+  else fail "validator: native hog: exit $RUN_STATUS, '$summary', $RUN_SECONDS s"; fi
+  nothing_left "validator: memory"
 
-  run_validator disk "$(hostile_scene disk-fill 's/@FILL_MIB@/1024/')" "$image"
+  run_validator disk "$(hostile_scene disk-fill)" "$image"
   below_limit "validator: disk fill" "$(probe_count "$TMP/disk.err" disk-fill)" \
-    "$VALIDATOR_TMPFS_MIB" MiB
+    "$(probe_limit "$TMP/disk.err" tmpfs-size)" MiB
 }
 
-# window_resource_bounds_hold: what applies to the window. Not the time: the window is an interactive
-# session with no limit of its own (run-render-window.sh), so a scene that never ends its
-# initializer holds it until its user closes it. The OptiX cache is seeded by now.
+# window_export_bounds_hold: the window's scene directory is read-only, and what its one writable
+# directory may take is bounded (output-bound.sh): one file stops at the limit, many files end the
+# window, and the host's directory never holds much more than the limit.
+window_export_bounds_hold() {
+  local limit=256 dir="$TMP/session/window/export" scene size status err="$TMP/window-export.err"
+  rm -rf "$dir"; mkdir -p "$dir"
+  scene="$(hostile_scene export-fill "s#@EXPORT_DIR@#$dir#; s#@LIMIT_MIB@#$limit#")"
+  window_start window-export 300 "$scene" MENGER_RENDER_OUTPUT_LIMIT_MIB=$limit
+  status="$(cat "$TMP/window-export.status")"
+  size=$(( $(du -sb "$dir" | cut -f1) >> 20 ))
+  grep -q 'plant-next-to-scene: blocked' "$err" && [ ! -e "$TMP/session/window/planted" ] &&
+    ok "render window: a file next to the scene is refused" ||
+    fail "render window: a file next to the scene: $(grep 'plant-next' "$err")"
+  below_limit "render window: one export file" "$(probe_count "$err" export-one-file)" "$limit" MiB
+  if ! grep -q 'NOT BOUNDED' "$err" && grep -q 'the window is stopped' "$err" &&
+     [ "$status" -eq 137 ]
+  then ok "render window: many export files end the window (exit 137)"
+  else fail "render window: many export files: exit $status," \
+    "$(grep -h 'NOT BOUNDED\|stopped' "$err")"; fi
+  if [ "$size" -le $((2 * limit)) ]
+  then ok "render window: the host's export directory holds $size MiB (limit $limit MiB)"
+  else fail "render window: the host's export directory holds $size MiB (limit $limit MiB)"; fi
+  nothing_left "render window: export"
+  rm -rf "$dir"
+}
+
+# window_resource_bounds_hold: what applies to the window. Not the time: the window is an
+# interactive session with no limit of its own (run-render-window.sh), so a scene that never ends
+# its initializer holds it until its user closes it. The OptiX cache is seeded by now.
 window_resource_bounds_hold() {
-  local last status
+  local status
   window_start window-bombs 300 "$(hostile_scene thread-bomb)"
-  bombs_are_bounded "render window" "$TMP/window-bombs.err" "$WINDOW_PIDS"
-  nothing_left "render window: bombs" menger-render-window
+  bombs_are_bounded "render window" "$TMP/window-bombs.err"
+  nothing_left "render window: bombs"
 
-  window_start window-disk 300 "$(hostile_scene disk-fill "s/@FILL_MIB@/$((WINDOW_TMPFS_MIB * 2))/")"
+  window_start window-disk 300 "$(hostile_scene disk-fill)"
   below_limit "render window: disk fill" "$(probe_count "$TMP/window-disk.err" disk-fill)" \
-    "$WINDOW_TMPFS_MIB" MiB
+    "$(probe_limit "$TMP/window-disk.err" tmpfs-size)" MiB
 
-  # The window's JVM may take 8 GiB, so only the kernel stops native memory, at the container's.
+  # The window's JVM may take 8 GiB, so only the kernel stops native memory, at the container's
+  # (lowered here: the test does not need the 12 GiB it is given).
   window_start window-memory 300 "$(hostile_scene native-hog)" MENGER_RENDER_MEMORY=1g
-  last="$(grep -o 'reached [0-9]*' "$TMP/window-memory.err" | tail -1 | tr -dc '0-9')"
   status="$(cat "$TMP/window-memory.status")"
-  if [ "$status" -eq 137 ] && [ -n "$last" ] && [ "$last" -le 1024 ]
-  then ok "render window: native memory past --memory is OOM-killed (exit 137, after $last MiB," \
-    "$(cat "$TMP/window-memory.seconds") s)"
-  else fail "render window: native hog: exit $status, reached '$last' MiB"; fi
-  nothing_left "render window: memory" menger-render-window
+  native_hog_is_killed "render window" "$TMP/window-memory.err"
+  if [ "$status" -eq 137 ]; then ok "render window: the OOM kill ends the launcher with exit 137"
+  else fail "render window: native hog: exit $status"; fi
+  nothing_left "render window: memory"
+  window_export_bounds_hold
 }
 
 live() {
@@ -830,6 +930,7 @@ live() {
   check_probes "validator" "$TMP/validator.err"
   no_gpu_in_validator "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"
   flood_is_capped "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"
+  start_hostile_guard
   resource_bounds_hold "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"
 
   local display_number="${DISPLAY:-}"; display_number="${display_number#*:}"
@@ -839,6 +940,7 @@ live() {
     # an earlier image's is never reused here); its probes are those of the first start.
     second_window_does_not_recompile "$TMP/session/window/current.scala"
     check_probes "render window" "$TMP/window-first.err"
+    window_state_reaches_the_scene_directory "$TMP/session/window/current.scala"
     printf '%s\n' 'import menger.dsl._' 'object Sphere1:' '  val scene: Scene = Scene(' \
       '    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),' \
       '    objects = List(Sphere()), lights = List(Directional((1f, -1f, -1f))))' \
@@ -848,6 +950,7 @@ live() {
   else
     echo "NOT CHECKED - render window: no X display reachable (DISPLAY='${DISPLAY:-}')"
   fi
+  stop_hostile_guard
 }
 
 case "${1:-}" in

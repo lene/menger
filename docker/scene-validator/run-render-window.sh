@@ -15,6 +15,8 @@
 #   MENGER_RENDER_EXPECT_DSL_REVISION  refuse unless the image's DSL revision label matches
 #   MENGER_TEXTURE_DIR                 mounted read-only at its host path, if set
 #   MENGER_RENDER_MEMORY / _CPUS / _PIDS_LIMIT   resource bounds (12g / 4 / 1024)
+#   MENGER_RENDER_OUTPUT_LIMIT_MIB     the most the container may write to export/ (4096), in all
+#                                      and in one file
 #   MENGER_OUTPUT_LIMIT_BYTES          what is passed on of each of the window's stdout and stderr
 #                                      (16 MiB; output-cap.sh)
 #   XDG_RUNTIME_DIR                    where the render lock lives (default /tmp, as the app's)
@@ -23,6 +25,12 @@
 #
 # Refuses (tagged `refused` result, exit 2, nothing started) a --width/--height/--frames beyond the
 # caps of menger.dsl.ResourceLimits (render-caps.sh): the X server below is sized from them.
+#
+# The scene's directory is mounted read-only. The one place the container may write is its `export/`
+# directory (the scene agent's export directory), which a scene cannot grow past
+# MENGER_RENDER_OUTPUT_LIMIT_MIB (4096): see output-bound.sh. An export's `--save-name`/`--video`
+# must point into it; the window's state file, which used to sit next to the scene, is written
+# there and copied next to the scene by this launcher.
 #
 # The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
 # `$XDG_RUNTIME_DIR/menger-render-<user>.lock` (mode 0600), the app's own default lock file
@@ -61,6 +69,8 @@ PIDS="${MENGER_RENDER_PIDS_LIMIT:-1024}"
 . "$(dirname "$(readlink -f "$0")")/render-caps.sh"      # check_render_caps
 # shellcheck source=optix-seed.sh
 . "$(dirname "$(readlink -f "$0")")/optix-seed.sh"       # optix_cache_dir, seed_optix_cache
+# shellcheck source=output-bound.sh
+. "$(dirname "$(readlink -f "$0")")/output-bound.sh"     # OUTPUT_DIR, guard_output_dir, ...
 
 # /tmp is exec: LWJGL and optix-jni extract their native libraries there.
 containment_flags "$MEMORY" "$CPUS" "$PIDS" rw,exec,nosuid,size=2g
@@ -100,6 +110,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   container_args+=("${args[i]}")
 done
 check_render_caps "$width" "$height" "$frames" ${animate_specs[@]+"${animate_specs[@]}"}
+check_output_limit
 
 # hold_render_lock <file or "">: the exclusive, non-blocking flock of SA-AD-16 ("a second request
 # is refused, never queued"), on file descriptor 9 until this launcher ends. Nothing it starts
@@ -125,13 +136,14 @@ command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (a
 # The window mounts the scene's directory, and the compiler would read whatever a link points at
 # (menger#142): a symlinked scene file is refused, as by run-sandboxed.sh.
 [ ! -L "$scene" ] || refuse "render window: scene file may not be a symlink: $scene"
-# The directory is mounted read-write, so it cannot be copied (see the header). It is resolved
-# (`pwd -P`), mounted and handed to the window at its real path, so that a symlink in the path to
-# it (/home -> /var/home, /tmp on macOS) is followed once and the mount source names what was
-# checked. That narrows the window for swapping a link in before the mount; it does not close
-# it, as a read-write directory the agent writes to cannot be made immutable.
+# The directory is mounted read-only but the agent replaces files in it, so it cannot be copied
+# (see the header). It is resolved (`pwd -P`), mounted and handed to the window at its real path,
+# so that a symlink in the path to it (/home -> /var/home, /tmp on macOS) is followed once and the
+# mount source names what was checked. That narrows the window for swapping a link in before the
+# mount; it does not close it, as a directory the agent writes to cannot be made immutable.
 scene_dir="$(cd "$(dirname "$scene")" && pwd -P)"
 scene_real="$scene_dir/$(basename "$scene")"
+prepare_output_dir "$scene_dir"
 for ((i = 0; i < ${#container_args[@]}; i++)); do
   [ "${container_args[i]}" != "$scene" ] || container_args[i]="$scene_real"
 done
@@ -163,12 +175,14 @@ fi
 
 work="$(mktemp -d)"
 name="menger-render-window-$$-$(date +%s)"
-xserver_pid="" title_pid=""
+xserver_pid="" title_pid="" guard_pid="" sync_pid=""
 cleanup() {
   docker kill "$name" >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker kill "$name-seed" >/dev/null 2>&1 || true
   [ -z "$title_pid" ] || kill "$title_pid" 2>/dev/null || true
+  [ -z "$guard_pid" ] || kill "$guard_pid" 2>/dev/null || true
+  [ -z "$sync_pid" ] || kill "$sync_pid" 2>/dev/null || true
   [ -z "$xserver_pid" ] || kill "$xserver_pid" 2>/dev/null || true
   rm -rf "$work"
 }
@@ -229,7 +243,8 @@ seed_optix_cache "$OPTIX_CACHE_DIR" "$name-seed" "$work/seed" "$IMAGE_ID" "$sock
   "$nested"
 
 mounts=(
-  --mount "type=bind,source=$scene_dir,target=$scene_dir"
+  --mount "type=bind,source=$scene_dir,target=$scene_dir,readonly"
+  --mount "type=bind,source=$OUTPUT_DIR,target=$OUTPUT_DIR"
   --mount "type=bind,source=$OPTIX_CACHE_DIR,target=$OPTIX_SEED_TARGET,readonly"
   --mount "type=bind,source=$socket,target=$socket,readonly"
   --mount "type=bind,source=$cookie,target=/xauth/cookie,readonly"
@@ -249,6 +264,9 @@ run_capped "$work" - docker run --rm --name "$name" \
   `# (live-tested)` \
   --ipc none \
   --user "$(id -u):$(id -g)" \
+  `# no file longer than the output limit; the guard below bounds all of them (output-bound.sh)` \
+  --ulimit "fsize=$OUTPUT_LIMIT_BYTES_TOTAL:$OUTPUT_LIMIT_BYTES_TOTAL" \
+  -e MENGER_WINDOW_STATE_FILE="$OUTPUT_DIR/$WINDOW_STATE_NAME" \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
   `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was` \
@@ -261,4 +279,12 @@ run_capped "$work" - docker run --rm --name "$name" \
   ${__GLX_VENDOR_LIBRARY_NAME:+-e __GLX_VENDOR_LIBRARY_NAME="$__GLX_VENDOR_LIBRARY_NAME"} \
   "${mounts[@]}" \
   --entrypoint /bin/sh "$IMAGE_ID" "${WINDOW_ENTRY[@]}" 9>&- &
-wait $!
+docker_pid=$!
+guard_output_dir "$OUTPUT_DIR" "$name" 9>&- &
+guard_pid=$!
+sync_window_state "$OUTPUT_DIR/$WINDOW_STATE_NAME" "$scene_real.window-state.json" 9>&- &
+sync_pid=$!
+status=0
+wait "$docker_pid" || status=$?
+copy_window_state "$OUTPUT_DIR/$WINDOW_STATE_NAME" "$scene_real.window-state.json"
+exit "$status"

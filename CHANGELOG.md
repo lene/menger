@@ -56,6 +56,16 @@
   reported as `refused` with exit status 137) and a disk fill (stopped at the tmpfs size). The
   render window gets the bombs, the memory and the disk; it has no time limit by design.
 
+- The sandboxed render window can no longer write to the scene's directory or fill the host's disk
+  through it (lene/menger#78, decided by user 2026-12-11: "fix in this wave"). The directory is
+  mounted read-only; the one place the container may write is `export/` beside the scene, bounded
+  by `MENGER_RENDER_OUTPUT_LIMIT_MIB` (default 4096): `--ulimit fsize` holds one file to it, and a
+  guard stops the window when the directory has grown by more than it (or by 100,000 files); the
+  guard polls ten times a second, so the bound is the limit plus what the disk takes in 0.1 s. A
+  `--save-name` or `--video` outside `export/` fails (the scene agent's exports are in it). The
+  window state file is written to `export/.window-state.json`, named by the new environment
+  variable `MENGER_WINDOW_STATE_FILE`, and copied beside the scene, checked, by the launcher.
+
 - Render caps and a bounded sandbox (lene/menger#140; caps decided by user 2026-12-10: "8K, 36k
   frames"). `--width` and `--height` are 1 to 7680 and together at most 7680 x 4320 pixels, and
   `--frames` (and the `frames=N` parts of `--animate`, together) at most 36,000; the CLI and

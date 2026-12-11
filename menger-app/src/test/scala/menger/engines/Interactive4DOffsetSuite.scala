@@ -89,7 +89,15 @@ class WindowStateFileSuite extends AnyFlatSpec with Matchers:
   private def target = new File(Files.createTempDirectory("window-state-").toFile, "s.scala.window-state.json")
 
   "WindowStateFile.pathFor" should "sit next to the scene file" in:
-    WindowStateFile.pathFor(new File("/x/current.scala")).getPath shouldBe
+    WindowStateFile.pathFor(new File("/x/current.scala"), None).getPath shouldBe
+      "/x/current.scala.window-state.json"
+
+  it should "be the file the environment names, when it names one (a sandboxed window)" in:
+    WindowStateFile.pathFor(new File("/x/current.scala"), Some("/x/export/.window-state.json"))
+      .getPath shouldBe "/x/export/.window-state.json"
+
+  it should "ignore an empty name" in:
+    WindowStateFile.pathFor(new File("/x/current.scala"), Some("")).getPath shouldBe
       "/x/current.scala.window-state.json"
 
   "WindowStateFile" should "write the camera, the 4D rotation and the playback state" in:
