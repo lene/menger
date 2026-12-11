@@ -30,6 +30,9 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
   private val frameAspect = 16f / 9f
   private val framingMargin = 0.95f
   private val framingTolerance = 1e-3f
+  private val plinthMaxCutOff = 0.5f
+  // Tops 4 to 7 keep the plinth's top edge in the frame; the 8D ladder's cuts it by 0.066.
+  private val plinthTopEdgeMaxCutOff = 0.1f
 
   private def sameShape(a: SceneObject, b: SceneObject): Unit =
     val (left, right) = (WorldMesh.vertices(a), WorldMesh.vertices(b))
@@ -172,7 +175,7 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
     (offset.dot(right) / depth / tanHalfFov,
       offset.dot(right.cross(view)) / depth / tanHalfFov * frameAspect)
 
-  it should "frame the object, the plinth's front edge and its width at 16:9, in every frame" in:
+  it should "frame the object, the plinth's width and top, its bottom at most half out" in:
     for top <- tops; i <- 0 until budgetFrames do
       val t = cycle * i / budgetFrames
       val scene = DimensionLadder.sceneAt(t, cycle, top)
@@ -196,14 +199,20 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       val plinthFront = toCamera * radius + Vec3(0f, bottom, 0f)
       // The camera aims at the object's centre and keeps its distances (decided by user
       // 2026-12-11, menger#209: "aim at object centre", "Keep the dolly"): the plinth's width
-      // stays in the frame, but it may be cut off at the bottom.
+      // and its top edge stay in the frame, but its lower edge may be cut off at the bottom, by
+      // at most `plinthMaxCutOff` of the half height (the worst frame, top 8, cuts 0.48).
       val (objectX, objectY) = inFrame(camera, objectTop)
       withClue(s"top $top, frame $i, object top: "):
         math.abs(objectX) should be <= framingMargin + framingTolerance
         math.abs(objectY) should be <= framingMargin + framingTolerance
       (plinthFront :: plinthSides).foreach: point =>
         withClue(s"top $top, frame $i, point $point: "):
-          math.abs(inFrame(camera, point)._1) should be <= framingMargin + framingTolerance
+          val (x, y) = inFrame(camera, point)
+          math.abs(x) should be <= framingMargin + framingTolerance
+          y should be >= -(1f + plinthMaxCutOff) - framingTolerance
+      plinthSides.filter(_.y == topY).foreach: point =>
+        withClue(s"top $top, frame $i, plinth top edge $point: "):
+          math.abs(inFrame(camera, point)._2) should be <= 1f + plinthTopEdgeMaxCutOff
 
   it should "turn every plane containing a collapsing axis a multiple of 180 degrees" in:
     for

@@ -84,6 +84,24 @@ class StageSuite extends AnyFlatSpec with Matchers:
         horizontal(swept.position - swept.lookAt).magnitude shouldBe
           horizontal(unswept.position - unswept.lookAt).magnitude +- 1e-4f
 
+  it should "stand where it stood before the rotation was one helper, to the last bit" in:
+    // Captured from the camera at the commit that committed the references (menger#209): the
+    // t = 0 camera is the unturned one (azimuth 0 must be the identity), the others are turned.
+    val pinned = List(
+      0f -> Vec3(-2.9868839f, 1.9054222f, -6.405393f),
+      22.73684f -> Vec3(-4.1236095f, 1.9054222f, -5.739894f),
+      51.15789f -> Vec3(-4.6827126f, 1.9434044f, -5.649417f),
+      140.21054f -> Vec3(-1.7275448f, 2.2769039f, -9.5559f),
+      162f -> Vec3(-2.2764878f, 2.0600705f, -7.844298f))
+    for (t, position) <- pinned do
+      withClue(s"t $t: "):
+        val camera = DimensionLadder.sceneAt(t).camera
+        camera.position shouldBe position
+        camera.lookAt shouldBe Vec3(0f, 0.91213995f, 0f)
+    val stage = Stage(Look.default.keyLight.direction,
+      Stage.restDepth(DimensionLadder.topDimension))
+    stage.bounceLight(1f).position shouldBe Vec3(-0.8452365f, -0.29999998f, -1.8126156f)
+
   it should "sweep by the angle it is given, round the vertical axis, and not otherwise" in:
     val stage = Stage(Look.default.keyLight.direction,
       Stage.restDepth(DimensionLadder.topDimension))

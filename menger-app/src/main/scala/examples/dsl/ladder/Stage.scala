@@ -18,21 +18,15 @@ final case class Stage(sunDirection: Vec3, restDepth: Float, framing: Framing = 
 
   // Where the camera stands, as a horizontal direction from the axis, with the sun behind it.
   private val awayFromSun =
-    val yaw = math.toRadians(cameraYawDegrees)
-    val (x, z) = (sunDirection.x, sunDirection.z)
-    Vec3((x * math.cos(yaw) + z * math.sin(yaw)).toFloat, 0f,
-      (-x * math.sin(yaw) + z * math.cos(yaw)).toFloat).normalize
+    rotateAboutY(Vec3(sunDirection.x, 0f, sunDirection.z), cameraYawDegrees.toDouble).normalize
 
   // The direction from the aim to the camera, turned `azimuth` degrees round the vertical axis;
   // 0 is where the sun's side puts it, and then the result is exactly the unturned direction.
   private def directionAt(azimuth: Float): Vec3 =
-    val turn = math.toRadians(azimuth.toDouble)
+    val turned = rotateAboutY(awayFromSun, azimuth.toDouble)
     val lift = math.toRadians(cameraElevationDegrees)
-    val (x, z) = (awayFromSun.x, awayFromSun.z)
-    val (turnedX, turnedZ) = if azimuth == 0f then (x, z) else
-      ((x * math.cos(turn) + z * math.sin(turn)).toFloat,
-        (-x * math.sin(turn) + z * math.cos(turn)).toFloat)
-    Vec3(turnedX * math.cos(lift).toFloat, math.sin(lift).toFloat, turnedZ * math.cos(lift).toFloat)
+    Vec3(turned.x * math.cos(lift).toFloat, math.sin(lift).toFloat,
+      turned.z * math.cos(lift).toFloat)
 
   private def viewUpOf(direction: Vec3): Vec3 = (Vec3.UnitY - direction * direction.y).normalize
 
@@ -111,6 +105,13 @@ object Stage:
     * extremes. */
   def sweepDegrees(share: Float): Float =
     (sweepAmplitudeDegrees * math.sin(2.0 * math.Pi * share)).toFloat
+
+  // `v` turned `degrees` round the vertical axis, x towards -z; 0 degrees returns v's x and z
+  // bit for bit (cos 0 = 1, sin 0 = 0).
+  private def rotateAboutY(v: Vec3, degrees: Double): Vec3 =
+    val turn = math.toRadians(degrees)
+    Vec3((v.x * math.cos(turn) + v.z * math.sin(turn)).toFloat, v.y,
+      (-v.x * math.sin(turn) + v.z * math.cos(turn)).toFloat)
 
   private[ladder] val plinthTopY = -0.45f
   private val plinthThickness = 0.2f
