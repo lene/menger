@@ -302,10 +302,11 @@ object DimensionLadder:
   def sceneAt(t: Float, cycle: Float = cycleSeconds, top: Int = topDimension,
       look: Look = Look.default): Scene =
     val timeline = choreography(cycle, top, look)
-    val (segment, u) = timeline.segmentAt(timeline.phaseOf(t))
+    val phase = timeline.phaseOf(t)
+    val (segment, u) = timeline.segmentAt(phase)
     val stageOfLook = stage(top, look)
     Scene(
-      camera = stageOfLook.cameraAt(segment, u),
+      camera = stageOfLook.cameraAt(segment, u, Stage.sweepDegrees(phase / timeline.cycle)),
       objects = List(stageOfLook.plinth, objectIn(timeline, segment, u, look)),
       lights = look.keyLight :: look.fillLights,
       envMap = Some(look.envMap),

@@ -16,16 +16,31 @@ final case class Stage(sunDirection: Vec3, restDepth: Float, framing: Framing = 
       p1 = Some(Vec3(0f, plinthTopY, 0f)), radius = Some(plinthRadius),
       material = Some(Material.matte(plinthColor)))
 
-  private val cameraDirection =
+  // Where the camera stands, as a horizontal direction from the axis, with the sun behind it.
+  private val awayFromSun =
     val yaw = math.toRadians(cameraYawDegrees)
-    val lift = math.toRadians(cameraElevationDegrees)
     val (x, z) = (sunDirection.x, sunDirection.z)
-    val away = Vec3((x * math.cos(yaw) + z * math.sin(yaw)).toFloat, 0f,
+    Vec3((x * math.cos(yaw) + z * math.sin(yaw)).toFloat, 0f,
       (-x * math.sin(yaw) + z * math.cos(yaw)).toFloat).normalize
-    Vec3(away.x * math.cos(lift).toFloat, math.sin(lift).toFloat, away.z * math.cos(lift).toFloat)
-  private val viewUp = (Vec3.UnitY - cameraDirection * cameraDirection.y).normalize
-  private val plinthFrontBottom = Vec3(cameraDirection.x, 0f, cameraDirection.z).normalize *
-    plinthRadius + Vec3(0f, plinthTopY - plinthThickness, 0f)
+
+  // The direction from the aim to the camera, turned `azimuth` degrees round the vertical axis;
+  // 0 is where the sun's side puts it, and then the result is exactly the unturned direction.
+  private def directionAt(azimuth: Float): Vec3 =
+    val turn = math.toRadians(azimuth.toDouble)
+    val lift = math.toRadians(cameraElevationDegrees)
+    val (x, z) = (awayFromSun.x, awayFromSun.z)
+    val (turnedX, turnedZ) = if azimuth == 0f then (x, z) else
+      ((x * math.cos(turn) + z * math.sin(turn)).toFloat,
+        (-x * math.sin(turn) + z * math.cos(turn)).toFloat)
+    Vec3(turnedX * math.cos(lift).toFloat, math.sin(lift).toFloat, turnedZ * math.cos(lift).toFloat)
+
+  private def viewUpOf(direction: Vec3): Vec3 = (Vec3.UnitY - direction * direction.y).normalize
+
+  private def plinthFrontBottomOf(direction: Vec3): Vec3 =
+    Vec3(direction.x, 0f, direction.z).normalize * plinthRadius +
+      Vec3(0f, plinthTopY - plinthThickness, 0f)
+
+  private val cameraDirection = directionAt(0f)
 
   /** Where the object's centre stays, at every t: its lowest point, in the lowest frame of the
     * cycle, is the clearance above the plinth. */
@@ -33,9 +48,10 @@ final case class Stage(sunDirection: Vec3, restDepth: Float, framing: Framing = 
 
   // The camera distance from `aim` at which `point` fits the frame: it projects at across /
   // (along + distance), `across` and `along` its offsets from the aim, at most the half tangent.
-  private def fitDistance(point: Vec3, aim: Vec3, across: Vec3, halfTan: Float): Float =
+  private def fitDistance(point: Vec3, aim: Vec3, across: Vec3, along: Vec3, halfTan: Float)
+      : Float =
     val offset = point - aim
-    math.abs(offset.dot(across)) / (halfTan * framing.margin) + offset.dot(cameraDirection)
+    math.abs(offset.dot(across)) / (halfTan * framing.margin) + offset.dot(along)
 
   // The height above the centre the camera must keep in the frame: what `fit` says of the object.
   private def reachAbove(dimension: Int, last: Float): Float = framing.fit match
@@ -58,24 +74,44 @@ final case class Stage(sunDirection: Vec3, restDepth: Float, framing: Framing = 
     Point(position = position, color = stoneTint,
       intensity = bounceShare * sunIntensity * (1f + distance * distance))
 
-  /** Aimed between the object and the plinth; as far as the object, plinth edge and width need. */
-  def cameraAt(segment: Segment, u: Float): Camera =
+  /** Aimed at the object's centre (decided by user 2026-12-11: "aim at object centre"), at the
+    * distance that fits the object, the plinth's edge and width as seen from between the object
+    * and the plinth, the distance it always had ("Keep the dolly"): the plinth's lower edge may
+    * be cut off at the bottom of the frame. `azimuth` degrees round the vertical axis through the
+    * aim (menger#209): the distance, the height and the tilt stay, so the object's framing,
+    * symmetric about that axis, holds. */
+  def cameraAt(segment: Segment, u: Float, azimuth: Float = 0f): Camera =
+    val direction = directionAt(azimuth)
+    val viewUp = viewUpOf(direction)
     val last = Choreography.extrusion(segment, u)
-    val aim = Vec3(0f, (centre.y + plinthTopY) / 2f, 0f)
+    val aim = centre
+    val fitAim = Vec3(0f, (centre.y + plinthTopY) / 2f, 0f)
     val objectTop = centre + Vec3(0f, reachAbove(segment.dimension, last), 0f)
     val dolly = Choreography.halfExtent(segment.dimension, last) / Choreography.halfExtent(3, 1f)
     val tanHalfFovX = framing.tanHalfFovX
     val tanHalfFovY = tanHalfFovX / frameAspect
     val distance = List(cameraDistance * dolly, plinthRadius / (tanHalfFovX * framing.margin),
-      fitDistance(objectTop, aim, viewUp, tanHalfFovY),
-      fitDistance(plinthFrontBottom, aim, viewUp, tanHalfFovY)).max
+      fitDistance(objectTop, fitAim, viewUp, direction, tanHalfFovY),
+      fitDistance(plinthFrontBottomOf(direction), fitAim, viewUp, direction, tanHalfFovY)).max
     Camera(
-      position = aim + cameraDirection * distance,
+      position = aim + direction * distance,
       lookAt = aim,
       fov = Some(Degrees(framing.fovDegrees))
     )
 
 object Stage:
+  // The camera swings this far either way round the object's vertical axis over one cycle, 30
+  // degrees in all, to show more of the background (menger#209). Decided by user 2026-12-11: "a
+  // simple, slow steady sweep by 30 degrees over the entire duration of the animation, staying
+  // centered on the object on the plinth" and, at the loop's seam, "Eased sweep there and back".
+  val sweepAmplitudeDegrees = 15f
+
+  /** The camera's azimuth in degrees, `share` of the way through the cycle: a sine of one period
+    * per cycle, so that it is 0 at both ends and moves the same way there, and slowest at its
+    * extremes. */
+  def sweepDegrees(share: Float): Float =
+    (sweepAmplitudeDegrees * math.sin(2.0 * math.Pi * share)).toFloat
+
   private[ladder] val plinthTopY = -0.45f
   private val plinthThickness = 0.2f
   private val plinthRadius = 1.8f
@@ -112,7 +148,7 @@ object Stage:
 
   // The sun behind the camera: 160 degrees round from the sun's rays puts the view 20 degrees off
   // them, 8 degrees down. The object is the star, not the sun, so it is lit face-on and its
-  // shadows fall behind it, onto the plinth. Aimed between the object and the plinth. The field
+  // shadows fall behind it, onto the plinth. Aimed at the object's centre. The field
   // of view of the `Framing` (45 degrees by default) is HORIZONTAL: fit the video's 16:9 frame,
   // 9/16 as tall as wide.
   private val cameraDistance = 4.5f

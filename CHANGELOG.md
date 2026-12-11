@@ -372,6 +372,21 @@
 
 ### Changed
 
+- The dimension ladder's camera sweeps over the cycle (lene/menger#209, decided by user
+  2026-12-11: "a simple, slow steady sweep by 30 degrees over the entire duration of the
+  animation, staying centered on the object on the plinth" and, at the seam, "Eased sweep there and
+  back"), to show more of the background. It swings round the vertical axis through the object by
+  15 degrees either way, a sine of one period per cycle: 0 at t = 0 and at the cycle's end, moving
+  the same way there, so the loop stays seamless, and at most 15 degrees at a quarter and at three
+  quarters of the cycle. The camera now aims at the object's centre (decided by user 2026-12-11:
+  "Approve, aim at object centre"), not midway between the object and the plinth, and keeps the
+  distances it had, the dolly from about 7.1 to 9.8 ("Keep the dolly"). The object stays framed
+  within the 0.95 margin and the plinth within it sideways, but the plinth's lower edge is cut
+  off at the bottom of the frame in most frames (by up to 0.38 of the frame's half height in the
+  default 6D ladder, at t = 26.55 s), which the user accepted with the decision
+  (`Stage.cameraAt` takes the azimuth; `Stage.sweepDegrees`). Every frame, t = 0 included, is
+  different, and the freeze-frame references are to be reviewed.
+
 - Stricter checks of the values a scene or command line gives (lene/menger#142): a NaN is refused
   where it used to pass a `<`/`>` comparison (a sponge `size=NaN`, a material's `ior`, a
   `rotation`, an `angle`), a `level` above its type's maximum fails in the parser, an asset path

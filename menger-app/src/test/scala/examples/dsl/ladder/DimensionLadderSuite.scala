@@ -190,15 +190,20 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       val along = toCamera * (radius * radius / distance)
       val halfChord = radius * math.sqrt(1 - radius * radius / (distance * distance)).toFloat
       val across = sideways * halfChord
-      val points = Vec3(centre.x, centre.y + objectRadius, centre.z) ::
-        (toCamera * radius + Vec3(0f, bottom, 0f)) ::
-        (for side <- List(along + across, along - across); y <- List(bottom, topY)
-          yield side + Vec3(0f, y, 0f))
-      points.foreach: point =>
+      val objectTop = Vec3(centre.x, centre.y + objectRadius, centre.z)
+      val plinthSides = for side <- List(along + across, along - across); y <- List(bottom, topY)
+        yield side + Vec3(0f, y, 0f)
+      val plinthFront = toCamera * radius + Vec3(0f, bottom, 0f)
+      // The camera aims at the object's centre and keeps its distances (decided by user
+      // 2026-12-11, menger#209: "aim at object centre", "Keep the dolly"): the plinth's width
+      // stays in the frame, but it may be cut off at the bottom.
+      val (objectX, objectY) = inFrame(camera, objectTop)
+      withClue(s"top $top, frame $i, object top: "):
+        math.abs(objectX) should be <= framingMargin + framingTolerance
+        math.abs(objectY) should be <= framingMargin + framingTolerance
+      (plinthFront :: plinthSides).foreach: point =>
         withClue(s"top $top, frame $i, point $point: "):
-          val (x, y) = inFrame(camera, point)
-          math.abs(x) should be <= framingMargin + framingTolerance
-          math.abs(y) should be <= framingMargin + framingTolerance
+          math.abs(inFrame(camera, point)._1) should be <= framingMargin + framingTolerance
 
   it should "turn every plane containing a collapsing axis a multiple of 180 degrees" in:
     for
@@ -348,8 +353,12 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
 
   // The default look's scene at the six times the freeze-frame references and the experiments
   // look at, with the cameras the ladder had before the look got its framing, turns, depth and
-  // crossfade fields (the pre-change scenes, to the last bit).
+  // crossfade fields (the pre-change scenes, to the last bit), aimed at `oldAimY` on the axis.
+  // Since menger#209 the camera aims at the object's centre (decided by user 2026-12-11: "aim at
+  // object centre") and keeps those distances ("Keep the dolly"): it stands where it stood, higher
+  // by the aim's rise, and turned by the sweep.
   private val sixTimes = List(0f, 22.7f, 51.2f, 72f, 102f, 140.21054f)
+  private val oldAimY = 0.23106998f
   private val cameraBeforeFramingKnob = List(
     Vec3(-2.9868839f, 1.2243521f, -6.405393f), Vec3(-2.9868839f, 1.2243521f, -6.405393f),
     Vec3(-3.1027162f, 1.262872f, -6.6537967f), Vec3(-3.3088572f, 1.3314238f, -7.095867f),
@@ -374,8 +383,23 @@ class DimensionLadderSuite extends AnyFlatSpec with Matchers:
       withClue(s"t $t: "):
         DimensionLadder.sceneAt(t, look = fresh) shouldBe DimensionLadder.sceneAt(t)
         DimensionLadder.sceneAt(t, look = fresh) shouldBe DimensionLadder.scene(t)
-        DimensionLadder.sceneAt(t).camera.position shouldBe camera
-        DimensionLadder.sceneAt(t).camera.lookAt shouldBe Vec3(0f, 0.23106998f, 0f)
+        val centre = objectOf(DimensionLadder.sceneAt(t)).toObjectSpec
+        val aim = Vec3(centre.x, centre.y, centre.z)
+        val rise = Vec3(0f, centre.y - oldAimY, 0f)
+        val sweep = Stage.sweepDegrees(DimensionLadder.phaseOf(t) / cycle)
+        val expected = sweptBy(camera + rise, sweep)
+        val actual = DimensionLadder.sceneAt(t).camera
+        List(actual.position.x - expected.x, actual.position.y - expected.y,
+          actual.position.z - expected.z).foreach(_ shouldBe 0f +- cameraTolerance)
+        (actual.position - actual.lookAt).magnitude shouldBe
+          (camera - Vec3(0f, oldAimY, 0f)).magnitude +- cameraTolerance
+        actual.lookAt shouldBe aim
+
+  // The pre-sweep camera position, turned round the vertical axis through the aim by `degrees`.
+  private def sweptBy(position: Vec3, degrees: Float): Vec3 =
+    val turn = math.toRadians(degrees.toDouble)
+    Vec3((position.x * math.cos(turn) + position.z * math.sin(turn)).toFloat, position.y,
+      (-position.x * math.sin(turn) + position.z * math.cos(turn)).toFloat)
 
   // The object of the scene at each of the six times, as `toString` printed it at base commit
   // 0c728092, before the look had these fields: its type, level, material, size, rotation,
