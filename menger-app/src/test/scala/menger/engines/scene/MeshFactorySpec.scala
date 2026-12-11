@@ -20,7 +20,7 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
   "MeshFactory's 4D buffer cache" should "reuse the buffer when only the projection differs" in:
     // An animated level or rotation rebuilt the sponge's 4D mesh every frame; level 3 took ~20 s.
     val spec = ObjectSpecParser.parse("type=tesseract-sponge:level=2:size=1.3").toOption.get
-    val rotated = spec.copy(projection4D = Some(Projection4DSpec(rotXW = 42f)))
+    val rotated = spec.copy(projection = Some(Projection4DSpec(rotXW = 42f)))
     quads(MeshFactory.createUpload(spec)) should be theSameInstanceAs
       quads(MeshFactory.createUpload(rotated))
 
@@ -33,6 +33,20 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
       MeshFactory.createUpload(spec, holeCaps = true)
     ).map(quads)
     buffers.combinations(2).foreach { pair => pair(0) should not be theSameInstanceAs(pair(1)) }
+
+  // menger#164: the scale is part of the pre-projection buffer, so it must key the cache.
+  it should "not reuse the buffer of an unscaled object for a scaled one" in:
+    val plain = ObjectSpec("tesseract")
+    val halfDeep = plain.copy(scale = Some(IndexedSeq(1f, 1f, 1f, 0.5f)))
+    val plainBuffer = quads(MeshFactory.createUpload(plain))
+    val scaledBuffer = quads(MeshFactory.createUpload(halfDeep))
+    scaledBuffer should not be theSameInstanceAs(plainBuffer)
+    def coordinate(buffer: Array[Float], axis: Int): Seq[Float] =
+      buffer.grouped(4).map(_(axis)).toSeq
+    coordinate(scaledBuffer, 3) shouldBe coordinate(plainBuffer, 3).map(_ * 0.5f)
+    (0 until 3).foreach { axis =>
+      coordinate(scaledBuffer, axis) shouldBe coordinate(plainBuffer, axis)
+    }
 
   // --- 4D types → Gpu4D plan ---
 
@@ -54,10 +68,6 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
 
   it should "return Gpu4D plan for tesseract-sponge with level" in:
     val plan = MeshFactory.createUpload(ObjectSpec("tesseract-sponge", level = Some(1f)))
-    plan shouldBe a[MeshUploadPlan.Gpu4D]
-
-  it should "return Gpu4D plan for tesseract-sponge-2 with level" in:
-    val plan = MeshFactory.createUpload(ObjectSpec("tesseract-sponge-2", level = Some(1f)))
     plan shouldBe a[MeshUploadPlan.Gpu4D]
 
   // --- buffer contents ---
@@ -85,7 +95,7 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
 
   it should "use spec projection when provided" in:
     val customProj = Projection4DSpec(eyeW = 4.0f, screenW = 2.0f, rotXW = 15f, rotYW = 10f, rotZW = 5f)
-    MeshFactory.createUpload(ObjectSpec("tesseract", projection4D = Some(customProj))) match
+    MeshFactory.createUpload(ObjectSpec("tesseract", projection = Some(customProj))) match
       case MeshUploadPlan.Gpu4D(_, _, proj) => proj shouldBe customProj
       case other => fail(s"expected Gpu4D, got $other")
 
@@ -95,8 +105,8 @@ class MeshFactorySpec extends AnyFlatSpec with Matchers:
     val plan = MeshFactory.createUpload(ObjectSpec("cube"))
     plan shouldBe a[MeshUploadPlan.Cpu]
 
-  it should "return Cpu plan for sponge-volume" in:
-    val plan = MeshFactory.createUpload(ObjectSpec("sponge-volume", level = Some(1f)))
+  it should "return Cpu plan for sponge" in:
+    val plan = MeshFactory.createUpload(ObjectSpec("sponge", level = Some(1f)))
     plan shouldBe a[MeshUploadPlan.Cpu]
 
   it should "return Cpu plan for tetrahedron" in:

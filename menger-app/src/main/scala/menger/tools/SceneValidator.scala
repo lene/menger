@@ -6,11 +6,14 @@ import scala.util.Try
 import scala.util.control.NonFatal
 
 import com.typesafe.scalalogging.LazyLogging
+import menger.assets.AssetPaths
+import menger.assets.EnvMapSuns
 import menger.common.ProfilingConfig
 import menger.dsl.LoadedScene
 import menger.dsl.Scene
 import menger.engines.BuildPrecheck
-import menger.engines.scene.AssetPaths
+import menger.engines.scene.LevelMixing
+import menger.engines.scene.MaterialExtractor
 import menger.engines.scene.MeshFactory
 import menger.engines.scene.SceneCost
 import menger.failure.Fail
@@ -97,7 +100,13 @@ object SceneValidator extends LazyLogging:
   // 1.1.0: `snapshots` and `cameraPath` (additive; usability review 2026-10, session 4).
   // 1.2.0: snapshot objects carry `dslType`, snapshots carry `planes` (additive; menger#92).
   // 1.3.0: `loadError`, the structured reason a scene did not load (additive; menger#113).
-  val SchemaVersion = "1.3.0"
+  // 1.4.0: snapshot objects carry `ndProjection`, the dimension, planes and stages of a
+  //        `ProjectionSpec` (additive; menger#162).
+  // 1.5.0: snapshot objects carry `dimension`, a `Hypercube`'s own dimension (additive;
+  //        menger#163).
+  // 2.0.0: snapshot objects carry `scale`, and the snapshot's `projection` has no `wScale`
+  //        (breaking; menger#164).
+  val SchemaVersion = "2.0.0"
 
   /** `messages` stays first-class and unchanged -- it is what the existing consumers read.
     * `findings`, `scene`, `schemaVersion`, `snapshots`, `cameraPath` and `loadError` are
@@ -120,14 +129,18 @@ object SceneValidator extends LazyLogging:
     loadError: Option[LoadFailure] = None
   ) derives ReadWriter
 
+  /** Never loads scene code: the scene is loaded and checked by a worker JVM that
+    * [[ValidationSupervisor]] starts, and this process prints the result alone, so a scene that
+    * prints a result of its own or ends its JVM cannot give the validator's verdict (menger#137).
+    * The worker is [[SceneValidatorWorker]], which does what [[run]] does in this JVM. */
   def main(args: Array[String]): Unit =
-    val result = run(args) match
-      case Right(r)      => r
+    val result = args.headOption match
+      case Some(path) => ValidationSupervisor.validate(path)
       // A usage error is exactly what `refused` exists for: the pipeline was handed something
       // it cannot validate. Emitting the message through the logger and no JSON at all
       // (review round 2) broke run-sandboxed.sh's documented "prints a tagged JSON result"
       // contract for the one case most likely to be hit by a mis-wired caller.
-      case Left(message) => ValidationResult(Tag.Refused, List(message))
+      case None => ValidationResult(Tag.Refused, List(UsageMessage))
     SceneValidatorMain.printResult(write(result, indent = 2))
     SceneValidatorMain.exitWith(exitCodeFor(result.tag))
 
@@ -141,12 +154,14 @@ object SceneValidator extends LazyLogging:
     case Tag.Refused => 2
     case _           => 1
 
-  /** Pure-ish entry point (the only I/O is loading/compiling the scene file) -- kept separate
-    * from `main` so tests can observe results without triggering `sys.exit`, mirroring
-    * `ManifestGenerator.run`/`CorpusExporter.run`. */
+  private val UsageMessage = "Usage: SceneValidator <scene-file.scala>"
+
+  /** Validates in this JVM, which runs the scene's code: what the worker does, and what tests
+    * observe without a second JVM or `sys.exit`, mirroring `ManifestGenerator.run`/
+    * `CorpusExporter.run`. `main` does not call it. */
   def run(args: Array[String]): Either[String, ValidationResult] =
     args.headOption match
-      case None       => Left("Usage: SceneValidator <scene-file.scala>")
+      case None       => Left(UsageMessage)
       case Some(path) => Right(validate(new File(path)))
 
   /** Runs the full stage-1 + stage-4 gauntlet against `file` and returns SA-AD-5's tagged
@@ -179,6 +194,9 @@ object SceneValidator extends LazyLogging:
         ValidationResult(Tag.Refused, List(s"scene file not found: ${file.getAbsolutePath}"))
       case None =>
         val scenePath = file.getAbsolutePath
+        // A scene may take the sun of an env map (Sun.fromEnvMap): from the working directory if
+        // the map is there, from a stand-in if not (the sandbox mounts no texture directory).
+        EnvMapSuns.configure(".", strict = false)
         try
           (SceneLoader.load(scenePath) match
             case Left(err)     => classifyLoadFailure(err)
@@ -284,7 +302,7 @@ object SceneValidator extends LazyLogging:
         val overBudget = costFindings(scene)
         if overBudget.nonEmpty then overBudget
         else geometricFindings(scene) ++ buildFindings(scene) ++ assetPathFindings(scene) ++
-          parametricSurfaceFindings(scene)
+          parametricSurfaceFindings(scene) ++ opaqueOnlyFindings(scene)
     }.distinct
     val snapshots = evaluated.flatMap {
       case (t, Right(scene)) => SceneSnapshot.of(t, scene)
@@ -373,6 +391,37 @@ object SceneValidator extends LazyLogging:
         case Left(reason) => List(InvariantFinding(AssetPathInvariant, reason))
         case Right(_)      => Nil
     }
+
+  private[tools] val OpaqueOnlyInvariant = "opaque-only"
+
+  /** A material that a type the renderer shades opaque (a Cylinder, menger#156) cannot draw as
+    * written: a transparent one renders opaque, and a refractive one (IOR above the threshold
+    * the caustics photons use) also gets no caustic. The material checked is the one the
+    * builder uses, so a transparent `color` or an `ior` without a material counts too. */
+  private[tools] def opaqueOnlyFindings(scene: Scene): List[InvariantFinding] =
+    sceneObjects(scene).zipWithIndex
+      .map((obj, index) => (obj, index, obj.toObjectSpec))
+      .filter((_, _, spec) => ObjectType.isOpaqueOnly(spec.objectType))
+      .flatMap { (obj, index, spec) =>
+        val material = MaterialExtractor.extract(spec)
+        val problems = List(
+          Option.when(material.color.a < 1f)(
+            s"its alpha ${material.color.a} (transparency) is not drawn, it renders opaque"),
+          Option.when(LevelMixing.isRefractive(material))(
+            s"its ior ${material.ior} counts as refractive: it renders opaque and receives " +
+              "no caustic")
+        ).flatten
+        Option.when(problems.nonEmpty)(InvariantFinding(
+          OpaqueOnlyInvariant,
+          s"object $index, a ${obj.getClass.getSimpleName} at ${placementOf(spec)}: " +
+            s"${problems.mkString("; ")}. Give it an opaque, non-refractive material " +
+            s"(alpha 1, ior ${LevelMixing.RefractiveIor} or less)"
+        ))
+      }
+
+  private def placementOf(spec: ObjectSpec): String = (spec.p0, spec.p1) match
+    case (Some(p0), Some(p1)) => s"p0 $p0, p1 $p1"
+    case _                    => s"pos (${spec.x}, ${spec.y}, ${spec.z})"
 
   private val BuildInvariant = "scene-build"
 

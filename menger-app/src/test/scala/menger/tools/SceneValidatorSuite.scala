@@ -49,7 +49,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
 
   // Usability review 2026-09: only t=0 was checked, but a scene that changes with t is often
   // at its largest (or broken) at the end of its declared duration.
-  // Review 2026-10-14, menger#80: two level-5 volume sponges each pass their own cap and ran
+  // Review 2026-10-14, menger#80: two level-5 sponges each pass their own cap and ran
   // the render window out of memory together.
   it should "reject a scene over the scene-wide budget as a lint finding" in:
     val file = writeTempScene(
@@ -58,8 +58,8 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
         |    objects = List(
-        |      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f),
-        |      Sponge(spongeType = SpongeType.VolumeFilling, level = 5f, pos = (2f, 0f, 0f))),
+        |      Sponge(spongeType = SpongeType.Mesh, level = 5f),
+        |      Sponge(spongeType = SpongeType.Mesh, level = 5f, pos = (2f, 0f, 0f))),
         |    lights  = List()
         |  )
         |""".stripMargin
@@ -95,7 +95,6 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  def scene(t: Float): Scene = Scene(
         |    camera = Camera(position = (0f, 0f, 6f), lookAt = (0f, 0f, 0f)),
         |    objects = List(TesseractSponge(
-        |      spongeType = SurfaceSubdividing,
         |      level = 3f * (1f - math.abs(t - 6f) / 6f),
         |      edgeRadius = Some(0.02f)
         |    )),
@@ -135,6 +134,28 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     snapshot.lights.head.intensity shouldBe 1.5f
     result.cameraPath shouldBe empty
 
+  // menger#164: the per-axis scale reaches the agent; no scale reads as None.
+  it should "carry a 4D object's per-axis scale, and None for an unscaled one" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object ScaledScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 1f, 6f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(
+        |      Tesseract(scale = Some(Scale[4](1f, 1f, 1f, 0.5f))),
+        |      Hypercube(5, scale = Some(Scale[5](1f, 1f, 1f, 1f, 0.25f))),
+        |      Tesseract(pos = (3f, 0f, 0f))
+        |    ),
+        |    lights = List(Directional(direction = (1f, -1f, -1f), intensity = 1.5f))
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.Ok
+    result.snapshots.head.objects.map(_.scale) shouldBe List(
+      Some(List(1f, 1f, 1f, 0.5f)), Some(List(1f, 1f, 1f, 1f, 0.25f)), None
+    )
+
   // Review 2026-10-14 (menger#92): planes were missing, so a plane change never reached the
   // agent's change list; objects carried only the renderer's name. In a node tree the DSL name
   // must pair with its own flattened spec.
@@ -146,7 +167,7 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |    root = Some(SceneNode(
         |      geometry = Some(Cube(pos = (1f, 0f, 0f))),
         |      children = List(
-        |        SceneNode(geometry = Some(Sponge(VolumeFilling, level = 1f))),
+        |        SceneNode(geometry = Some(Sponge(Mesh, level = 1f))),
         |        SceneNode(geometry = Some(Sphere(pos = (0f, 2f, 0f))))
         |      )
         |    )),
@@ -158,13 +179,110 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     result.tag shouldBe SceneValidator.Tag.Ok
     val snapshot = result.snapshots.head
     snapshot.objects.map(o => (o.dslType, o.objectType)) shouldBe
-      List(("Cube", "cube"), ("Sponge", "sponge-volume"), ("Sphere", "sphere"))
+      List(("Cube", "cube"), ("Sponge", "sponge"), ("Sphere", "sphere"))
     snapshot.objects(2).pos shouldBe List(0f, 2f, 0f)
     snapshot.planes should have size 1
     val plane = snapshot.planes.head
     (plane.axis, plane.value) shouldBe ("Y", -1f)
     plane.color.map(_.take(3)) shouldBe Some(List(0x33 / 255f, 0x66 / 255f, 0x99 / 255f))
     plane.checkerColor shouldBe None
+
+  // menger#162: the nD view of a 4D object is in the snapshot, in the order written.
+  it should "carry a ProjectionSpec's dimension, planes and stages" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |import menger.spec.{PlaneRotation, ProjectionSpec}
+        |object NdScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Tesseract(
+        |      material = Some(Material.Glass),
+        |      projection = Some(ProjectionSpec(
+        |        5, planes = List(PlaneRotation("xv", 30f), PlaneRotation("wv", 10f)),
+        |        eye = 4f, screen = 1f))
+        |    )),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.Ok
+    val tesseract = result.snapshots.head.objects.head
+    tesseract.projection shouldBe None
+    val nd = tesseract.ndProjection.get
+    nd.dimension shouldBe 5
+    nd.planes.map(p => (p.plane, p.angle)) shouldBe List(("xv", 30f), ("wv", 10f))
+    nd.stages shouldBe List.fill(2)(SceneSnapshot.StageValues(4f, 1f))
+
+  // menger#163: the n-cube's dimension is in the snapshot next to its view.
+  it should "carry a Hypercube's dimension and its default view" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object CubeScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Hypercube(6, material = Some(Material.Film), edgeRadius = Some(0.02f))),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.Ok
+    val cube = result.snapshots.head.objects.head
+    (cube.dslType, cube.objectType, cube.dimension) shouldBe (("Hypercube", "n-cube", Some(6)))
+    cube.ndProjection.get.dimension shouldBe 6
+
+  it should "refuse a Hypercube with a projection of fewer dimensions, naming both" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |import menger.spec.ProjectionSpec
+        |object LowCubeScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Hypercube(6, projection = Some(ProjectionSpec(5)))),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag should not be SceneValidator.Tag.Ok
+    result.messages.mkString(" ") should (include("6-cube") and include("dimension = 5"))
+
+  // menger#166: the n-sponge's k is in the snapshot next to its dimension.
+  it should "carry a HypercubeSponge's dimension and k" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object SpongeScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(
+        |      HypercubeSponge(6, 1f, maxCentreCoordinates = 4)
+        |    ),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.Ok
+    val sponge = result.snapshots.head.objects.head
+    (sponge.dslType, sponge.objectType, sponge.dimension, sponge.maxCentreCoordinates) shouldBe
+      (("HypercubeSponge", "n-sponge", Some(6), Some(4)))
+    sponge.ndProjection.get.dimension shouldBe 6
+
+  it should "refuse a HypercubeSponge level above its dimension's maximum, naming it" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object TallSpongeScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(HypercubeSponge(8, 3f)),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag should not be SceneValidator.Tag.Ok
+    result.messages.mkString(" ") should (include("maximum 1") and include("dimension 8"))
 
   it should "carry an animated scene's snapshots and its densely sampled camera path" in:
     val file = writeTempScene(
@@ -286,7 +404,6 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     )
 
   private val edgedSponge = menger.dsl.TesseractSponge(
-    spongeType = menger.dsl.TesseractSpongeType.VolumeRemoving,
     level = 0f,
     material = Some(menger.dsl.Material.Film),
     edgeRadius = Some(0.005f)
@@ -314,24 +431,16 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
   // edges built its whole mesh, which exhausted the validator's memory from level 3 up. Those
   // levels need more edge cylinders than the instance limit allows; say so without building.
   it should "reject edge-rendered tesseract sponges from level 3 up without building them" in:
-    for
-      (spongeType, levels) <- List(
-        menger.dsl.TesseractSpongeType.VolumeRemoving -> List(3f, 4f),
-        menger.dsl.TesseractSpongeType.SurfaceSubdividing -> List(3f, 5f)
-      )
-      level <- levels
-    do
-      val sponge = edgedSponge.copy(spongeType = spongeType, level = level)
-      withClue(s"$spongeType level $level: ") {
+    for level <- List(3f, 4f) do
+      val sponge = edgedSponge.copy(level = level)
+      withClue(s"level $level: ") {
         val findings = SceneValidator.buildFindings(sceneOf(sponge))
         findings.map(_.invariant) shouldBe List("scene-build")
         findings.head.message should include("instances")
       }
 
-  it should "still accept an edge-rendered surface sponge at level 2" in:
-    val sponge = edgedSponge.copy(
-      spongeType = menger.dsl.TesseractSpongeType.SurfaceSubdividing, level = 2f
-    )
+  it should "still accept an edge-rendered sponge at level 2" in:
+    val sponge = edgedSponge.copy(level = 2f)
     SceneValidator.buildFindings(sceneOf(sponge)) shouldBe empty
 
   it should "find nothing to object to in any of the renderer's own registered example scenes" in:
@@ -347,15 +456,13 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
   // noticed that `MeshFactory.mesh4D` also routes the 4D *fractals* into a check written for
   // regular polytopes. A sponge at level >= 1 has vertex norms spanning [0.33, 1.0] and was
   // reported `lint-findings`, including for the renderer's own shipped corpus exemplars.
-  it should "return Ok for a volume-removing tesseract sponge at level 1 (a fractal, not a regular polytope)" in:
+  it should "return Ok for a tesseract sponge at level 1 (a fractal, not a regular polytope)" in:
     val file = writeTempScene(
       """import menger.dsl._
         |object SpongeScene:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
-        |    objects = List(TesseractSponge(
-        |      spongeType = TesseractSpongeType.VolumeRemoving, level = 1f
-        |    )),
+        |    objects = List(TesseractSponge(level = 1f)),
         |    lights  = List()
         |  )
         |""".stripMargin
@@ -363,27 +470,69 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.Ok
 
-  it should "return Ok for a surface-subdividing tesseract sponge at level 1" in:
+  it should "return Ok for a sized tesseract sponge at level 1" in:
     val file = writeTempScene(
       """import menger.dsl._
-        |object Sponge2Scene:
+        |object SizedSpongeScene:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
-        |    objects = List(TesseractSponge(
-        |      spongeType = TesseractSpongeType.SurfaceSubdividing, level = 1f, size = 1.5f
-        |    )),
+        |    objects = List(TesseractSponge(level = 1f, size = 1.5f)),
         |    lights  = List()
         |  )
         |""".stripMargin
     )
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.Ok
+
+  // lene/menger#202 (AD-38): a scene written for the removed surface sponges fails to compile,
+  // and the compiler's message names what to write instead.
+  it should "tell a scene that uses a removed sponge value what to use instead" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object RemovedSpongeScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Sponge(SurfaceUnfolding, level = 1f)),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.CompileErrors
+    result.messages.mkString("\n") should (
+      include("SurfaceUnfolding was removed in 0.10.0") and include("use SpongeType.Mesh")
+    )
+
+  it should "tell a scene that uses a removed or renamed sponge-type value what changed" in:
+    val cases = List(
+      ("Sponge(VolumeFilling, level = 1f)",
+        "VolumeFilling was renamed to SpongeType.Mesh in 0.10.0"),
+      ("TesseractSponge(SurfaceSubdividing, level = 1f)",
+        "SurfaceSubdividing was removed in 0.10.0"),
+      ("TesseractSponge(VolumeRemoving, level = 1f)",
+        "VolumeRemoving was removed in 0.10.0 (the spongeType parameter is gone"))
+    for (objectCode, expected) <- cases do
+      val file = writeTempScene(
+        s"""import menger.dsl._
+          |object RemovedSpongeTypeScene:
+          |  val scene: Scene = Scene(
+          |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
+          |    objects = List($objectCode),
+          |    lights  = List()
+          |  )
+          |""".stripMargin
+      )
+      val result = SceneValidator.validate(file)
+      withClue(s"$objectCode: "):
+        result.tag shouldBe SceneValidator.Tag.CompileErrors
+        result.messages.mkString("\n") should include(expected)
 
   // Usability review 2026-09, session 2 (F31): the geometric check built the full 4D mesh of
   // every sponge just to check its vertices, so any sponge from level 3 up (level 4 has ~127M
   // faces) ran the sandboxed validator out of heap and came back `refused`.
-  // Was the DSL's maximum level (4). Level 4 is about 42M faces (measured growth x38 per level:
-  // 24, 768, 29184), over the scene budget (menger#80), so the highest level that can pass is 3.
+  // Was the DSL's maximum level (4). Level 4 is about 35M faces (measured growth x24 to x42 per
+  // level: 24, 576, 19968, 835584 where the boundary bends), over the scene budget (menger#80),
+  // so the highest level that can pass is 3.
   it should "return Ok for a tesseract sponge at the highest level within the scene budget" in:
     val file = writeTempScene(
       s"""import menger.dsl._
@@ -391,7 +540,6 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 2f, 5f), lookAt = (0f, 0f, 0f)),
         |    objects = List(TesseractSponge(
-        |      spongeType = TesseractSpongeType.VolumeRemoving,
         |      level = ${menger.common.Const.Engine.tesseractSpongeMaxLevel - 1}f
         |    )),
         |    lights  = List()
@@ -532,6 +680,71 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.LintFindings
     result.messages.mkString should include("Size must be positive")
+
+  // menger#156: optix-jni shades a cylinder opaque, so glass on one would silently render
+  // opaque; the validator says so instead.
+  "SceneValidator.opaqueOnlyFindings" should "report a Cylinder with a transparent material" in:
+    for material <- List(menger.dsl.Material.Glass, menger.dsl.Material.Film) do
+      val findings = SceneValidator.opaqueOnlyFindings(
+        sceneOf(menger.dsl.Cylinder(material = Some(material)))
+      )
+      withClue(material) {
+        findings.map(_.invariant) shouldBe List(SceneValidator.OpaqueOnlyInvariant)
+        findings.head.message should include("object 0, a Cylinder at pos (0.0, 0.0, 0.0)")
+        findings.head.message should include("renders opaque")
+      }
+
+  it should "report a Cylinder whose colour alone is transparent" in:
+    val cylinder = menger.dsl.Cylinder(color = Some(menger.dsl.Color(1f, 0f, 0f, 0.5f)))
+    SceneValidator.opaqueOnlyFindings(sceneOf(cylinder)) should have size 1
+
+  // Caustics photons deposit only on IOR 1.05 or less: an opaque Plastic plinth (1.5) would
+  // silently lose its caustic.
+  it should "report a Cylinder with a refractive IOR, opaque or not, as getting no caustic" in:
+    for cylinder <- List(
+      menger.dsl.Cylinder(material = Some(menger.dsl.Material.Plastic)),
+      menger.dsl.Cylinder(ior = 1.5f)
+    ) do
+      val findings = SceneValidator.opaqueOnlyFindings(sceneOf(cylinder))
+      withClue(cylinder) {
+        findings.map(_.invariant) shouldBe List(SceneValidator.OpaqueOnlyInvariant)
+        findings.head.message should include("receives no caustic")
+        findings.head.message should not include "transparency"
+      }
+
+  it should "name each object by its index and place, so equal ones stay apart" in:
+    val glass = menger.dsl.Cylinder(material = Some(menger.dsl.Material.Glass))
+    val placed = glass.copy(
+      p0 = Some(menger.dsl.Vec3(0f, -1f, 0f)), p1 = Some(menger.dsl.Vec3(0f, 1f, 0f))
+    )
+    val messages = SceneValidator.opaqueOnlyFindings(sceneOf(glass, glass, placed)).map(_.message)
+    messages should have size 3
+    messages(0) should include("object 0,")
+    messages(1) should include("object 1,")
+    messages(2) should include("object 2, a Cylinder at p0 (0.0,-1.0,0.0), p1 (0.0,1.0,0.0)")
+
+  it should "accept an opaque Cylinder and a glass object of another type" in:
+    SceneValidator.opaqueOnlyFindings(sceneOf(
+      menger.dsl.Cylinder(material = Some(menger.dsl.Material.Matte)),
+      menger.dsl.Cylinder(material = Some(menger.dsl.Material.Chrome)),
+      menger.dsl.Sphere(material = Some(menger.dsl.Material.Glass)),
+      menger.dsl.Cone(material = Some(menger.dsl.Material.Glass))
+    )) shouldBe empty
+
+  it should "make a scene with a glass Cylinder a lint finding" in:
+    val file = writeTempScene(
+      """import menger.dsl._
+        |object GlassCylinderScene:
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Cylinder(material = Some(Material.Glass))),
+        |    lights  = List()
+        |  )
+        |""".stripMargin
+    )
+    val result = SceneValidator.validate(file)
+    result.tag shouldBe SceneValidator.Tag.LintFindings
+    result.findings.map(_.invariant) shouldBe List(SceneValidator.OpaqueOnlyInvariant)
 
   "SceneValidator.run" should "report a usage error when given no arguments" in:
     SceneValidator.run(Array.empty) shouldBe a[Left[?, ?]]

@@ -30,11 +30,6 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     val spec2 = ObjectSpecParser.parse("type=tesseract-sponge:level=1:rot-xw=45:rot-yw=30").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
-  it should "allow tesseract-sponge and tesseract-sponge-2 with matching projection" in:
-    val spec1 = ObjectSpecParser.parse("type=tesseract-sponge:level=1").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=tesseract-sponge-2:level=1").toOption.get
-    builder.isCompatible(spec1, spec2) shouldBe true
-
   // menger#52: each 4D spec is projected with its own parameters.
   it should "allow 4D types with different projection parameters" in:
     val spec1 = ObjectSpecParser.parse("type=tesseract:rot-xw=45").toOption.get
@@ -48,7 +43,7 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
 
   it should "allow cube + sponge (TD-5: distinct triangle-mesh types coexist)" in:
     val spec1 = ObjectSpecParser.parse("type=cube").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=1").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=1").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow multiple cubes" in:
@@ -57,13 +52,13 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow sponges of same level" in:
-    val spec1 = ObjectSpecParser.parse("type=sponge-volume:level=2").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=2").toOption.get
+    val spec1 = ObjectSpecParser.parse("type=sponge:level=2").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=2").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow sponges of different levels" in:
-    val spec1 = ObjectSpecParser.parse("type=sponge-volume:level=1").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=2").toOption.get
+    val spec1 = ObjectSpecParser.parse("type=sponge:level=1").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=2").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
   // === ObjectType classification for 4D types ===
@@ -72,12 +67,11 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     // Issue 1: Rotation detection uses this
     ObjectType.isProjected4D("tesseract") shouldBe true
     ObjectType.isProjected4D("tesseract-sponge") shouldBe true
-    ObjectType.isProjected4D("tesseract-sponge-2") shouldBe true
 
   it should "not classify non-4D types" in:
     ObjectType.isProjected4D("sphere") shouldBe false
     ObjectType.isProjected4D("cube") shouldBe false
-    ObjectType.isProjected4D("sponge-volume") shouldBe false
+    ObjectType.isProjected4D("sponge") shouldBe false
 
   // === Validation Tests ===
 

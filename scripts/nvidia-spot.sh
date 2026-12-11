@@ -511,7 +511,17 @@ fi
 # Wait for user-data to complete
 echo -e "${YELLOW}Waiting for instance initialization...${NC}"
 ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP \
-  'bash -c "while [ ! -f /var/log/user-data.log ] || ! grep -q \"Initialization complete\" /var/log/user-data.log 2>/dev/null; do sleep 5; done"'
+  'bash -c "until grep -qE \"Initialization (complete|FAILED)\" /var/log/user-data.log 2>/dev/null; do sleep 5; done"'
+if ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'grep -q "Initialization FAILED" /var/log/user-data.log'; then
+  echo -e "${RED}Instance initialization failed:${NC}"
+  ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'tail -40 /var/log/user-data.log' || true
+  if [ "$AUTO_TERMINATE" = "true" ]; then
+    (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve > /dev/null 2>&1) \
+      && echo -e "${GREEN}✓ Instance terminated${NC}" \
+      || echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
+  fi
+  exit 1
+fi
 
 echo -e "${GREEN}Instance ready!${NC}"
 echo ""
@@ -558,9 +568,16 @@ echo ""
 # Run command if specified
 if [ -n "$COMMAND" ]; then
   echo -e "${YELLOW}Executing command: $COMMAND${NC}"
-  ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP "bash -c $(printf '%q' "$COMMAND")"
+  # A failing command must still reach the retrieve and the terminate below (set -e).
+  COMMAND_STATUS=0
+  ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP "bash -c $(printf '%q' "$COMMAND")" \
+    || COMMAND_STATUS=$?
   echo ""
-  echo -e "${GREEN}Command completed${NC}"
+  if [ "$COMMAND_STATUS" -eq 0 ]; then
+    echo -e "${GREEN}Command completed${NC}"
+  else
+    echo -e "${RED}Command failed (exit $COMMAND_STATUS)${NC}"
+  fi
 
   # Retrieve artifacts if requested
   if [ -n "$RETRIEVE_GLOB" ]; then
@@ -578,7 +595,19 @@ if [ -n "$COMMAND" ]; then
     fi
   fi
 
-  echo -e "${YELLOW}Instance will auto-terminate after grace period${NC}"
+  # Nothing on the instance shuts it down by itself, so --command terminates it here (it kept
+  # running and billing before; the help promised auto-terminate).
+  if [ "$AUTO_TERMINATE" = "true" ]; then
+    echo -e "${YELLOW}Terminating the instance...${NC}"
+    if (cd "$TERRAFORM_DIR" && terraform destroy -auto-approve > /dev/null 2>&1); then
+      echo -e "${GREEN}✓ Instance terminated${NC}"
+    else
+      echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
+      exit 1
+    fi
+  else
+    echo -e "${YELLOW}Instance left running (--no-auto-terminate): $0 --terminate${NC}"
+  fi
   exit 0
 fi
 

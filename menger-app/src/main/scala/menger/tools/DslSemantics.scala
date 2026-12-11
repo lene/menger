@@ -1,6 +1,8 @@
 package menger.tools
 
 import menger.dsl.FieldConstraints
+import menger.dsl.ResourceLimits
+import menger.objects.higher_d.NdSponge
 
 /** What the DSL's fields *mean* -- units, conventions and interactions that reflection cannot
   * recover (there is no scaladoc at runtime). Everything else in the manifest is derived from
@@ -13,11 +15,19 @@ import menger.dsl.FieldConstraints
   */
 object DslSemantics:
 
+  /** The upper limit of the level of the n-sponge per dimension at k = 1, from the scene's
+    * triangle budget as it stands when the manifest is made (the budget is a constant today; a
+    * configurable one, menger#179, must make this and `FieldConstraints.fields` follow it). */
+  private def hypercubeSpongeLevels: String =
+    (NdSponge.MinDimension to NdSponge.MaxDimension).map(n =>
+      s"N=$n: ${ResourceLimits.ndSpongeLevel(n).max}"
+    ).mkString(", ")
+
   /** Cross-cutting rules that belong to no single field. */
   val conventions: List[String] = List(
     "Scene budget: besides each field's own max, a whole scene must stay within " +
       s"${menger.dsl.ResourceLimits.sceneMaxTriangles} mesh triangles (both levels of a " +
-      "fractional sponge count; one VolumeFilling sponge at level 5 fits, two do not), " +
+      "fractional sponge count; one Mesh sponge at level 5 fits, two do not), " +
       s"${menger.dsl.ResourceLimits.sceneMaxRendersPerFrame} renders per frame (accumulation " +
       "times 2^k for k fractional-level glass objects, k + 1 above 4) and " +
       s"${menger.dsl.ResourceLimits.sceneMaxPhotonsPerFrame} caustics photons per frame " +
@@ -33,8 +43,19 @@ object DslSemantics:
     "Directional light: `direction` is the direction the light TRAVELS. (0f, -1f, 0f) shines " +
       "straight down; (1f, -1f, -1f) comes from above. Point and area lights are placed by " +
       "`position`.",
+    "Sun: a distant disk-shaped key light, `Sun(direction, diameterDegrees, distance, color, " +
+      "intensity)`. `direction` is the direction the light TRAVELS, as for `Directional`, and " +
+      "`intensity` means the same as there (it lights the origin like a `Directional` of that " +
+      "intensity, whatever the `distance`); `distance` sets how uniform the light is, not the " +
+      "penumbra: shading falls off as 1/(1+r^2) from the disk, exact at the origin, so a point s " +
+      "units toward the light is about (1 + 2s/distance) brighter (default 1000: under 1 % " +
+      "over +-4 units). Only the FIRST light of a scene emits caustic photons: put the `Sun` first in " +
+      "`lights` when the scene has caustics (menger#158). `Sun.fromEnvMap(path)` is the sun of the " +
+      "scene's environment map, measured from the `.hdr` (direction, colour and intensity; " +
+      "diameter 0.53): use it as the key light with `envMap = Some(path)` and `ibl`, and the " +
+      "renderer leaves that sun out of the map's lighting so it counts once.",
     "Planes: `Y at -2f` is an infinite plane that faces the origin, so a floor below the " +
-      "scene is lit from above and receives shadows. Shadows are on by default.",
+      "scene is lit from above and receives shadows. Shadows are always on; there is no setting for them.",
     "Colour and transparency: alpha 0 is fully transparent, 1 fully opaque. An object's " +
       "explicit `color` tints only the material's RGB; the material's own alpha (its " +
       "transparency) is preserved, so an opaque `color` on `Glass` or `Film` stays " +
@@ -90,29 +111,132 @@ object DslSemantics:
       "1.6x apart); to enlarge one without distorting it, scale `size`, `eyeW` and `screenW` " +
       "by the same factor (usability review 2026-10, session 3, F72). The projection scales " +
       "each point by (eyeW - screenW) / (eyeW - w); a flat object (every w = 0, e.g. " +
-      "`wScale = 0`) is therefore shown at (eyeW - screenW) / eyeW of its `size` -- 0.5 for " +
-      "eyeW 3, screenW 1.5. To match a 3D cube of size s, give the 4D object size " +
-      "s * eyeW / (eyeW - screenW) (usability review 2026-10, session 4, F101). " +
-      "`Projection4DSpec(wScale = s)` scales the object's w coordinate before the 4D rotation " +
-      "(default 1, must be >= 0): 0 flattens a Tesseract to a cube, and animating it from 0 to " +
-      "1 grows the tesseract out of the cube along w -- the nearest the DSL has to extruding a " +
-      "3D object into 4D. There is no 5D object (menger#65, #59). For the hand-over from a " +
-      "3D Cube or Sponge to be seamless: keep rotXW, rotYW and rotZW at 0 while wScale grows " +
-      "(a 4D rotation turns x into w, so wScale 0 is then not the cube), give the 4D object " +
-      "size s * eyeW / (eyeW - screenW) for a 3D object of size s, the same material and the " +
-      "same `edgeRadius`/`edgeMaterial` on both (a `material`, not only a `color`: a 4D object " +
-      "with edge tubes and no material is drawn as its edges alone), show the 3D object only " +
-      "while wScale is exactly 0 and the 4D object from any wScale above 0 (at 0 the 4D " +
-      "object's faces and edges lie on top of each other in pairs, which a transparent " +
-      "material shows as speckle), and let the extrusion " +
-      "take at least 3 s; rotate in 4D only after wScale reaches 1 (usability review 2026-10, " +
-      "session 5, F124, menger#132; example: CubeToTesseract).",
+      "`scale = Some(Scale[4](1f, 1f, 1f, 0f))`) is therefore shown at (eyeW - screenW) / " +
+      "eyeW of its `size` -- 0.5 for eyeW 3, screenW 1.5. To match a 3D cube of size s, give " +
+      "the 4D object size s * eyeW / (eyeW - screenW) (usability review 2026-10, session 4, " +
+      "F101). A `ProjectionSpec` (the nD view convention below) lifts a 4D object into 5D to 8D " +
+      "(menger#59, #162).",
+    "Per-axis scale: the 4D objects (Tesseract, the regular polytopes, TesseractSponge) take " +
+      "`scale = Some(Scale[4](x, y, z, w))` and Hypercube takes `Scale[N]` for its own " +
+      "dimension N: one factor >= 0 per axis, finite, applied to the object's coordinates " +
+      "after `size` and before the rotations and the projection (default all 1; a wrong " +
+      "number of factors or a negative one is rejected when the scene loads). 0 collapses an " +
+      "axis, so the last factor of an object is its extrusion along the newest axis: " +
+      "animating it 0 -> 1 grows a Tesseract out of a cube, or a Hypercube(5) out of a " +
+      "tesseract. `scale` is geometry, not view: a change rebuilds the object, where a change " +
+      "of `projection` re-projects it. The GPU IFS types (Menger4D, PentachoronGasket, " +
+      "HexadecachoronGasket) and the 3D objects have no `scale`. On the command line: " +
+      "`scale=1,1,1,0.5` (menger#65, #164).",
+    "Hand-over rule: a Hypercube(n) whose last `scale` factor is 0 is the Hypercube(n - 1), " +
+      "seen in the same n-dimensional view: the same vertices, and its faces that use the " +
+      "collapsed axis shrink to lines. So an animation can show the lower object, then the " +
+      "higher one growing out of it, with no cut. Mind four points. (1) In its own " +
+      "(n - 1)-view the lower object is bigger than the flat higher one, which is shown at " +
+      "(eye - screen) / eye of its size (0.5 by default), so swap exactly at scale 0 and " +
+      "give the higher object size s * eye / (eye - screen) of its first projection stage for " +
+      "a lower object of size s; the 3D Cube -> 4D case is the same rule (Hypercube(4) or " +
+      "Tesseract with a w scale, size s * eyeW / (eyeW - screenW)). (2) Every rotation plane " +
+      "that involves the collapsing axis must be at a multiple of 180 degrees when it " +
+      "collapses, or the flat object is a turned slice, not the lower object: keep those " +
+      "planes at 0 until the scale is above 0, or turn a whole 360 degrees. (3) Near 0 the " +
+      "two copies of each face nearly coincide: expect z-fighting for a few frames, and " +
+      "show the lower object at exactly 0 (a transparent material shows the coincident " +
+      "copies as speckle). (4) Give both objects the same material and the same " +
+      "`edgeRadius`/`edgeMaterial` (a `material`, not only a `color`: a 4D object with edge " +
+      "tubes and no material is drawn as its edges alone), and let the extrusion take at " +
+      "least 3 s; edge tubes of zero length are not drawn (usability review 2026-10, " +
+      "session 5, F124, menger#132, #164; examples: CubeToTesseract, PenteractFold).",
+    "nD view: `projection = Some(ProjectionSpec(dimension, planes, eye, screen, stages))` " +
+      "lifts a 4D object (Tesseract, TesseractSponge or a regular polytope) into `dimension` " +
+      "4..8 dimensions: its x y z w coordinates stay, the further ones are 0. The axes are " +
+      "x y z w v u t s (5D adds v, 6D u, 7D t, 8D s). `planes` is a list of " +
+      "`PlaneRotation(plane, angle)` with the plane named by two distinct axes that exist in " +
+      "`dimension`, e.g. `PlaneRotation(\"xv\", 30f)` (the angle is in DEGREES; for a " +
+      "positive angle the second axis turns towards the first, v towards x in `xv`, as w " +
+      "does in `Projection4DSpec.rotXW`), applied in the order written: " +
+      "the first plane turns first, and the result depends on the order. An object lies in " +
+      "x y z w, so a plane of axes beyond w alone (vu, ...) turns nothing until an earlier " +
+      "plane (xv, wv, ...) has moved the object into them. The projection to 3D has one " +
+      "perspective stage per dropped axis, the first dropping the highest axis; a stage " +
+      "scales a point by (eye - screen) / (eye - c), c the coordinate it drops, so the stages " +
+      "compound: with the default eye 3 and screen 1.5 a flat object is at 0.5^(dimension - " +
+      "3) of its `size`, half again per extra dimension -- enlarge `size`, or lower `screen`, " +
+      "to compensate. `stages` may list one `ProjectionStage(eye, " +
+      "screen)` per stage (dimension - 3 of them); empty, every stage uses `eye` and " +
+      "`screen`. Keep each eye above the extent of the lifted object along the axis it " +
+      "drops: faces of a 4D object reaching an eye are not clipped and distort (a Hypercube's " +
+      "are left out), edge tubes with such an " +
+      "endpoint are left out. A `ProjectionSpec` is rendered on the CPU through the chain: " +
+      "an animation rebuilds the object every frame, a sponge needs a whole `level`, the " +
+      "IFS types (Menger4D, PentachoronGasket, HexadecachoronGasket) take a " +
+      "`Projection4DSpec` only, and the render window's Shift+drag and Shift+scroll (eye) " +
+      "leave it alone (the log says so once). The object's `scale` applies before the lift, " +
+      "so a scaled 4D object can be lifted into 5D or more. " +
+      "`ProjectionSpec(4, ...)` is the 4D view with the planes in " +
+      "order: `Projection4DSpec(rotXW = a, rotYW = b, rotZW = c)` equals planes zw c, yw b, " +
+      "xw a, in that order (menger#162; example: TesseractToPenteract).",
+    "Hypercube: `Hypercube(dimension = N)` is the cube of N = 4..8 dimensions (4 the " +
+      "tesseract, 5 the penteract, 6 the hexeract, ...) with 2^N vertices, N * 2^(N-1) edges " +
+      "and C(N,2) * 2^(N-2) square faces; `size` is its edge length, its centre is `pos`. It " +
+      "takes a `ProjectionSpec` of `dimension` N or more, as `projection = Some(...)`; absent, " +
+      "`ProjectionSpec(N)` with its defaults. A cube of fewer dimensions than the view is " +
+      "lifted into it with zero coordinates, so planes using the extra axes act on it. It " +
+      "is rendered on the CPU and rebuilt for every frame of an animation; a face or edge tube " +
+      "with a vertex at or behind a stage's eye is left out, the rest is drawn. With " +
+      "`edgeRadius`/`edgeMaterial` it has one tube per edge: 1024 on an 8-cube, which the " +
+      "renderer's instance limit is raised for. Hypercube is DSL-only: the command line has " +
+      "only the 4D `tesseract` (menger#163; example: HexeractTurning).",
+    "HypercubeSponge: `HypercubeSponge(dimension = N, level, " +
+      "maxCentreCoordinates = k)` is the Menger sponge of N = 4..8 dimensions, built from the " +
+      "N-cube by splitting every axis in thirds, `level` times over. It keeps " +
+      "the sub-cubes with at most k coordinates in the middle third: k = 1 (default) is rule " +
+      "A, the generalisation of the TesseractSponge, k = N - 2 is rule B, which removes only " +
+      "the middle cell and its axis neighbours, and k may be 1..N - 1. It draws the squares " +
+      "where the boundary of the sponge bends, each once: a square inside the solid, or " +
+      "inside a flat 3D piece of its boundary, is not drawn. Level 0 is the n-cube " +
+      "with the same view and size, so an animation can hand over to `Hypercube(N)` there " +
+      "(the sponge itself has no edge tubes). The " +
+      "upper limit of `level` per dimension at k = 1, at today's " +
+      s"${ResourceLimits.sceneMaxTriangles}-triangle budget, is " +
+      hypercubeSpongeLevels + ": a level above it is rejected when the object is made. A " +
+      "whole level costs 2 triangles per face (N = 5, level 2: 320,000 faces). A " +
+      "level within the limit still has to fit the scene's budget, which is checked when the " +
+      "scene loads: the limit comes from a cheap upper bound of the faces, and the check " +
+      "counts the faces exactly, and refuses a scene over the budget " +
+      "with the level that fits (a larger k keeps far more faces: a level that fits at k = 1 " +
+      "may not at k = 3). It takes a " +
+      "`ProjectionSpec` of dimension N or more as `projection = Some(...)` (absent: " +
+      "`ProjectionSpec(N)`) and a `Scale[N]` as `scale`. It is rendered on the CPU: " +
+      "the unprojected sponge is built once and kept, so an animation that only turns, " +
+      "scales or re-views it projects it again each frame, and one that changes the level " +
+      "builds each whole level once. A fractional level fades the new holes in over the " +
+      "caps of the lower level (opaque materials) or mixes the two whole levels (refractive " +
+      "ones), as the 4D sponges do, and is allowed with a `ProjectionSpec`. Glass refracts through " +
+      "the many dense internal walls of levels 2 and up and shows a mosaic of overlapping " +
+      "faces: prefer an opaque material for them. DSL-only (the " +
+      "command line has the 4D sponges); no edge tubes (menger#166; example: " +
+      "PenteractSpongeBreath).",
     "Procedural colouring (`proceduralType`) is evaluated at the hit point's world position " +
       "(11 xyz_rgb_local: in the object's own box). " +
       "For a 4D object that is the projected 3D position, after `projection` and `pos`, so the " +
       "colours follow the projected shape and change when the 4D rotation changes " +
       "(usability review 2026-09, session 2, F43); its box is taken from `size` before " +
       "projection, so xyz_rgb_local only approximately spans 0..1 on a 4D object.",
+    "Ambient light: without image-based lighting, every surface gets a fill of 0.3 times the " +
+      "light colour wherever the lights are; with `ibl` on there is no fill (the environment " +
+      "map lights the scene physically) and `ambient` has no effect. `RenderSettings(ambient = Some(Ambient.Occlusion(samples, radius)))` " +
+      "weights it by how much of the hemisphere above the surface is open: cavities (the holes " +
+      "of a sponge, a contact line under an object) darken, an open face keeps the full fill. " +
+      "`Some(Ambient.Constant)` is the same everywhere, so holes look as bright as faces. A " +
+      "scene without `ambient` gets `Occlusion(samples = 16, radius = Float.PositiveInfinity)`. " +
+      "`samples` is 1-64 rays per point; `radius` (world units, at least 0.01) is how far an " +
+      "occluder still counts, infinity counting every one. Occlusion is estimated with random " +
+      "rays, so a single frame is grainy; an infinite radius is the worst case, because an " +
+      "infinite floor covers half the sky of every vertical face and every ray counts. A " +
+      "finite radius (a fraction of the object's size, e.g. 0.5 for a unit object) darkens " +
+      "only what is near -- holes, creases, contact with the floor -- and is less grainy; " +
+      "more `samples` or `accumulation` reduce the grain further, at a cost per ray. The fill " +
+      "does not depend on shadows (menger#175).",
     "Shadows of transparent objects: `RenderSettings(transparentShadows = ...)` is `Auto` by " +
       "default, which makes a transparent object cast the colour seen through it when one is " +
       "tinted or procedurally coloured -- e.g. rainbow shadows of a glass object with " +
@@ -122,26 +246,47 @@ object DslSemantics:
       "shadows on in any case.",
     "Image textures and texture maps (`texture`, `videoTexture`, `normalMap`, " +
       "`roughnessMap`) need surface UV coordinates. 4D objects, edge tubes (`edgeRadius`), " +
-      "curves and an L-system's branches have no UV coordinates, so these fields have no " +
-      "effect on them; " +
+      "a `Cylinder`, curves and an L-system's branches have no UV coordinates, so these " +
+      "fields have no effect on them; " +
       "use a material colour or a `proceduralType` there instead.",
-    "Glass on a TesseractSponge from level 2 up renders as chaotic, fragmented refraction: the " +
-      "projected sponge has thousands of overlapping refracting layers and a ray gets at most 5 " +
-      "bounces. Prefer an opaque or metal material there, or level 1 for glass, and say so if " +
-      "the user asks for glass (usability review 2026-09, session 2, F55). Thin transparent " +
-      "`Film` shows every inner layer of a 4D sponge at once, so its holes and their walls " +
-      "can't be told apart from the front face; an opaque material with a directional light " +
-      "shows the hole shapes (menger#56).",
+    "A `Cylinder` is shaded opaque, diffuse or metallic: a transparent material (Glass, " +
+      "Water, Diamond, Film, Parchment, or any colour alpha below 1) renders opaque, a material " +
+      s"with an IOR above ${menger.engines.scene.LevelMixing.RefractiveIor} (the refractive " +
+      "ones, and Plastic) receives no caustic, and thin film (`filmThickness`) has no effect " +
+      "on it. The validator reports either as an " +
+      s"`${SceneValidator.OpaqueOnlyInvariant}` finding; Matte and the metals are fine. " +
+      "Object-local procedural colouring (`proceduralType` 11, xyz_rgb_local) spans the box " +
+      "`pos` +- `size / 2`, not `p0`/`p1`: with `p0`/`p1`, set `pos` and `size` so that box " +
+      "covers the cylinder. A wide, flat Cylinder makes a round plinth or table top " +
+      "(menger#156).",
+    "Thin transparent `Film` shows every inner layer of a 4D sponge at once, so its holes and " +
+      "their walls can't be told apart from the front face; an opaque material with a " +
+      "directional light shows the hole shapes (menger#56).",
     "Camera: the horizontal field of view is fixed at 45 degrees (not adjustable per scene). " +
       "To frame or zoom to fit a scene, move `Camera.position` -- aim `lookAt` at the scene's " +
       "centre and set the eye's distance from it to at least radius / sin(22.5deg), where " +
       "radius is the scene's bounding-sphere radius, with a margin for comfortable framing."
   )
 
+  private val Scale4DDescription =
+    "Four factors `Scale[4](x, y, z, w)`, each >= 0, applied after `size` and before the 4D " +
+      "rotation; 0 collapses an axis, the last factor is the extrusion along w: 0 flattens " +
+      "the object to 3D, animating it 0 -> 1 grows it out of that. See the hand-over rule in " +
+      "conventions."
+
   /** Per-field notes, keyed by (DSL type's simple name, field name). */
   val fieldDescriptions: Map[(String, String), String] = Map(
     ("Directional", "direction") ->
       "Direction the light travels: (0f, -1f, 0f) shines straight down.",
+    ("Sun", "direction") ->
+      "Direction the light travels (as Directional): (0f, -1f, 0f) shines straight down.",
+    ("Sun", "diameterDegrees") ->
+      "Apparent diameter of the sun's disk in degrees, above 0 and at most 10; the sun is 0.53.",
+    ("Sun", "distance") ->
+      "Distance of the disk from the origin (default 1000); larger = more uniform light across the scene, the penumbra stays.",
+    ("Sun", "intensity") -> "Brightness, as for Directional.",
+    ("Sun", "measuredFromEnvMap") ->
+      "The environment map this sun was measured from; set by `Sun.fromEnvMap`, not by hand.",
     ("Plane", "axisPosition") ->
       "`Y at -2f` = floor at y = -2 facing up (planes face the origin).",
     ("Camera", "position") -> "Eye position in world units.",
@@ -151,7 +296,7 @@ object DslSemantics:
       "neighbouring integer levels. In a refractive material (glass, water, diamond, film) the " +
       "renderer renders both levels and mixes the images, so each such object doubles the " +
       "renders per frame (two objects 4, up to 16) (menger#69). Cost grows ~20x per level. Limits depend on `spongeType` " +
-      "(see `limitsBy`): VolumeFilling and SurfaceUnfolding go up to 5 (a VolumeFilling level 5 " +
+      "(see `limitsBy`): Mesh goes up to 5 (a level 5 " +
       "is a 13M-triangle mesh, about 10 s to build); RecursiveIAS covers levels 1 to 13."),
     ("TesseractSponge", "level") -> ("Recursion depth; fractional levels blend between " +
       "integer levels. Cost grows ~48x per level."),
@@ -162,22 +307,63 @@ object DslSemantics:
     ("Tesseract", "color") -> "Tints the material's RGB; alpha (transparency) is preserved.",
     ("Sphere", "color") -> "Tints the material's RGB; alpha (transparency) is preserved.",
     ("Sponge", "rotation") -> "Euler angles in radians around x, y, z.",
+    ("Tesseract", "scale") -> Scale4DDescription,
+    ("TesseractSponge", "scale") -> Scale4DDescription,
+    ("Pentachoron", "scale") -> Scale4DDescription,
+    ("Hexadecachoron", "scale") -> Scale4DDescription,
+    ("Icositetrachoron", "scale") -> Scale4DDescription,
+    ("Hexacosichoron", "scale") -> Scale4DDescription,
+    ("Hecatonicosachoron", "scale") -> Scale4DDescription,
+    ("Hypercube", "scale") -> ("One factor >= 0 per axis, `Scale[N]` for the cube's dimension N " +
+      "(a wrong count is rejected), applied after `size`; 0 collapses an axis, the last factor " +
+      "is the extrusion along the newest axis: Hypercube(n) with the last factor 0 is the " +
+      "Hypercube(n - 1). See the hand-over rule in conventions."),
+    ("Hypercube", "dimension") -> ("Number of dimensions N, 4 to 8: the cube has 2^N " +
+      "vertices; see conventions."),
+    ("HypercubeSponge", "dimension") -> ("Number of dimensions N, 4 to 8; see conventions " +
+      "for the highest level of each."),
+    ("HypercubeSponge", "level") -> ("0 is the n-cube; the maximum depends on the dimension " +
+      "(see conventions); a fractional level fades the new holes in."),
+    ("HypercubeSponge", "maxCentreCoordinates") -> ("k, 1..N-1: the most middle-third " +
+      "coordinates a kept sub-cube may have; 1 = rule A (default), N-2 = rule B. Higher k " +
+      "keeps more and costs far more faces, so a level that fits at k = 1 may not at k = 3."),
+    ("HypercubeSponge", "scale") -> ("One factor >= 0 per axis, `Scale[N]` for the sponge's " +
+      "dimension N (a wrong count is rejected), applied after `size`."),
+    ("HypercubeSponge", "color") -> "Tints the material's RGB; alpha (transparency) is preserved.",
+    ("HypercubeSponge", "rotation") -> ("3D Euler angles in radians, applied after " +
+      "projection; rotations in N dimensions go in `projection`."),
+    ("Hypercube", "color") -> "Tints the material's RGB; alpha (transparency) is preserved.",
+    ("Hypercube", "rotation") -> ("3D Euler angles in radians, applied after projection; " +
+      "rotations in N dimensions go in `projection`."),
+    ("Hypercube", "edgeRadius") -> "Draws the edges as tubes of this radius, N * 2^(N-1) of them.",
     ("Tesseract", "rotation") -> ("3D Euler angles in radians, applied after projection; " +
       "4D rotations go in `projection`."),
     ("TesseractSponge", "rotation") -> ("3D Euler angles in radians, applied after " +
       "projection; 4D rotations go in `projection`."),
+    ("Cylinder", "p0") -> ("Centre of one end cap, in world coordinates. Give it together " +
+      "with `p1` (both or neither); they override `pos`, `size` and `rotation`."),
+    ("Cylinder", "p1") -> ("Centre of the other end cap, in world coordinates; together with " +
+      "`p0` (both or neither)."),
+    ("Cylinder", "radius") -> "Radius in world units; `size / 2` when absent.",
+    ("Cylinder", "size") -> ("Height along y (turned by `rotation`, centred on `pos`) when " +
+      "`p0`/`p1` are absent; the default radius is `size / 2`."),
+    ("Cylinder", "rotation") -> ("Euler angles in radians; turn the default axis (y) about " +
+      "`pos`. Ignored when `p0`/`p1` are given."),
+    ("Cylinder", "material") -> ("Only opaque, non-refractive materials (alpha 1, IOR " +
+      s"${menger.engines.scene.LevelMixing.RefractiveIor} or less, e.g. Matte or a metal): " +
+      "see conventions."),
     ("Tesseract", "edgeRadius") -> "Draws the edges as tubes of this radius.",
     ("Cube", "edgeRadius") -> ("Draws the 12 edges as tubes of this radius (`edgeMaterial`, " +
       "default Film) -- the same tubes as on the 4D types (menger#132)."),
     ("Sponge", "edgeRadius") -> ("Draws the edges as tubes of this radius (`edgeMaterial`, " +
       "default Film): where faces meet at an angle, so the grid between coplanar sub-faces is " +
-      "not drawn. VolumeFilling and SurfaceUnfolding only (RecursiveIAS has no flat mesh). One " +
+      "not drawn. Mesh only (RecursiveIAS has no flat mesh). One " +
       "tube per edge: 96 at level 1, 1296 at level 2, 22512 at level 3; level 4 needs more " +
       "instances than the renderer has. A fractional level blends the tubes of its two levels " +
       "up to 2.x, like the 4D types (menger#132)."),
     ("TesseractSponge", "edgeRadius") -> ("Draws the edges as tubes of this radius. A " +
       "fractional level blends the tubes of its two levels up to 2.x; edge tubes fit only up to " +
-      "level 2: one tube per edge, so level 3 needs 130177 instances, more than the 65536 the " +
+      "level 2: one tube per edge, so level 3 needs 1082881 instances, more than the 65536 the " +
       "renderer has, and from 2.x the level stays at its integer part (usability review 2026-10, " +
       "session 4, F94; menger#70).")
   )
@@ -203,12 +389,13 @@ object DslSemantics:
     * so it never occludes (usability review 2026-10, F78). The agent kept this list itself
     * (review 2026-10-14, msa#28); the manifest now carries it as the `holed` trait. */
   val holedTypes: Set[String] =
-    Set("Sponge", "TesseractSponge", "PentachoronGasket", "Menger4D", "HexadecachoronGasket")
+    Set("Sponge", "TesseractSponge", "HypercubeSponge", "PentachoronGasket", "Menger4D",
+      "HexadecachoronGasket")
 
   // Bounds are `menger.dsl.FieldConstraints` (review 2026-10-14, menger#114): these were three
-  // string-keyed tables parallel to the DSL `require`s. `Sponge`/`TesseractSponge` have a
-  // ceiling per `spongeType`; their plain max is the smaller of the mesh types' -- never wrong
-  // to reject, only sometimes more conservative than the per-variant limit.
+  // string-keyed tables parallel to the DSL `require`s. `Sponge` has a ceiling per
+  // `spongeType`; its plain max is the mesh sponge's -- never wrong to reject, only more
+  // conservative than the recursive-IAS limit.
   def limitsOf(typeName: String, fieldName: String): (Option[Double], Option[Double]) =
     FieldConstraints.fields.get((typeName, fieldName)).fold((None, None))(b => (b.min, b.max))
 

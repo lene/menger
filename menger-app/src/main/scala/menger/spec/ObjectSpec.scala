@@ -13,21 +13,22 @@ import menger.video.VideoTexture
  * Success examples:
  *   type=sphere:pos=0,0,0:size=1.0:color=#FF0000:ior=1.5
  *   type=cube:pos=2,0,0:size=1.5:color=#0000FF
- *   type=sponge-volume:pos=-2,0,0:size=2.0:level=3:color=#00FF00
- *   type=sponge-surface:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
+ *   type=sponge:pos=-2,0,0:size=2.0:level=3:color=#00FF00
+ *   type=sponge:pos=0,2,0:size=2.0:level=2.5:color=#FFFF00
  *   type=cube-sponge:pos=1,0,0:size=2.0:level=2:color=#FF00FF
  *   type=sphere:pos=0,0,0:material=glass:ior=1.7
  *   type=sphere:pos=0,0,0:material=glass:ior=1.5:dispersion=33
  *   type=cube:pos=0,0,0:material=metal:color=#FFD700
  *   type=cube:pos=0,0,0:texture=brick.png
  *   type=tesseract:pos=0,0,0:size=2:rot-xw=30:rot-yw=15:color=#4488FF
+ *   type=cylinder:p0=0,-0.1,0:p1=0,0,0:radius=1.5:material=matte
  *
  * Error examples (input → error message):
  *   "type=invalid" → "Invalid object type: 'invalid'. Valid types: sphere, cube, ..."
  *   "pos=1,2,3" (missing type) → "Missing required 'type' field..."
  *   "type=sphere:pos=1,2" → "Invalid position format: '1,2'. Expected format: pos=x,y,z..."
  *   "type=sphere:size=abc" → "Invalid size value 'abc': For input string: \"abc\"..."
- *   "type=sponge-volume:pos=0,0,0" → "Sponge object requires 'level' field..."
+ *   "type=sponge:pos=0,0,0" → "Sponge object requires 'level' field..."
  *   "type=sphere:material=unknown" → "Unknown material preset: 'unknown'. Valid presets: ..."
  *   "type=sphere:color=notahex" → "Invalid color value 'notahex': For input string: \"notahex\"..."
  *   "type=tesseract:eye-w=1:screen-w=2" → "eye-w must be greater than screen-w..."
@@ -44,11 +45,12 @@ case class ObjectSpec(
   material: Option[Material] = None,
   texture: Option[String] = None,
   videoTexture: Option[VideoTexture] = None,
-  projection4D: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: ObjectRotation = ObjectRotation(),
   cone: ConeGeometry = ConeGeometry(),
+  cylinder: CylinderGeometry = CylinderGeometry(),
   plane: PlaneGeometry = PlaneGeometry(),
   procedural: ProceduralSpec = ProceduralSpec(),
   textureMaps: TextureMaps = TextureMaps(),
@@ -65,9 +67,23 @@ case class ObjectSpec(
   lsystemAngle: Option[Float] = None,
   lsystemSeed: Option[Long] = None,
   lsystemDim: Int = 3,
-  dispersion: Float = 0.0f
+  dispersion: Float = 0.0f,
+  // The n-cube's dimension (menger#163); None for every other type.
+  dimension: Option[Int] = None,
+  // Per-axis geometry scale, applied after `size` and before rotation and projection (menger#164):
+  // one factor >= 0 per axis of the object's own dimension. None means all 1.
+  scale: Option[IndexedSeq[Float]] = None,
+  // The n-sponge's k: the most middle-third coordinates a kept sub-cube may have (menger#166);
+  // None for every other type.
+  maxCentreCoordinates: Option[Int] = None
 ):
   require(texture.isEmpty || videoTexture.isEmpty, "texture and videoTexture are mutually exclusive")
+  scale.foreach { factors =>
+    require(
+      factors.forall(f => f.isFinite && f >= 0f),
+      s"scale factors must be finite and >= 0, got ${factors.mkString(", ")}"
+    )
+  }
 
   def hasEdgeRendering: Boolean = edgeRadius.isDefined || edgeMaterial.isDefined
   def rotX: Float = rotation.x.value
@@ -81,29 +97,57 @@ case class ObjectSpec(
   def apex: Option[(Float, Float, Float)] = cone.apex
   def base: Option[(Float, Float, Float)] = cone.base
   def radius: Option[Float] = cone.radius
+  def p0: Option[(Float, Float, Float)] = cylinder.p0
+  def p1: Option[(Float, Float, Float)] = cylinder.p1
+  def cylinderRadius: Option[Float] = cylinder.radius
   def normal: Option[(Float, Float, Float)] = plane.normal
   def distance: Option[Float] = plane.distance
   def color2: Option[Color] = plane.color2
   def checkerSize: Float = plane.checkerSize
 
-  /** The 4D w-scale; 1 without a projection. */
-  def wScale: Float = projection4D.fold(Projection4DSpec.DefaultWScale)(_.wScale)
+  /** The 4D shorthand view, which every 4D reader and the GPU paths understand; None for a
+    * [[ProjectionSpec]] (see [[isLegacyView]]). */
+  def projection4D: Option[Projection4DSpec] = projection.collect { case p: Projection4DSpec => p }
 
-  /** This spec without its 4D view (eye, screen, rotations) but with its w-scale: a view
-    * change re-projects the same 4D mesh, a w-scale change is a different mesh (menger#65). */
-  def withoutView: ObjectSpec =
-    copy(projection4D =
-      Some(wScale).filter(_ != Projection4DSpec.DefaultWScale).map(w => Projection4DSpec(wScale = w))
+  /** The general nD view, which only the CPU path renders (menger#162). */
+  def projectionN: Option[ProjectionSpec] = projection.collect { case p: ProjectionSpec => p }
+
+  /** True unless the spec carries a [[ProjectionSpec]]: only a legacy view may take a 4D fast
+    * path or be rotated by the window. */
+  def isLegacyView: Boolean = projectionN.isEmpty
+
+  /** The per-axis scale of an object with `dimension` axes: all 1 without a `scale`. */
+  def axisScales(dimension: Int): IndexedSeq[Float] =
+    require(
+      scale.forall(_.size == dimension),
+      s"scale has ${scale.fold(0)(_.size)} factors, but ${objectType} is $dimension-dimensional " +
+        s"and needs $dimension"
     )
+    scale.getOrElse(IndexedSeq.fill(dimension)(ObjectSpec.IdentityScale))
+
+  /** This spec without its view (eye, screen, rotations; a [[ProjectionSpec]] altogether): a view
+    * change re-projects the same mesh, while a `scale` change is a different mesh (menger#65,
+    * #164), and stays. */
+  def withoutView: ObjectSpec = copy(projection = None)
 
 object ObjectSpec:
+
+  val IdentityScale: Float = 1f
+
+  /** `scales` unless it is the identity scale, which is no scale at all. The CLI and the DSL may
+    * not depend on menger.objects, so this is the spec layer's copy of AxisScaledMesh's check. */
+  def nonIdentityScale(scales: IndexedSeq[Float]): Option[IndexedSeq[Float]] =
+    Some(scales).filterNot(_.forall(_ == IdentityScale))
+
+  /** The dimension of the 4D polytope and sponge types, whose `scale` has this many factors. */
+  val LegacyDimension: Int = 4
 
   /** The 3D types with edge tubes: triangle meshes whose edges come from their faces
     * (MeshEdges3D, menger#132). A recursive-IAS sponge has no flat mesh to take them from. */
   val Edge3DTypes: Set[String] = Set(
-    "cube", "sponge-volume", "sponge-surface",
+    "cube", "sponge",
     "tetrahedron", "octahedron", "dodecahedron", "icosahedron"
   )
 
   def hasEdgeTubes(objType: String): Boolean =
-    ObjectType.isProjected4D(objType) || Edge3DTypes.contains(ObjectType.normalize(objType))
+    ObjectType.isEdgeTubeMesh(objType) || Edge3DTypes.contains(ObjectType.normalize(objType))

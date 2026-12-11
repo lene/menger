@@ -35,6 +35,8 @@ object SceneIndex:
     ParametricSphereCaustics.scene,
     ParametricTorusCaustics.scene,
     TrefoilKnot.scene,
+    Plinth.scene,
+    SunKeyLight.scene,
   )
 
   /** Animated scene objects (loaded via reflection with def scene(t: Float)). */
@@ -47,4 +49,9 @@ object SceneIndex:
     SierpinskiHDRRotation.scene,
     EnvMapVideoSponge.scene,
     CubeToTesseract.scene,
+    TesseractToPenteract.scene,
+    HexeractTurning.scene,
+    PenteractFold.scene,
+    PenteractSpongeBreath.scene,
+    ladder.DimensionLadder.scene,
   )

@@ -31,21 +31,21 @@ sbt "run --objects 'type=sphere:ior=1.5'"
 sbt "run --objects 'type=sphere:ior=1.5:size=1.5'"
 ```
 
-**Step 4: Add a floor and shadows** (shadows need a surface to fall on)
+**Step 4: Add a floor** (shadows are always on; they need a surface to fall on)
 ```bash
-sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 --shadows"
+sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2"
 ```
 
 **Step 5: Improve lighting**
 ```bash
-sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 --shadows \
+sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 \
     --light directional:1,-1,1:1.5 \
     --light point:2,3,2:0.8:ffffff"
 ```
 
 **Step 6: Add antialiasing**
 ```bash
-sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 --shadows \
+sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 \
     --antialiasing \
     --light directional:1,-1,1:1.5 \
     --light point:2,3,2:0.8:ffffff"
@@ -53,7 +53,7 @@ sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 --shadows \
 
 **Step 7: Save the image** (no window; the image is written once the render finishes)
 ```bash
-sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 --shadows \
+sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 \
     --antialiasing --headless --save-name my_first_sphere.png \
     --light directional:1,-1,1:1.5 \
     --light point:2,3,2:0.8:ffffff"
@@ -68,7 +68,6 @@ Glass requires careful attention to IOR, lighting, and scene setup.
 **Good Glass Setup:**
 ```bash
 sbt "run --objects 'type=sphere:ior=1.5:size=1.5' \
-    --shadows \
     --antialiasing \
     --plane y:-2 --plane-color ffffff:d0d0d0 \
     --light directional:1,-1,1:2.0 \
@@ -77,8 +76,7 @@ sbt "run --objects 'type=sphere:ior=1.5:size=1.5' \
 
 **Glass Menger Sponge:**
 ```bash
-sbt "run --objects 'type=sponge-surface:level=2:ior=1.5' \
-    --shadows \
+sbt "run --objects 'type=sponge:level=2:ior=1.5' \
     --antialiasing \
     --camera-pos -2,1.5,-2 \
     --plane y:-2 --plane-color ffffff:808080"
@@ -88,13 +86,13 @@ sbt "run --objects 'type=sponge-surface:level=2:ior=1.5' \
 ```bash
 sbt "run --objects 'type=sphere:ior=1.5:size=1.5' --plane y:-2 \
     --caustics --caustics-photons 200000 --caustics-iterations 20 \
-    --shadows --antialiasing \
+    --antialiasing \
     --light directional:1,-2,1:2.0"
 ```
 
 **Tips for Glass:**
 - Use IOR between 1.3-1.6 for realistic glass
-- Always enable shadows to see the transparency
+- Add a floor with `--plane`: the glass shadow is what shows its transparency
 - Antialiasing is crucial for clean edges
 - A checkered ground plane helps visualize refraction
 - Caustics add realism but are computationally expensive
@@ -105,22 +103,22 @@ Create a smooth 360° rotation animation.
 
 **Step 1: Test a single frame**
 ```bash
-sbt "run --objects 'type=sponge-surface:level=2'"
+sbt "run --objects 'type=sponge:level=2'"
 ```
 
 **Step 2: Add good lighting, a floor and a camera position**
 ```bash
-sbt "run --objects 'type=sponge-surface:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --camera-pos -2,1.5,-2 \
-    --plane y:-2 --shadows \
+    --plane y:-2 \
     --light directional:1,-1,1"
 ```
 
 **Step 3: Create animation (36 frames = 10° per frame)**
 ```bash
-sbt "run --objects 'type=sponge-surface:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --camera-pos -2,1.5,-2 \
-    --plane y:-2 --shadows \
+    --plane y:-2 \
     --light directional:1,-1,1 \
     --save-name sponge_rot_%03d.png \
     --animate frames=36:rot-y=0-360"
@@ -130,9 +128,9 @@ sbt "run --objects 'type=sponge-surface:level=2' \
 
 **Step 4: Add quality improvements**
 ```bash
-sbt "run --objects 'type=sponge-surface:level=2' \
+sbt "run --objects 'type=sponge:level=2' \
     --camera-pos -2,1.5,-2 \
-    --shadows --antialiasing \
+    --antialiasing \
     --light directional:1,-1,1:1.5 \
     --plane y:-2 --plane-color ffffff:808080 \
     --save-name sponge_hq_%03d.png \
@@ -149,7 +147,7 @@ ffmpeg -framerate 30 -i sponge_hq_%03d.png \
 prefix `xvfb-run -a`):
 ```bash
 export __GL_THREADED_OPTIMIZATIONS=0
-xvfb-run -a sbt "run --objects 'type=sponge-surface:level=2' --headless \
+xvfb-run -a sbt "run --objects 'type=sponge:level=2' --headless \
     --save-name sponge_%03d.png --animate frames=36:rot-y=0-360"
 ```
 
@@ -176,19 +174,19 @@ Page Up/Down (ZW), or Shift+drag with the mouse.
 
 **Step 3: Tesseract sponge level 1** (4D sponges require `level=`)
 ```bash
-sbt "run --objects 'type=tesseract-sponge-volume:level=1'"
+sbt "run --objects 'type=tesseract-sponge:level=1'"
 ```
 
 **Step 4: Animate 4D rotation** (inside `--animate`, planes are written `rot-x-w`)
 ```bash
-sbt "run --objects 'type=tesseract-sponge-volume:level=1' \
+sbt "run --objects 'type=tesseract-sponge:level=1' \
     --save-name tesseract_%03d.png \
     --animate frames=36:rot-x-w=0-360"
 ```
 
 **Step 5: Complex 4D motion** (two chained animation segments)
 ```bash
-sbt "run --objects 'type=tesseract-sponge-volume:level=1' \
+sbt "run --objects 'type=tesseract-sponge:level=1' \
     --save-name 4d_complex_%03d.png \
     --animate frames=20:rot-x-w=0-90:rot-y-w=0-45 \
     --animate frames=20:rot-z-w=0-90"
@@ -218,7 +216,7 @@ sbt "run \
     --objects 'type=sphere:pos=0,0,0:material=diamond:size=0.8' \
     --objects 'type=sphere:pos=1.5,0,0:material=gold:size=0.8' \
     --objects 'type=sphere:pos=3,0,0:material=chrome:size=0.8' \
-    --shadows --antialiasing \
+    --antialiasing \
     --light directional:1,-1,1:2.0 \
     --plane y:-1 --plane-color ffffff:c0c0c0 \
     --camera-pos 0,2,6"
@@ -227,10 +225,10 @@ sbt "run \
 **Sponge Gallery:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-surface:level=1:pos=-2,0,0:material=glass' \
-    --objects 'type=sponge-surface:level=1:pos=0,0,0:material=gold' \
-    --objects 'type=sponge-surface:level=1:pos=2,0,0:material=copper' \
-    --shadows --antialiasing \
+    --objects 'type=sponge:level=1:pos=-2,0,0:material=glass' \
+    --objects 'type=sponge:level=1:pos=0,0,0:material=gold' \
+    --objects 'type=sponge:level=1:pos=2,0,0:material=copper' \
+    --antialiasing \
     --light directional:1,-1,1:1.5 \
     --light point:0,3,0:1.0 \
     --camera-pos 0,2,5"
@@ -239,12 +237,12 @@ sbt "run \
 **Mixed Geometry Scene:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-surface:level=2:pos=0,0.5,0:material=diamond' \
+    --objects 'type=sponge:level=2:pos=0,0.5,0:material=diamond' \
     --objects 'type=sphere:pos=-3,0,0:size=0.5:color=#FF0000' \
     --objects 'type=sphere:pos=3,0,0:size=0.5:color=#0000FF' \
     --objects 'type=cube:pos=-1.5,0,-2:size=0.4:material=gold' \
     --objects 'type=cube:pos=1.5,0,-2:size=0.4:material=chrome' \
-    --shadows --antialiasing \
+    --antialiasing \
     --light directional:1,-1,1:2.0 \
     --light point:0,5,0:1.5:ffffd0 \
     --plane y:-1 --plane-color ffffff:808080"

@@ -16,7 +16,7 @@ import menger.spec.ObjectType
  * Scene builder for multiple triangle mesh instances with optional textures.
  *
  * Creates a scene with multiple mesh instances sharing the same base geometry:
- * - Supported mesh types: cube, sponge-volume, sponge-surface, tesseract
+ * - Supported mesh types: cube, sponge, tesseract
  * - Each instance has position, material, and optional texture
  * - All instances must use compatible geometry (same type + parameters)
  *
@@ -25,7 +25,7 @@ import menger.spec.ObjectType
  * - Compatibility validation ensures all specs are triangle mesh types
  * - Instance count = specs.length (1:1 mapping)
  * - Optional texture support per instance
- * - 3D sponges: different levels and types (volume/surface) may be mixed
+ * - 3D sponges: different levels may be mixed
  * - Hypercubes must have same 4D projection parameters
  *
  * Ported from OptiXEngine.setupMultipleTriangleMeshes() (lines 299-335)
@@ -44,6 +44,8 @@ class TriangleMeshSceneBuilder(
   extends SceneBuilder:
 
   override def validate(specs: List[ObjectSpec], maxInstances: Int): Either[String, Unit] =
+    lazy val fractionalProjectionSpec =
+      ProjectionSupport.rejectedFractionalLevel(specs)
     if specs.isEmpty then
       Left("Object specs list cannot be empty")
     else if !specs.forall(isTriangleMeshType) then
@@ -53,6 +55,7 @@ class TriangleMeshSceneBuilder(
         s"sponge-recursive-ias requires level in [${ResourceLimits.recursiveIasMinLevel}, " +
           s"${ResourceLimits.recursiveIasMaxLevel + 1})"
       )
+    else if fractionalProjectionSpec.isDefined then fractionalProjectionSpec.toLeft(())
     else
       // Check instance count (accounting for fractional levels creating 2 instances)
       val instanceCount = calculateInstanceCount(specs)
@@ -88,13 +91,15 @@ class TriangleMeshSceneBuilder(
       val baseMaterial = MaterialExtractor.extract(spec)
       val mixer = LevelMixing.mixer(renderer)
         .filter(_ => isLeveled(spec) && LevelMixing.appliesTo(spec.level, baseMaterial))
-      val ops: List[FractionalOp] =
+      val allOps: List[FractionalOp] =
         if mixer.isDefined && !ObjectType.isRecursiveIASSponge(spec.objectType) then
           buildTwoLevelOps(spec, baseMaterial)
-        else if isFractional4DSponge(spec) then
+        else if isFractionalProjectedSponge(spec) then
           buildFractionalGpuOps(spec, baseMaterial)
         else
           List(FractionalOp(MeshFactory.createUpload(spec), baseMaterial))
+      // a mesh with every face clipped at an eye has no triangles: nothing to upload or instance
+      val ops = allOps.filterNot(op => TriangleMeshSceneBuilder.isEmptyCpuMesh(op.plan))
 
       val levelInstances = ops.flatMap { op =>
         // Upload mesh and add instance
@@ -255,7 +260,7 @@ class TriangleMeshSceneBuilder(
         ObjectType.isRecursiveIASSponge(spec.objectType) && spec.level.exists(isFractional)
       val faces =
         if fractionalIAS then 2L
-        else if isFractional4DSponge(spec) then 2L
+        else if isFractionalProjectedSponge(spec) then 2L
         else if isLeveled(spec) &&
           LevelMixing.appliesTo(spec.level, MaterialExtractor.extract(spec)) then 2L
         else 1L
@@ -272,16 +277,18 @@ class TriangleMeshSceneBuilder(
   // A sponge type whose level this builder draws (3D, 4D or recursive IAS).
   private def isLeveled(spec: ObjectSpec): Boolean =
     val t = spec.objectType.toLowerCase
-    ObjectType.isSponge(t) || ObjectType.is4DSponge(t) || ObjectType.isRecursiveIASSponge(t)
+    ObjectType.isSponge(t) || ObjectType.is4DSponge(t) || ObjectType.isNdSponge(t) ||
+      ObjectType.isRecursiveIASSponge(t)
 
   private def isTriangleMeshType(spec: ObjectSpec): Boolean =
     ObjectType.isTriangleMesh(spec.objectType)
 
   /**
-   * Check if a spec is a 4D sponge with fractional level.
+   * Check if a spec is a projected sponge (4D or nD) with fractional level.
    */
-  private def isFractional4DSponge(spec: ObjectSpec): Boolean =
-    ObjectType.is4DSponge(spec.objectType) && spec.level.exists(isFractional)
+  private def isFractionalProjectedSponge(spec: ObjectSpec): Boolean =
+    (ObjectType.is4DSponge(spec.objectType) || ObjectType.isNdSponge(spec.objectType)) &&
+      spec.level.exists(isFractional)
 
   /**
    * Check if a level value has a fractional component.
@@ -297,6 +304,11 @@ class TriangleMeshSceneBuilder(
       case None => true
 
 object TriangleMeshSceneBuilder:
+  /** A CPU mesh without triangles, which no renderer should be given. */
+  private[scene] def isEmptyCpuMesh(plan: MeshUploadPlan): Boolean = plan match
+    case MeshUploadPlan.Cpu(data) => data.indices.isEmpty
+    case _ => false
+
   /** The hole caps of a fractional sponge fade out as the level rises: instance coverage
     * 1 - fractional part, with the material untouched. Not alpha: a refractive material reads
     * alpha as absorption, so glass and film caps looked the same at every level (menger#56).

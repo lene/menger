@@ -5,6 +5,7 @@ import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.config.ExecutionConfig
 import menger.config.TAnimationConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.dsl.Scene
 import menger.engines.scene.SceneBuilder
@@ -19,6 +20,7 @@ class AnimationEngine(
   override val renderConfig: RenderConfig,
   val causticsConfig: CausticsConfig,
   denoiseModeOverride: Option[DenoiseMode] = None,
+  ambientOverride: Option[Ambient] = None,
   userSetMaxInstances: Boolean = false
 )(using ProfilingConfig)
     extends BaseEngine(executionConfig.maxInstances)
@@ -39,10 +41,19 @@ class AnimationEngine(
   override protected val firstFrameConfigs: SceneConverter.SceneConfigs =
     SceneConverter.convert(_firstScene, causticsConfig)
 
-  override protected def denoiseMode: DenoiseMode =
-    denoiseModeOverride.getOrElse(firstFrameConfigs.denoiseMode)
+  // The command line's --denoise/--no-denoise wins over the scene's, for every frame.
+  override protected def denoiseModeFor(configs: SceneConverter.SceneConfigs): DenoiseMode =
+    denoiseModeOverride.getOrElse(configs.denoiseMode)
+
+  override protected def denoiseMode: DenoiseMode = denoiseModeFor(firstFrameConfigs)
 
   override protected def accumulationFrames: Int = firstFrameConfigs.accumulationFrames
+
+  // The command line's --ambient wins over the scene's, for every frame.
+  override protected def ambientFor(configs: SceneConverter.SceneConfigs): Option[Ambient] =
+    ambientOverride.orElse(configs.ambient)
+
+  override protected def ambient: Option[Ambient] = ambientFor(firstFrameConfigs)
 
   override protected val sceneConfigurator: SceneConfigurator = SceneConfigurator(
     firstFrameConfigs.camera.position,

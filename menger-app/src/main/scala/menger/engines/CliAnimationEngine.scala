@@ -10,6 +10,7 @@ import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.config.AnimationSpecificationSequence
 import menger.config.OptiXEngineConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.input.GdxRuntime
 import menger.optix.CameraState
@@ -41,6 +42,7 @@ class CliAnimationEngine(
   override protected def renderConfig: RenderConfig = config.render
   override protected def denoiseMode: DenoiseMode = config.denoiseMode
   override protected def accumulationFrames: Int  = config.accumulationFrames
+  override protected def ambient: Option[Ambient] = config.ambient
 
   override protected val sceneConfigurator: SceneConfigurator = SceneConfigurator(
     camera.position, camera.lookAt, camera.up,
@@ -75,6 +77,8 @@ class CliAnimationEngine(
     configureOutputMode(renderer)
     environment.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
     environment.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
+    // --env-map, as the single frame sets it (menger#139); the command line has no IBL option.
+    IblSetup.uploadEnvMap(renderer, textureDir, environment.envMap)
     GdxRuntime.setContinuousRendering(true)
 
   override def render(): Unit =
@@ -93,7 +97,7 @@ class CliAnimationEngine(
       val geometry = FrameChange.Geometry(animatedSpecs, environment.planes, None,
         animatedTextures = animatedSpecs.exists(_.videoTexture.nonEmpty))
       if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
-        renderer.clearAllInstances()
+        clearScene(renderer)
         val built = buildSceneFromSpecs(animatedSpecs, renderer)
         built.failed.foreach(e => logger.error(FrameBuildFailure.message(s"frame $frame", e), e))
         lastGeometry.set(Option.when(built.isSuccess)(geometry))

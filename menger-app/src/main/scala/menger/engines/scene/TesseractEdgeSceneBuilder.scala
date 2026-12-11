@@ -14,7 +14,9 @@ import menger.common.x
 import menger.common.y
 import menger.common.z
 import menger.failure.Fail
+import menger.objects.higher_d.LiftedProjection
 import menger.objects.higher_d.Mesh4D
+import menger.objects.higher_d.NdSponge
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.Rotation
 import menger.spec.Degrees
@@ -25,7 +27,7 @@ import menger.spec.Projection4DSpec
 /**
  * Scene builder for 4D hypercube objects with cylinder edge rendering.
  *
- * Renders 4D hypercube objects (tesseract, tesseract-sponge, tesseract-sponge-2) with:
+ * Renders 4D hypercube objects (tesseract, tesseract-sponge) with:
  * - Faces rendered as triangle meshes (existing functionality)
  * - Edges rendered as cylinders (new functionality)
  *
@@ -40,8 +42,7 @@ import menger.spec.Projection4DSpec
  *
  * Edge counts:
  * - Tesseract: 32 edges
- * - TesseractSponge level 1: 1,152 edges
- * - TesseractSponge2 level 1: 384 edges
+ * - TesseractSponge level 1: 768 edges (level 2: 26,112)
  */
 class TesseractEdgeSceneBuilder(
   textureDir: String,
@@ -74,7 +75,7 @@ class TesseractEdgeSceneBuilder(
           val meshInstances = 1  // The main mesh
           val edgeInstances = if spec.hasEdgeRendering then
             TesseractEdgeSceneBuilder.edgeLevels(spec).map((levelSpec, _) =>
-              levelEdges(levelSpec).size
+              edgeCountOf(levelSpec)
             ).sum
           else
             0
@@ -83,12 +84,14 @@ class TesseractEdgeSceneBuilder(
     }
 
   override def validate(specs: List[ObjectSpec], maxInstances: Int): Either[String, Unit] =
+    lazy val fractionalProjectionSpec = ProjectionSupport.rejectedFractionalLevel(specs)
     if specs.isEmpty then
       Left("Object specs list cannot be empty")
-    else if !specs.forall(s => ObjectType.isProjected4D(s.objectType)) then
-      Left("TesseractEdgeSceneBuilder only supports 4D projected types")
+    else if !specs.forall(s => ObjectType.isEdgeTubeMesh(s.objectType)) then
+      Left("TesseractEdgeSceneBuilder only supports projected 4D types and n-cubes (Hypercube)")
     else if !specs.forall(_.hasEdgeRendering) then
       Left("TesseractEdgeSceneBuilder requires edge rendering parameters on all specs")
+    else if fractionalProjectionSpec.isDefined then fractionalProjectionSpec.toLeft(())
     else
       // Each spec gets its own face mesh and edge cylinders, projected with its own
       // `projection4D`, so 4D objects with different projections coexist (usability review
@@ -146,7 +149,10 @@ class TesseractEdgeSceneBuilder(
         else
           logger.debug("Skipping edge cylinders (no edge material/radius specified)")
           (IndexedSeq.empty, IndexedSeq.empty)
-      recorder(specIdx, EdgeTrack(faces, edges, cylinderIds))
+      // An n-cube is always rebuilt (it has no 4D fast path): nothing to record, so the
+      // scene is not tracked.
+      if !ObjectType.isNCube(spec.objectType) then
+        recorder(specIdx, EdgeTrack(faces, edges, cylinderIds))
     }
 
   private def addFaces(
@@ -208,7 +214,6 @@ class TesseractEdgeSceneBuilder(
    * Edge counts vary by mesh type:
    * - Tesseract: 32 edges
    * - TesseractSponge: grows exponentially with level
-   * - TesseractSponge2: grows exponentially with level
    *
    * Each edge is projected from 4D to 3D using the same rotation and projection as the faces.
    */
@@ -216,7 +221,25 @@ class TesseractEdgeSceneBuilder(
     spec: ObjectSpec,
     renderer: OptiXRenderer
   ): (IndexedSeq[(Vector[4], Vector[4])], IndexedSeq[Option[InstanceId]]) =
-    val edgeRadius = spec.edgeRadius.getOrElse(TesseractEdgeSceneBuilder.DefaultEdgeRadius)
+    if ObjectType.isNCube(spec.objectType) then addNCubeEdgeCylinders(spec, renderer)
+    else addMesh4DEdgeCylinders(spec, renderer)
+
+  /** One tube per edge of an n-cube, in `NCube.orderedEdges` order; none for an edge clipped at
+    * a stage's eye. There are no 4D edges to report: the track stays empty. */
+  private def addNCubeEdgeCylinders(
+    spec: ObjectSpec,
+    renderer: OptiXRenderer
+  ): (IndexedSeq[(Vector[4], Vector[4])], IndexedSeq[Option[InstanceId]]) =
+    val cylinderIds = addCylinders(
+      spec, NCubeScene.edgeEndpoints(spec),
+      spec.edgeMaterial.getOrElse(defaultEdgeMaterial), renderer
+    )
+    (IndexedSeq.empty, cylinderIds)
+
+  private def addMesh4DEdgeCylinders(
+    spec: ObjectSpec,
+    renderer: OptiXRenderer
+  ): (IndexedSeq[(Vector[4], Vector[4])], IndexedSeq[Option[InstanceId]]) =
     val edgeMaterial = spec.edgeMaterial.getOrElse(defaultEdgeMaterial)
     // A fractional level n.f draws the edges of level n fading out and those of level n+1 fading
     // in (usability review 2026-10, session 4, F94): they used to be built from the integer
@@ -228,30 +251,43 @@ class TesseractEdgeSceneBuilder(
     }
     val edges = groups.flatMap(_._1).toIndexedSeq
 
-    // One cylinder per edge that isn't clipped by the eye_w plane (None: clipped, no cylinder).
     val cylinderIds = groups.flatMap { (_, endpoints, material) =>
-      endpoints.map(_.map { case (p0, p1) =>
-        val cylinderId = renderer.addCylinderInstance(p0, p1, edgeRadius, material)
-        logger.trace(s"Added edge cylinder ${cylinderId.value} from $p0 to $p1")
-        cylinderId
-      })
+      addCylinders(spec, endpoints, material, renderer)
     }.toIndexedSeq
-
-    logger.debug(s"Added ${cylinderIds.count(_.isDefined)} of ${edges.size} edge cylinders for " +
-      s"${spec.objectType} at (${spec.x}, ${spec.y}, ${spec.z})")
     (edges, cylinderIds)
+
+  /** One cylinder per edge that isn't clipped by the eye_w plane (None: clipped, no cylinder). */
+  private def addCylinders(
+    spec: ObjectSpec,
+    endpoints: IndexedSeq[Option[(Vector[3], Vector[3])]],
+    material: Material,
+    renderer: OptiXRenderer
+  ): IndexedSeq[Option[InstanceId]] =
+    val edgeRadius = spec.edgeRadius.getOrElse(TesseractEdgeSceneBuilder.DefaultEdgeRadius)
+    val cylinderIds = endpoints.map(_.map { case (p0, p1) =>
+      val cylinderId = renderer.addCylinderInstance(p0, p1, edgeRadius, material)
+      logger.trace(s"Added edge cylinder ${cylinderId.value} from $p0 to $p1")
+      cylinderId
+    })
+    logger.debug(s"Added ${cylinderIds.count(_.isDefined)} of ${endpoints.size} edge cylinders " +
+      s"for ${spec.objectType} at (${spec.x}, ${spec.y}, ${spec.z})")
+    cylinderIds
 
   // Counting, validating and building all ask for the same levels' edges; each meant a fresh 4D
   // mesh and dedup, three per rebuild (menger#129). Keyed without the view, which the edges do
   // not depend on. A builder serves one build, so the memo lives as long as that build.
   private val edgesByLevel = mutable.Map.empty[ObjectSpec, IndexedSeq[(Vector[4], Vector[4])]]
 
+  private def edgeCountOf(levelSpec: ObjectSpec): Int =
+    if ObjectType.isNCube(levelSpec.objectType) then NCubeScene.edgeCount(levelSpec)
+    else levelEdges(levelSpec).size
+
   private def levelEdges(levelSpec: ObjectSpec): IndexedSeq[(Vector[4], Vector[4])] =
     edgesByLevel.getOrElseUpdate(
       levelSpec.withoutView, extractEdges(createMesh4D(levelSpec)).toIndexedSeq
     )
 
-  // The same w-scaled mesh as the faces (menger#65), not a second copy of the type switch.
+  // The same scaled mesh as the faces (menger#65, #164), not a second copy of the type switch.
   private def createMesh4D(spec: ObjectSpec): Mesh4D =
     MeshFactory.renderMesh4D(spec.copy(objectType = spec.objectType.toLowerCase)).getOrElse(
       Fail.configuration(
@@ -287,15 +323,14 @@ class TesseractEdgeSceneBuilder(
     }.find(_ != 0).getOrElse(0)
 
   override def isCompatible(spec1: ObjectSpec, spec2: ObjectSpec): Boolean =
-    // Both must be 4D projected types; their projections may differ (menger#52).
-    ObjectType.isProjected4D(spec1.objectType) && ObjectType.isProjected4D(spec2.objectType)
+    // Both must be 4D projected types or n-cubes; their projections may differ (menger#52).
+    ObjectType.isEdgeTubeMesh(spec1.objectType) && ObjectType.isEdgeTubeMesh(spec2.objectType)
 
   override def calculateInstanceCount(specs: List[ObjectSpec]): Long =
     // Calculate total instances: 1 face mesh instance + N edge cylinder instances per object
     // Edge counts vary by type:
     // - Tesseract: 32 edges
-    // - TesseractSponge level 1: ~1,152 edges
-    // - TesseractSponge2 level 1: ~384 edges
+    // - TesseractSponge level 1: 768 edges
     specs.map { spec =>
       val edgeCount = estimateEdgeCount(spec)
       1L + edgeCount  // 1 face mesh + N edge cylinders
@@ -305,45 +340,44 @@ class TesseractEdgeSceneBuilder(
   private def estimateEdgeCount(spec: ObjectSpec): Long =
     spec.objectType.toLowerCase match
       case "tesseract"                                     => 32L
+      case "n-cube"                                        => NCubeScene.edgeCount(spec).toLong
       case "pentachoron"                                   => 10L
       case "16-cell"                                       => 24L
       case "24-cell"                                       => 96L
       case "600-cell"                                      => 720L
       case "120-cell"                                      => 1200L
-      case "tesseract-sponge" | "tesseract-sponge-volume" =>
+      case "tesseract-sponge" =>
         val level = spec.level.map(_.toInt).getOrElse(0)
-        import menger.objects.higher_d.TesseractSpongeMesh
-        TesseractSpongeMesh.estimatedFaces(level) * 2
-      case "tesseract-sponge-2" | "tesseract-sponge-surface" =>
-        val level = spec.level.map(_.toInt).getOrElse(0)
-        import menger.objects.higher_d.TesseractSponge2Mesh
-        TesseractSponge2Mesh.estimatedFaces(level) * 2
+        spongeEdgeEstimate(level)
       case _ => 32L
+
+  // Two edges per square face (four, each shared by two faces), so an upper bound of the edges;
+  // the faces are the tesseract sponge's, counted exactly.
+  private val EdgesPerFace = 2L
+  private def spongeEdgeEstimate(level: Int): Long =
+    NdSponge.faceCount(4, level, NdSponge.DefaultMaxCentreCoordinates) * EdgesPerFace
 
 object TesseractEdgeSceneBuilder:
 
   val DefaultEdgeRadius = 0.02f
 
-  /** Measured edge counts at level 2, and the smallest per-level growth seen from level 0 up
-    * (volume 24x then 36x, surface 21x then 16.1x; surface rounded down to 12 for margin). */
-  private val Level2Edges = Map("volume" -> 27648L, "surface" -> 10848L)
-  private val MinGrowthPerLevel = Map("volume" -> 24L, "surface" -> 12L)
+  /** Measured edge count at level 2, and the smallest per-level growth seen from level 0 up
+    * (24x, then 34x and 41.5x). */
+  private val Level2Edges = 26112L
+  private val MinGrowthPerLevel = 24L
   private val SmallestUncountedLevel = 3
 
   /** Instances an edge-rendered tesseract sponge needs at least -- without building its mesh,
     * which from level 3 up is too large to build just to count edges (usability review
     * 2026-09, session 2, F33/menger#53). 0 for everything that is cheap to count exactly. */
   def minEdgeInstances(spec: ObjectSpec): Long =
-    val variant = spec.objectType.toLowerCase match
-      case "tesseract-sponge" | "tesseract-sponge-volume" => Some("volume")
-      case "tesseract-sponge-2" | "tesseract-sponge-surface" => Some("surface")
-      case _ => None
+    val isSponge = spec.objectType.toLowerCase == ObjectType.TesseractSponge
     val level = spec.level.map(_.floor.toInt).getOrElse(0)
-    variant.filter(_ => spec.hasEdgeRendering && level >= SmallestUncountedLevel) match
-      case Some(v) => 1L + Level2Edges(v) * math.pow(MinGrowthPerLevel(v).toDouble, level - 2).toLong
-      case None => 0L
+    if isSponge && spec.hasEdgeRendering && level >= SmallestUncountedLevel then
+      1L + Level2Edges * math.pow(MinGrowthPerLevel.toDouble, level - 2).toLong
+    else 0L
 
-  /** Highest level whose edges cross-fade with the next one's: level 3 needs 130177 cylinders,
+  /** Highest level whose edges cross-fade with the next one's: level 3 needs 1,082,881 cylinders,
     * more than the instance limit, so from 2.x the edges stay those of the integer part. */
   private val MaxCrossFadeLevel = 2
 
@@ -410,8 +444,32 @@ object TesseractEdgeSceneBuilder:
     spec: ObjectSpec,
     edges: IndexedSeq[(Vector[4], Vector[4])]
   ): IndexedSeq[Option[(Vector[3], Vector[3])]] =
+    EdgeTubes.withLength(spec.projectionN match
+      case Some(view) =>
+        chainEdgeEndpoints(spec, ProjectionConversion.liftedProjection(view), edges)
+      case None => legacyEdgeEndpoints(spec, edges)
+    )
+
+  /** The same clip as the 4D view, applied at every stage of the chain. */
+  private def chainEdgeEndpoints(
+    spec: ObjectSpec,
+    view: LiftedProjection,
+    edges: IndexedSeq[(Vector[4], Vector[4])]
+  ): IndexedSeq[Option[(Vector[3], Vector[3])]] =
+    def placed(p: Vector[3]): Vector[3] = Vector[3](p.x + spec.x, p.y + spec.y, p.z + spec.z)
+    edges.map { case (v0, v1) =>
+      for
+        p0 <- view.project(v0)
+        p1 <- view.project(v1)
+      yield (placed(p0), placed(p1))
+    }
+
+  private def legacyEdgeEndpoints(
+    spec: ObjectSpec,
+    edges: IndexedSeq[(Vector[4], Vector[4])]
+  ): IndexedSeq[Option[(Vector[3], Vector[3])]] =
     val proj4D = spec.projection4D.getOrElse(Projection4DSpec.default)
-    val rotation: Rotation =
+    val rotation: Rotation[4] =
       if proj4D.rotXW == Degrees.Zero && proj4D.rotYW == Degrees.Zero &&
         proj4D.rotZW == Degrees.Zero then Rotation.identity
       else Rotation(
@@ -449,13 +507,13 @@ object TesseractEdgeSceneBuilder:
     then false
     else
       val changed = prevSpecs.lazyZip(newSpecs).lazyZip(tracks).collect {
-        case (prev, next, track) if prev.projection4D != next.projection4D => (next, track)
+        case (prev, next, track) if prev.projection != next.projection => (next, track)
       }.toIndexedSeq
       val planned = changed.map { case (spec, track) =>
         (spec, track, edgeEndpoints(spec, track.edges))
       }
-      val movable = planned.forall { case (_, track, endpoints) =>
-        track.faces != FaceTrack.Cpu &&
+      val movable = planned.forall { case (spec, track, endpoints) =>
+        spec.isLegacyView && track.faces != FaceTrack.Cpu &&
           endpoints.map(_.isDefined) == track.cylinderIds.map(_.isDefined)
       }
       if !movable then false

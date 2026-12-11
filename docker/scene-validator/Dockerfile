@@ -36,7 +36,7 @@ FROM nvidia/cuda:13.0.0-runtime-ubuntu24.04@sha256:95318efecfd68ab3d109da5277863
 # even with the base digest fixed, since the archive moves underneath it. Re-resolve with:
 #   docker run --rm ubuntu:24.04 sh -c \
 #     'apt-get update -qq && apt-cache policy openjdk-21-jre-headless'
-ARG JRE_VERSION=21.0.12+8-1~24.04
+ARG JRE_VERSION=21.0.13.1+2-1~24.04.1
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -95,6 +95,16 @@ ENV NVIDIA_DRIVER_CAPABILITIES=display
 # Runs as a non-root user: nothing in SceneValidator's own code path needs root, and AD-18's
 # containment is defense-in-depth, not a substitute for least privilege.
 RUN useradd --create-home --shell /usr/sbin/nologin scene-validator
+
+# menger#137: the worker JVM runs the scene's code as the same user as the validator JVM that
+# prints the result, and a same-user process may open /proc/<pid>/fd/1 of another one and write a
+# document of its own to the validator's real stdout. A process that was started from an
+# executable it cannot read is not dumpable, and the kernel then refuses that access to
+# everyone but root. So the java executable is execute-only: both JVMs start non-dumpable.
+# (A different user for the worker would do the same, but the container runs with `--cap-drop
+# ALL`, and changing user needs CAP_SETUID.) A process can still read its own memory.
+# SceneValidatorContainerE2ESuite (forge-on-parent-stdout.scala) holds this to account.
+RUN chmod 711 "$(readlink -f /usr/bin/java)"
 USER scene-validator
 
 WORKDIR /workspace
@@ -104,10 +114,21 @@ WORKDIR /workspace
 # mechanism `RestrictedClasspath.fullClasspath`'s `java.class.path` inspection relies on to
 # see each jar as its own classpath entry, individually name-matched against the DSL-surface
 # allowlist (see RestrictedClasspath.scala).
+# Two JVMs (menger#137): the validator that prints the result never runs scene code; it starts
+# a worker JVM that does (menger.tools.ValidationSupervisor). -Xmx64m is the validator's own
+# heap, enough to read a result. The worker takes the rest of the container's memory through
+# -XX:MaxRAMPercentage, which the validator passes on (it passes on every JVM option but
+# -Xmx/-Xms). The worker signs its result with the nonce the validator gave it; the scene runs in
+# the worker's own process, so a scene that reads its process memory (a heap dump through the
+# management interface; /proc/self/mem too, where the JVM is dumpable) finds the nonce and can
+# forge a verdict (documented, and held on record by forge-from-memory.scala). The
+# container, not the nonce, is the security boundary (a second container for the worker is
+# pending the user's decision after menger-scene-agent#58).
 # -XX:MaxRAMPercentage (review round 2): without it the JVM sizes its heap from the *host's*
 # memory view at ~25%, which under run-sandboxed.sh's `--memory 2g` lands near 512MB while
 # SceneCompiler drives the full Scala 3 compiler inside it. The resulting OutOfMemoryError is
 # now a tagged `lint-findings` rather than a crash (see SceneValidator.validate), but sizing the
-# heap to the cgroup limit is what stops it happening at all.
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-cp", "/opt/menger-app/lib/*", \
+# heap to the cgroup limit is what stops it happening at all. 60%, not the 75% of the single JVM
+# this was: the validator's JVM (64 MB of heap plus its own overhead) lives in the same 2 GB.
+ENTRYPOINT ["java", "-Xmx64m", "-XX:MaxRAMPercentage=60.0", "-cp", "/opt/menger-app/lib/*", \
             "menger.tools.SceneValidator"]

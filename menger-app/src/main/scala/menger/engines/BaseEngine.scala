@@ -1,5 +1,7 @@
 package menger.engines
 
+import java.util.concurrent.atomic.AtomicLong
+
 import scala.util.Failure
 import scala.util.Try
 
@@ -8,9 +10,12 @@ import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.OptiXRenderer
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.engines.scene.SceneBuilder
 import menger.engines.scene.SceneCost
+import menger.engines.scene.TriangleBudget
+import menger.engines.scene.VramBudget
 import menger.failure.Fail
 import menger.input.OptiXRenderResources
 import menger.optix.CameraState
@@ -31,10 +36,22 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
   protected def renderConfig: RenderConfig
   protected def denoiseMode: DenoiseMode = DenoiseMode.Off
   protected def accumulationFrames: Int = 1
+  // The ambient model to set; None leaves the renderer's own default (occlusion).
+  protected def ambient: Option[Ambient] = None
 
   protected def configureOutputMode(renderer: OptiXRenderer): Unit =
     renderer.setDenoisingEnabled(denoiseMode == DenoiseMode.Final)
     if accumulationFrames > 1 then renderer.setAccumulationFrames(accumulationFrames)
+    applyAmbient(renderer, ambient)
+
+  protected def ambientFor(configs: SceneConverter.SceneConfigs): Option[Ambient] = configs.ambient
+
+  // A frame's denoising: an engine with a command-line override applies it to every frame.
+  protected def denoiseModeFor(configs: SceneConverter.SceneConfigs): DenoiseMode =
+    configs.denoiseMode
+
+  protected def applyAmbient(renderer: OptiXRenderer, model: Option[Ambient]): Unit =
+    model.foreach(a => renderer.setAmbient(AmbientMapping.toModel(a)))
 
   // Override in concrete engines that need auto-adjustment (e.g. InteractiveEngine)
   protected def computeEffectiveMaxInstances(builder: SceneBuilder, specs: List[ObjectSpec]): Int =
@@ -78,18 +95,64 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
   // Must be provided by concrete engine — where texture assets live
   protected def textureDir: String
 
-  /** Refuses a scene over `ResourceLimits`' scene-wide budget before any mesh is allocated, on
-    * every build path -- start, reload, preview, animation (review 2026-10-14, menger#80/#107).
-    * Caustics are left out: the validator checks them from the DSL scene. */
+  // Triangles of the scene on the GPU: set when a build succeeds, zero when the scene is cleared
+  // or a build fails. The next check counts them as free, since a rebuild clears them first
+  // (menger#179).
+  private val residentTriangles = AtomicLong(0L)
+
+  /** The device's free memory; None until the renderer exists, or when the query fails.
+    * Overridable so a test can play a GPU of any size. */
+  protected def freeGpuMemoryBytes: Option[Long] = rendererWrapper.freeGpuMemoryBytes
+
+  protected def firstRenderPending: Boolean = !rendererWrapper.hasRendered
+
+  protected def maxHeapBytes: Long = Runtime.getRuntime.maxMemory
+
+  private def gpuMemory: Option[VramBudget.GpuMemory] =
+    freeGpuMemoryBytes.map(VramBudget.GpuMemory(_, residentTriangles.get, firstRenderPending))
+
+  /** Refuses a scene over the scene-wide budget before any mesh is allocated, on every build
+    * path -- start, reload, preview, animation (review 2026-10-14, menger#80/#107). The triangle
+    * budget is the smaller of what the free GPU memory takes and what the JVM heap takes
+    * (menger#179), the fixed `ResourceLimits.sceneMaxTriangles` where the GPU memory cannot be
+    * read; the other budgets are `ResourceLimits`'. Caustics are left out: the validator checks
+    * them from the DSL scene. A pure query: building a scene goes through [[building]]. */
   protected def withinBudget(specs: List[ObjectSpec]): Try[Unit] =
-    SceneCost.check(SceneCost.estimate(specs, accumulationFrames, SceneCost.CausticsLoad.None))
-      .left.map(IllegalArgumentException(_)).toTry
+    estimateWithinBudget(specs).map(_ => ())
+
+  /** [[withinBudget]], with the estimate the scene was passed on. */
+  protected def estimateWithinBudget(specs: List[ObjectSpec]): Try[SceneCost.Estimate] =
+    val budget = TriangleBudget.resolve(gpuMemory, maxHeapBytes)
+    val estimate =
+      SceneCost.estimate(specs, accumulationFrames, SceneCost.CausticsLoad.None, budget.triangles)
+    val origin = if estimate.triangles > budget.triangles && budget.origin.nonEmpty
+      then s" [${budget.origin}]" else ""
+    SceneCost.check(estimate)
+      .left.map(problem => IllegalArgumentException(problem + origin))
+      .map(_ => estimate)
+      .toTry
+
+  /** Checks the scene against the budget, then runs `build`: a build that succeeds leaves the
+    * scene's triangles on the GPU, a failed one leaves none (it clears the old scene first). */
+  protected def building(specs: List[ObjectSpec])(build: => Try[Unit]): Try[Unit] =
+    estimateWithinBudget(specs).flatMap(recordingResident(_)(build))
+
+  /** Runs `build` of a scene already checked as `estimate`, and records what is resident. */
+  protected def recordingResident(estimate: SceneCost.Estimate)(build: => Try[Unit]): Try[Unit] =
+    val built = Try(build).flatten
+    residentTriangles.set(if built.isSuccess then estimate.triangles else 0L)
+    built
+
+  /** Removes every instance; what the scene held on the GPU counts as free from here on. */
+  protected def clearScene(renderer: OptiXRenderer): Unit =
+    renderer.clearAllInstances()
+    residentTriangles.set(0L)
 
   protected def buildSceneFromSpecs(
     specs: List[ObjectSpec],
     renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
-    withinBudget(specs).flatMap(_ => buildSpecsWithinBudget(specs, renderer))
+    building(specs)(buildSpecsWithinBudget(specs, renderer))
 
   private def buildSpecsWithinBudget(
     specs: List[ObjectSpec],
@@ -127,7 +190,7 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     renderer: io.github.lene.optix.OptiXRenderer
   ): Try[Unit] =
     val specs = configs.scene.objectSpecs.getOrElse(List.empty)
-    withinBudget(specs).flatMap(_ => buildConfigSpecsWithinBudget(specs, renderer))
+    building(specs)(buildConfigSpecsWithinBudget(specs, renderer))
 
   private def buildConfigSpecsWithinBudget(
     specs: List[ObjectSpec],
@@ -157,8 +220,14 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
     specs: List[ObjectSpec],
     renderer: io.github.lene.optix.OptiXRenderer
   ): Unit =
-    withinBudget(specs).get // before clearing, so a refused scene leaves the old one standing
-    renderer.clearAllInstances()
+    // checked before clearing, so a refused scene leaves the old one standing
+    building(specs)(Try(rebuildGeometryChecked(specs, renderer))).get
+
+  private def rebuildGeometryChecked(
+    specs: List[ObjectSpec],
+    renderer: io.github.lene.optix.OptiXRenderer
+  ): Unit =
+    clearScene(renderer)
     RenderModeSelector.classify(specs) match
       case _ if SceneGroups.hasMixedEdge4D(specs) =>
         buildMixedSceneObjects(specs, renderer)
@@ -205,6 +274,7 @@ abstract class BaseEngine(maxInstances: Int)(using protected val profilingConfig
   override def dispose(): Unit =
     renderResources.dispose()
     rendererWrapper.dispose()
+    residentTriangles.set(0L)
   override def pause(): Unit  = {}
   override def resume(): Unit = {}
 

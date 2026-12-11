@@ -39,7 +39,6 @@ object EnvMapVideoSponge:
       ),
       objects = List(
         TesseractSponge(
-          spongeType = SurfaceSubdividing,
           level      = level,
           // Chrome, not Gold: Gold's blue component is 0, so it reflects the video's pure-blue
           // frame as black (usability review 2026-09, session 2, F54).

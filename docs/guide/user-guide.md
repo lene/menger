@@ -24,7 +24,7 @@ sbt "run --objects type=sphere"
 ./menger-app-0.9.1/bin/menger-app --objects type=sphere
 
 # Examples
-sbt "run --objects type=sponge-volume:level=2"                  # Level 2 Menger sponge
+sbt "run --objects type=sponge:level=2"                  # Level 2 Menger sponge
 sbt "run --objects type=sphere --width 1920 --height 1080"      # HD window
 sbt "run --scene glass-sphere"                                  # Built-in DSL scene
 sbt "run --objects type=sphere:material=glass --headless --save-name sphere.png"  # Render to file, no window
@@ -73,22 +73,41 @@ Common `--objects` keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB`, `material=PRESE
 
 ```bash
 --objects type=sphere:ior=1.5:size=1.5
---objects type=sponge-surface:level=3:material=gold --objects type=sphere:pos=2,0,0
+--objects type=sponge:level=3:material=gold --objects type=sphere:pos=2,0,0
 ```
 
 #### 4D Objects
 
-4D objects (`tesseract`, `tesseract-sponge-volume`, `tesseract-sponge-surface`, the regular
+4D objects (`tesseract`, `tesseract-sponge`, the regular
 4-polytopes, …) are projected into 3D. Rotation and projection are set **per object** in the
 `--objects` spec:
 
 ```bash
 --objects type=tesseract:rot-xw=30:rot-yw=45     # Rotation in the XW / YW / ZW planes (degrees)
 --objects type=tesseract:eye-w=4:screen-w=2      # 4D projection eye / screen distance
+--objects type=tesseract:scale=1,1,1,0.5         # Per-axis scale after size: w at half depth
 ```
+
+`scale=a,b,c,d` is four factors >= 0 (default `1,1,1,1`); `scale=1,1,1,0` flattens a tesseract
+to a cube, and animating the last factor from 0 to 1 grows the tesseract out of it. It replaces
+the old `w-scale=` key, which is rejected.
 
 The global flags `--rot-x-w`, `--rot-y-w`, `--rot-z-w` (or the shorthand `--rotation-4d XW,YW,ZW`)
 and `--rot-x`, `--rot-y`, `--rot-z` add a rotation to **every** object on top of its own.
+
+The command line stays 4D. Rotating a 4D object in 5D to 8D (`ProjectionSpec`) is DSL only:
+see [the DSL reference](dsl-reference.md) and the `TesseractToPenteract` example. The window's
+Shift+drag rotation and the Shift+scroll eye change do not apply to such an object.
+
+The cube of 4 to 8 dimensions (tesseract, penteract, hexeract, ...) is DSL only too:
+`Hypercube(dimension = N)`, with film faces and one tube per edge like the tesseract, seen
+through a `ProjectionSpec` of at least N dimensions. See [the DSL reference](dsl-reference.md)
+and the `HexeractTurning` example. Its `scale` extrudes it along the newest axis: the
+`PenteractFold` example unfolds a penteract out of a tesseract.
+
+The Menger sponge of 4 to 8 dimensions is DSL only as well: `HypercubeSponge(dimension = N,
+level, maxCentreCoordinates = k)`, with fractional levels like the 4D sponges. The highest level falls with the dimension, as the number of faces
+grows steeply. See [the DSL reference](dsl-reference.md) and the `PenteractSpongeBreath` example.
 
 #### Removed flags
 
@@ -112,7 +131,6 @@ sample count for the interactive window's back buffer (headless renders always u
                              # Types: directional:x,y,z[:i[:c]], point:x,y,z[:i[:c]],
                              #        area:px,py,pz:nx,ny,nz:radius[:samples[:i[:c[:shape]]]]
                              # directional x,y,z = direction the light travels
---shadows                    # Enable shadow rays
 
 # Quality
 --antialiasing               # Enable recursive adaptive antialiasing
@@ -120,16 +138,17 @@ sample count for the interactive window's back buffer (headless renders always u
 --aa-threshold <float>       # AA edge threshold (0.0-1.0, default: 0.1)
 --max-ray-depth <int>        # Bounce / refraction recursion depth (1..5, default: 5)
 --allow-uniform-render       # Disable the failed-render diagnostic (see "Render health checks")
---denoise                    # Apply OptiX AI denoiser to accumulated frame before tone mapping
+--denoise                    # Apply OptiX AI denoiser to the accumulated frame (it sees tone-mapped values)
 --no-denoise                 # Force denoising off, even if a DSL scene enables it
 --accumulation-frames <int>  # Temporal accumulation count (default: 1, >=1). >1 averages N frames
+--ambient <spec>             # Ambient fill: constant | occlusion[:samples[:radius]] (see "Ambient light")
 
 # Scene
 --plane <spec>               # Ground plane, e.g. y:-2 (no plane unless given)
 --plane-color <spec>         # Plane color (solid: RRGGBB, checkered: RRGGBB:RRGGBB)
 --plane-material <name>      # Plane material preset (chrome, gold, glass, …)
---transparent-shadows        # Colored shadow tinting through transparent objects (needs --shadows;
-                             # DSL scenes default to Auto, see Transparent Shadows)
+--transparent-shadows        # Colored shadow tinting through transparent objects (--caustics
+                             # turns it on; DSL scenes default to Auto, see Transparent Shadows)
 --env-map <file.hdr>         # HDR equirectangular environment map (image-based lighting)
 --fog density=D:color=r,g,b  # Depth-cue fog
 --texture-dir <dir>          # Base directory for texture= files
@@ -197,12 +216,12 @@ caustics, many AA/accumulation passes).
 sbt "run --objects 'type=sphere:ior=1.5:size=1.5'"
 
 # High-quality Menger sponge with shadows and antialiasing on a checkered floor
-sbt "run --objects 'type=sponge-surface:level=2' \
-    --shadows --antialiasing --plane y:-2 --plane-color ffffff:808080"
+sbt "run --objects 'type=sponge:level=2' \
+    --antialiasing --plane y:-2 --plane-color ffffff:808080"
 
 # Same, rendered straight to a file on a machine without a display
 __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a ./menger-app-0.9.1/bin/menger-app \
-    --objects 'type=sponge-surface:level=2' --shadows --antialiasing --plane y:-2 \
+    --objects 'type=sponge:level=2' --antialiasing --plane y:-2 \
     --headless --save-name sponge.png
 ```
 
@@ -292,6 +311,15 @@ clear-colour smoke test). For the broader debugging method, use the
 - Supports all material properties and 3D rotation
 - Example: `sbt "run --objects 'type=cone:size=1.0:material=chrome'"`
 
+**Cylinder** (`--objects 'type=cylinder'`) — *Sprint 38*
+- Analytical capped cylinder (IS program — no triangle mesh)
+- Centred on `pos`, `size` high along +Y, radius `size / 2` by default; `p0=x,y,z` and
+  `p1=x,y,z` together (centres of the end caps) and `radius=R` place it explicitly
+- Opaque materials only: a transparent material renders opaque, one with an IOR above 1.05
+  (e.g. glass, plastic) receives no caustic; no image textures or texture maps. Procedural
+  textures work; the object-local one follows `pos`/`size`, not `p0`/`p1`
+- Example: `sbt "run --objects 'type=cylinder:p0=0,-0.1,0:p1=0,0,0:radius=1.5:material=matte'"`
+
 **Cube** (`--objects 'type=cube'`)
 - Triangle mesh cube
 - Supports textures and all materials
@@ -327,18 +355,16 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 
 #### Menger Sponges
 
-**Surface Subdivision** (`--objects 'type=sponge-surface:level=L'`)
-- Generates only the outer surface
-- Computational complexity: O(12^n)
-- Higher detail, suitable for levels 0-6
-- No internal faces (efficient for ray tracing)
-- Example: `sbt "run --objects 'type=sponge-surface:level=3'"`
+The surface-subdivision sponge `sponge-surface` (and its alias `sponge-2`) was removed in 0.10.0:
+it lacked part of the sponge's surface (AD-38). Using it fails with a message naming
+`sponge`. The type `sponge-volume` was renamed to `sponge` in the same release (it is not an
+alias: using the old name fails with a message naming `sponge`).
 
-**Volume Subdivision** (`--objects 'type=sponge-volume:level=L'`; `type=cube-sponge`, built from instanced cubes, is deprecated and will be removed, menger#76)
+**Mesh sponge** (`--objects 'type=sponge:level=L'`; `type=cube-sponge`, built from instanced cubes, is deprecated and will be removed, menger#76)
 - Builds one triangle mesh of the 20^n sub-cubes on the CPU, without the faces between touching cubes
-- Computational complexity: O(20^n); levels up to 5 (level 5: 13.1M triangles, about 10 s to build)
+- Computational complexity: O(20^n); levels up to 5 (level 5: 13.1M triangles, built in under a second, about 1 GB of heap)
 - For higher levels use `sponge-recursive-ias` (1 to 13)
-- Example: `sbt "run --objects 'type=sponge-volume:level=3'"`
+- Example: `sbt "run --objects 'type=sponge:level=3'"`
 
 **Recursive IAS** (`--objects 'type=sponge-recursive-ias'`, OptiX only)
 - One unit-cube GAS reused at every level via N nested instance acceleration
@@ -349,9 +375,8 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 - Example: `sbt "run --objects 'type=sponge-recursive-ias:level=6'"`
 
 **Which to use?**
-- **Surface subdivision**: Better for low to medium levels (0-4), more geometric detail
-- **Volume subdivision**: Better for high levels (5+), faster with IAS optimization
-- **Recursive IAS**: Use for very deep levels (6+) where the explicit volume mesh
+- **Mesh sponge**: The mesh sponge, up to level 5
+- **Recursive IAS**: Use for very deep levels (6+) where the explicit mesh
   no longer fits in VRAM; renders the same shape with constant per-level memory
 
 ### 4D Objects
@@ -364,18 +389,18 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 - Projected to 3D using 4D→3D perspective projection
 - Example: `sbt "run --objects 'type=tesseract:rot-xw=30:rot-yw=45'"`
 
-**Tesseract Sponge Volume** (`--objects 'type=tesseract-sponge-volume:level=L'`, level required)
+**Tesseract Sponge** (`--objects 'type=tesseract-sponge:level=L'`, level required)
 - 4D Menger sponge (48 tesseracts per iteration)
 - Hausdorff dimension ≈ 3.524
-- Example: `sbt "run --objects 'type=tesseract-sponge-volume:level=2'"`
+- Example: `sbt "run --objects 'type=tesseract-sponge:level=2'"`
 
-**Tesseract Sponge Surface** (`--objects 'type=tesseract-sponge-surface:level=L'`, level required)
-- Alternative generation (16 faces per face)
-- More efficient: O(16^n) vs O(48^n)
-- Example: `sbt "run --objects 'type=tesseract-sponge-surface:level=2'"`
+- Draws each square of the boundary once, where the boundary of the sponge bends; levels up to 3
+  fit the scene's triangle budget (level 3: 835,584 faces)
 
-The older type names `tesseract-sponge` and `tesseract-sponge-2` are still accepted as
-aliases for the volume and surface variants.
+The surface variant `tesseract-sponge-surface` (and its alias `tesseract-sponge-2`) was removed
+in 0.10.0 (AD-38); using it fails with a message naming `tesseract-sponge`. The type was named
+`tesseract-sponge-volume` before; that name is no alias, it fails with a message naming
+`tesseract-sponge`.
 
 #### Regular 4-Polychora — *Sprint 19.2*
 
@@ -474,7 +499,7 @@ in Sprint 26 — there is no longer a CPU rendering mode to select.
 
 What this means in practice:
 
-- **Setup time** — `tesseract-sponge-volume level=2` builds in ≈130ms (the removed CPU
+- **Setup time** — `tesseract-sponge level=2` builds in ≈130ms (the removed CPU
   path took ≈4s); larger levels scale better.
 - **Animation** — when an animation only changes 4D rotation
   (`--animate` with `rot-x-w`/`rot-y-w`/`rot-z-w`), the engine refits the
@@ -499,13 +524,13 @@ All sponge types support fractional recursion levels (e.g., `level=1.5`), which 
 **Examples:**
 ```bash
 # Halfway between level 1 and level 2
-sbt "run --objects 'type=sponge-volume:level=1.5'"
+sbt "run --objects 'type=sponge:level=1.5'"
 
 # Quarter of the way from level 2 to level 3
-sbt "run --objects 'type=sponge-surface:level=2.25'"
+sbt "run --objects 'type=sponge:level=2.25'"
 
 # Almost fully level 3
-sbt "run --objects 'type=sponge-volume:level=2.95'"
+sbt "run --objects 'type=sponge:level=2.95'"
 ```
 
 **Use cases:**
@@ -923,6 +948,15 @@ OptiX mode supports up to 8 light sources. Use the `--light` flag (repeatable):
   - `samples` — shadow rays per light (default 4; more = softer but slower)
 - Example: `--light area:0,4,0:0,-1,0:1.5:8`  (disk above, facing down, 8 samples)
 
+**Sun** (DSL `Sun`, menger#158)
+- A distant disk-shaped key light given by the direction it travels and its apparent diameter
+  (the real sun: 0.53 degrees); an area light underneath, so shadows get a penumbra and, as the
+  scene's first light, the sun emits the caustic photons (only the first light does)
+- DSL only: `Sun(direction, diameterDegrees, distance, color, intensity)`; `intensity` means the
+  same as for a directional light, at the origin; `distance` (default 1000) sets how uniform it is across the scene (details: DSL
+  reference, Lights)
+- Example: `--scene examples.dsl.SunKeyLight`
+
 **Light Parameters:**
 
 ```bash
@@ -944,8 +978,8 @@ OptiX mode supports up to 8 light sources. Use the `--light` flag (repeatable):
 # Area light with 8 shadow samples for softer penumbra
 --light area:0,4,0:0,-1,0:1.5:8
 
-# Combine area light with shadows for soft shadow rendering
---shadows --light area:0,4,0:0,-1,0:2.0:8
+# Shadows are always on, so the area light gives soft shadows
+--light area:0,4,0:0,-1,0:2.0:8
 ```
 
 #### Multi-Light Setup
@@ -960,11 +994,11 @@ sbt "run --objects 'type=sphere' \
 
 #### Shadows
 
-Enable shadow rays for realistic shadows:
+Shadows are always on: there is no option to enable or disable them. A light casts a shadow
+onto a surface it falls on, so add a floor to see one:
 
 ```bash
-sbt "run --objects 'type=sphere' \
-    --shadows \
+sbt "run --objects 'type=sphere' --plane y:-2 \
     --light directional:1,-1,1"
 ```
 
@@ -985,11 +1019,13 @@ casts an opaque gray shadow proportional to its alpha.
 ```bash
 sbt "run \
     --objects 'type=sphere:color=#FF000066:ior=1.5' \
-    --shadows --transparent-shadows \
+    --transparent-shadows \
     --light directional:1,-1,1"
 ```
 
-Caustics (`--caustics`, or `Caustics` in a DSL scene) turn transparent shadows on in any case.
+Caustics (`--caustics`, or `Caustics` in a DSL scene) turn transparent shadows on in any case,
+but the first light's shadow under a refractive object (IOR above 1.05) is opaque: the caustic
+photons carry the light that passes through it.
 
 **How it works:** The shadow ray attenuates each RGB channel of the light by the object's
 Beer-Lambert absorption, as camera rays do, and by the Fresnel reflection at its surfaces. A red
@@ -1172,7 +1208,7 @@ sampled by the miss shader when a ray escapes the scene, replacing the solid bac
 DSL:
 ```scala
 Scene(
-  objects = List(TesseractSponge(SurfaceSubdividing, level = 2f, material = Some(Material.Glass))),
+  objects = List(TesseractSponge(level = 2f, material = Some(Material.Glass))),
   envMap  = Some("cliffside_2k.hdr"),         // resolved relative to --texture-dir
   toneMapping = ToneMapping.Reinhard(exposure = 1.2f),
   lights  = List(Directional(direction = (1f, -1f, -1f), intensity = 1.5f))
@@ -1189,6 +1225,146 @@ menger-app --scene examples.dsl.FractalWithHDR \
 For animated scenes the env map is loaded once from the first frame's `Scene` and held for
 the full animation — it does not change frame to frame.
 
+**Kiara 2 Sunrise (the Sprint 38 scene's HDRI):** Poly Haven's
+[Kiara 2 Sunrise](https://polyhaven.com/a/kiara_2_sunrise) (CC0, Greg Zaal) is too big to
+commit (1K 1.5 MB, 4K 26 MB, 8K 102 MB), so it is fetched on demand into the gitignored
+`assets/hdri/` of the menger checkout. Run both commands from the menger repository's root (the
+`--texture-dir` path is relative to the working directory; `<scene>` is any scene, e.g.
+`examples.dsl.EnvMapDemo`):
+```bash
+scripts/fetch-kiara-hdri.sh 4k      # or 1k, 8k; default 4k
+menger-app --scene <scene> --texture-dir assets/hdri --env-map kiara_2_sunrise_4k.hdr
+```
+The script verifies the download against a pinned SHA-256, exits non-zero on any mismatch or
+failed download and then leaves no file behind (a corrupt copy is removed too); with a verified
+file already there it downloads nothing. Source, licence and hashes: `PROVENANCE.yaml`.
+
+**Kiara 4 Mid-Morning (the dimension ladder's HDRI):** Poly Haven's
+[Kiara 4 Mid-Morning](https://polyhaven.com/a/kiara_4_mid-morning) (CC0, Greg Zaal, 8K 102 MB;
+4K is 26 MB) is fetched the same way, by naming the map as the second argument:
+`scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning`.
+
+#### Finding the sun in an HDRI
+
+The scene's caustics come only from scene lights: the environment map emits no photons. To get
+a shadow and a caustic that agree with the sun in the sky, a `Sun` light has to stand where the
+HDRI shows its sun, with its colour and size. `menger.tools.HdriSun` reads that off an
+equirectangular Radiance `.hdr` and needs no GPU:
+```bash
+sbt "mengerApp/runMain menger.tools.HdriSun assets/hdri/kiara_2_sunrise_4k.hdr"
+```
+It prints the sun's direction (towards the sun, in the background's convention), its position
+in the map, elevation, angular diameter, colour, its share of the sky's light, and a ready
+`Sun(...)` line to paste into a scene (first in `lights` for caustics). For Kiara 2 Sunrise 4K:
+```
+direction to the sun (background convention): (0.742, 0.072, 0.666)
+elevation: 4.1 degrees
+diameter: 0.53 degrees (29 pixels at 10 % of the peak luminance or more)
+colour: (1.000, 0.864, 0.402)
+share of the sky's light: 63 % (a hand-written Sun under IBL counts it twice, once as sky and once as the light; `Sun.fromEnvMap` avoids that)
+Sun(Vec3(-0.7423f, -0.0722f, -0.6662f), diameterDegrees = 0.53f, color = Color(1.00f, 0.86f, 0.40f))
+```
+Use the 4K or larger file: at 1K the sun spans too few pixels (about 0.8 degrees). A file that
+is not a Radiance `-Y h +X w` RGBE image, is truncated or has no sun exits non-zero with a
+message naming the file and the problem.
+
+How it finds the sun, so that you can judge a result:
+- Directions use the background's mapping: u = 0.5 + atan2(z, x) / 2pi, v = 0.5 - asin(y) / pi,
+  +Y up, top row first, because that is what the camera sees. The printed `Sun.direction` is the
+  opposite, the direction the light travels, as for `Directional`.
+- The sun is the region of pixels at 10 % of the peak luminance or more that is connected to the
+  peak (also across the left/right seam of the map). A region wider than 10 degrees is not a sun
+  (overcast sky, flat image): the tool reports "no sun found".
+- Its direction is the mean of the pixels' directions weighted by luminance times solid angle
+  (the rows near the poles are smaller), its diameter that of a disk with the region's solid
+  angle, its colour the solid-angle weighted mean RGB scaled so that the largest channel is 1.
+- The share of the sky's light is the region's luminance times solid angle over the whole
+  sphere's. With `ibl` on, a `Sun` made from these values counts the sun twice, as sky and as
+  `Sun`: use `Sun.fromEnvMap`, which also leaves the map's sun out of the IBL (see
+  *Image-Based Lighting*). It measures the sun differently from this tool (the luminance
+  centroid of the brightest 0.01 % of the texels and the irradiance of the cone around it,
+  rather than a region at 10 % of the peak), so the two can differ a little; on Kiara 4
+  Mid-Morning 4K they agree on direction and colour to about 0.01.
+- IBL lights from the azimuth the background shows (optix-jni 0.5.3, optix-jni#112), so the
+  `Sun` and the sky agree.
+
+---
+
+### The dimension ladder -- *Sprint 38*
+
+`examples.dsl.ladder.DimensionLadder` (menger#160) is a looping animation of a metal cube on a plinth,
+lit by the Kiara 4 Mid-Morning sky and its sun (`Sun.fromEnvMap`: physical lighting, ACES tone
+mapping, a plinth of albedo 0.28). The cube breathes into a Menger sponge and back, folds
+out into 4D, breathes again as a 4D sponge, folds into 5D, and so on up to the top dimension; it
+then descends to the cube along another path, so that the last frame equals the first
+(`scene(0) == scene(T)`). During a breath the material goes from metal to glass and back. Above
+3D the breath is a sponge (`HypercubeSponge`) at the deepest level the triangle budget
+allows (an interim choice: 3 in 4D, 2 in 5D and 6D). The scene renders with accumulation 16 and without adaptive antialiasing, which is far
+too slow on glass sponges; accumulation averages sampling noise but does not smooth edges.
+
+The object rests on the plinth: its height follows the object shown, at its bounding radius (the
+farthest any turned point of it can be from its centre) plus a small clearance, so it grows and
+shrinks upwards with each fold and collapse instead of floating at the height of the biggest
+object. Because that radius holds for every turn, a turned object can still hover a little above
+the plinth. The camera fits itself: it looks from the far side of the sun, 8 degrees above the
+horizon, aims between the object and the plinth's top, and backs off as far as the object's top,
+the plinth's front edge and the plinth's width need.
+
+**The canonical render is 1920x1080, and the scene is framed for 16:9.** The renderer's field of
+view is fixed at 45 degrees horizontally, so a 16:9 frame is the least tall; a 4:3 render has more
+vertical room, and a render taller than 16:9 shows more sky and ground around the same picture.
+
+It needs the Kiara 4 Mid-Morning HDRI in 8K (see *HDR Environment Maps* above):
+`scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning`.
+
+The ladder lives in the package `examples.dsl.ladder` and is loaded by name only (`--scene
+examples.dsl.ladder.DimensionLadder`, not by file path); it is not part of the scene agent's
+corpus. Its timeline is `Choreography`, its plinth and camera are `Stage`, and everything an
+experiment may vary (materials, edge radius, film ramp, lights, env map, IBL, caustics, render
+settings, breath depths) is a `Look`. The scene is not configurable from the command line. A
+variant is an object in `examples.dsl.ladder.variants` that calls `DimensionLadder.sceneAt` with
+a changed look, and is loaded by its own name after `sbt mengerApp/stage`:
+
+```scala
+package examples.dsl.ladder.variants
+
+import examples.dsl.ladder.{DimensionLadder, Look}
+import menger.dsl.Material
+
+object ChromeLadder:
+  def scene(t: Float) = DimensionLadder.sceneAt(t, look = Look.default.copy(metal = Material.Chrome))
+```
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `cycleSeconds` | 180 | length of the loop, derived: the ascent at 36/19 s per weight unit (hold 2, fold 6, solidify 2, unsolidify 2, breath 4 per level; 76 units for top 6 at the default depths) plus a 36 s descent. A render may use another length; the timeline scales to it |
+| `topDimension` | 6 | the highest dimension reached, 4 to 8 |
+| `tint` | pale blue-grey | the metal's colour |
+| `breathDepth(n)` | 5 in 3D, then 4, 3, 2 in 4D, 5D, 6D, 1 above | the deepest sponge level of the breath in dimension n, 3 to 8; these defaults are capped by `ResourceLimits.ndSpongeLevel`, so a smaller triangle budget lowers them |
+
+One frame at a moment of the loop:
+```bash
+menger-app --scene examples.dsl.ladder.DimensionLadder --t 72 --width 1920 --height 1080 \
+  --save-name ladder.png
+```
+Run it from the menger repository's root: the scene names the HDRI as `assets/hdri/...`.
+
+The whole cycle: `scripts/render-cycle.sh` renders it in chunks of 60 frames and encodes the
+video. Frame `g` is at `t = g / fps`, so the last frame is one frame short of the cycle (the
+cycle's end is the first frame again). Run it from the menger repository's root:
+```bash
+scripts/render-cycle.sh menger-app/target/universal/stage/bin/menger-app \
+  examples.dsl.ladder.DimensionLadder --seconds 180 --out out/ladder --video ladder.mp4
+```
+`--seconds` is the scene's `cycleSeconds` (180 here; `DimensionLadder.cycleSeconds`). It resumes: a rerun skips every chunk whose frames exist, so an interrupted run (Ctrl-C) or a
+stopped one continues where it left off. It stops with exit status 1 on the first bad chunk (the
+app failed, logged an `ERROR`, or wrote too few frames), names the frame range and the log, and
+keeps the partial output in `out/ladder/work/` for inspection; it never deletes a rendered frame.
+The frames are `out/ladder/frames/f_%05d.png`, the logs `out/ladder/logs/`. `--fps` (default 30)
+and `--chunk` (default 60) change the frame rate and the chunk size; without `--video` it prints
+the ffmpeg command. The built-in video export (`--video` of the app) writes 24 frames per second
+for now (menger#181), which is why the frames are encoded with ffmpeg.
+
 ---
 
 ### 360 Video Backgrounds -- *Sprint 27*
@@ -1201,7 +1377,6 @@ so the clip must be a 2:1 equirectangular 360-degree video.
 Scene(
   objects = List(
     TesseractSponge(
-      SurfaceSubdividing,
       level = 2f,
       material = Some(Material.Glass)
     )
@@ -1267,6 +1442,47 @@ Scene(
 
 Without `ibl`, the env map is background only (Sprint 22 behaviour, backward-compatible).
 
+**Lighting under IBL is physical** (optix-jni 0.5.3): a matte surface of albedo `a` returns
+`a * E / pi`, `E` being the map's irradiance, so under a uniform sky of radiance `L` it is as
+bright as the background it faces. There is no constant ambient fill and no 0.7 blend factor on
+lights, IBL and highlights: a surface neither the environment nor a light reaches is black, and
+**the ambient setting has no effect** (neither the 0.3 fill nor `RenderSettings.ambient` /
+`--ambient` from menger#175). A directional light keeps its convention, `intensity * cos`, and
+agrees with the map's own sun when `intensity = E_sun / pi`. With `ibl` off, or without a loaded
+map, lighting is the 0.3 ambient fill plus 0.7 times the direct light, as before.
+
+An env map with a sun lights the scene twice if the scene also has a light for that sun. Take the
+sun from the map instead: `Sun.fromEnvMap("<map>.hdr")` makes the `Sun` of that map and, when the
+map is the scene's `envMap`, the renderer leaves the sun out of the map's lighting, so it counts
+once. `examples.dsl.envmap.SunFromEnvMap` is a scene that does so.
+
+#### Ambient light
+
+Without image-based lighting, every surface gets an ambient fill (with `ibl` on there is none, see
+above). By default it is weighted by ambient occlusion (the share of
+the hemisphere above the surface that is open sky), so the holes of a sponge and the contact line
+under an object are darker than an open face. `--ambient` chooses the model:
+
+```
+--ambient constant                    # the same everywhere: holes as bright as faces, no noise
+--ambient occlusion                   # occlusion, 16 samples, unlimited radius (the default)
+--ambient occlusion:64                # 64 samples per surface point (1-64)
+--ambient occlusion:16:0.5            # only occluders within 0.5 world units darken
+--ambient occlusion:16:inf            # radius inf = unlimited
+```
+
+In a DSL scene: `RenderSettings(ambient = Some(Ambient.Occlusion(samples = 16, radius = 0.5f)))` or
+`Some(Ambient.Constant)`. An explicit `--ambient` overrides the scene's choice. Values out of range
+(samples outside 1-64, radius below 0.01) are rejected with a message naming the value and the range.
+
+Occlusion is estimated with random rays, so a single frame (no `--antialiasing`, no
+`--accumulation-frames`) shows grain next to objects. An unlimited radius is the grainiest setting,
+because an infinite floor covers half the sky of every vertical face; a finite radius darkens only
+nearby occluders and is smoother. More samples or accumulated frames also smooth it, at a cost
+per ray. The radius is in world units, so choose it relative to the objects: for objects of size 1,
+0.25 to 0.5 keeps the dark holes and the contact line under an object and drops the far, noisy
+shadow of the floor.
+
 #### Noise Reduction via Accumulation
 
 IBL with `samples=1` produces stochastic noise. Average multiple renders for a cleaner result:
@@ -1330,8 +1546,13 @@ toneMapping = ToneMapping.Reinhard(exposure = 1.2f)
 toneMapping = ToneMapping.ACES(exposure = 0.9f)
 ```
 
-Tone mapping is applied to the HDR env map sample before writing to the output buffer.
-Non-HDR scene colors (already in [0,1]) are minimally affected by Reinhard at exposure 1.0.
+Tone mapping covers the whole image: a lit surface, the env map background and a caustic are
+each mapped once, where their radiance becomes a display value (optix-jni 0.5.3; before it only
+the background and caustics were). A reflection or refraction carries the mapped colour of what
+it saw. The frame is therefore mapped before it is accumulated and denoised: the denoiser sees
+tone-mapped values, and the final pass only converts them to bytes. With `ToneMapping.None` the
+radiance is clamped to [0,1] and renders are as they were. Non-HDR scene colors (already in
+[0,1]) are minimally affected by Reinhard at exposure 1.0.
 
 ---
 

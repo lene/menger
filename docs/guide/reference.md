@@ -78,8 +78,8 @@ with `Error: SceneConfig must provide objectSpecs`.
                                area:px,py,pz:nx,ny,nz:radius[:samples[:intensity[:color[:shape]]]]
                                  (disk emitter → soft shadows)
                              Color: hex (ffffff) or R,G,B; skip intensity with "::"
---shadows                    Enable shadow rays
---transparent-shadows        Colored shadows through transparent objects (requires --shadows;
+--transparent-shadows        Colored shadows through transparent objects (shadows themselves
+                             are always on, there is no option for them;
                              a DSL scene defaults to Auto: on for tinted or procedurally
                              coloured transparent objects; --caustics turns it on)
 ```
@@ -108,6 +108,8 @@ with `Error: SceneConfig must provide objectSpecs`.
 -n, --no-denoise             Force denoising off, even if a DSL scene enables it
     --nodenoise              Disable denoising (does not override DSL scenes)
     --accumulation-frames N  Average N frames to reduce noise (default: 1)
+    --ambient <spec>         Ambient fill: constant | occlusion[:samples[:radius]]
+                             (samples 1-64, radius >= 0.01 or inf; default occlusion:16:inf)
     --allow-uniform-render   Accept renders where ≥99% of pixels have the same colour
                              (otherwise reported as a failed render)
 ```
@@ -156,15 +158,21 @@ keys (`level=`, `color=`, `eye-w=`, `screen-w=`) instead.
 
 | Group | Types |
 |-------|-------|
-| Analytic primitives | `sphere`, `cone`, `plane` |
+| Analytic primitives | `sphere`, `cone`, `cylinder`, `plane` |
 | Meshes | `cube`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `parametric` |
 | Curves & L-systems | `curve`, `lsystem` |
-| 3D Menger sponges | `sponge-surface` (O(12ⁿ) faces), `sponge-volume` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
-| 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge-volume`, `tesseract-sponge-surface` |
+| 3D Menger sponges | `sponge` (O(20ⁿ) cubes), `cube-sponge` (instanced cubes, levels up to 3; deprecated, menger#76), `sponge-recursive-ias` (O(n·20) VRAM, integer levels 1-14) |
+| 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge` |
 | 4D IFS fractals | `menger4d`, `sierpinski4d`, `hexadecachoron4d` |
 
-Deprecated aliases still accepted: `sponge` → `sponge-volume`, `sponge-2` → `sponge-surface`,
-`tesseract-sponge` → `tesseract-sponge-volume`, `tesseract-sponge-2` → `tesseract-sponge-surface`.
+Renamed in 0.10.0 (AD-38): `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume`
+are `sponge`, `tesseract-sponge` and `n-sponge` now, there being only one kind of sponge left.
+The old names are not aliases: using one fails with a message naming the new name.
+
+Removed in 0.10.0 (the surface-subdivision sponges lacked part of the sponge's surface, AD-38;
+using one fails with a message naming the type to use): `sponge-surface` and `sponge-2` (use
+`sponge`), `tesseract-sponge-surface` and `tesseract-sponge-2` (use `tesseract-sponge`),
+`n-sponge-surface` (use `n-sponge`, DSL only).
 
 ### Object Keys
 
@@ -193,10 +201,11 @@ Unknown keys are rejected with an error. Colors are `#RRGGBB` or `#RRGGBBAA`
 | `procedural=NAME` | all | Procedural texture: value_noise, fbm, worley, gradient, wood, marble, layered_noise, xyz_rgb, heatmap, triplanar |
 | `proc-scale=S` | with `procedural` | Procedural noise scale (default 1.0) |
 | `eye-w=`, `screen-w=` | 4D types | 4D projection eye / screen distance (defaults 3.0 / 1.5; eye-w must exceed screen-w) |
-| `rot-xw=`, `rot-yw=`, `rot-zw=` | 4D types | Rotation in the XW / YW / ZW plane (defaults 15 / 10 / 0 degrees) |
+| `rot-xw=`, `rot-yw=`, `rot-zw=` | 4D types | Rotation in the XW / YW / ZW plane (defaults 15 / 10 / 0 degrees). The keys are 4D only: a 5D to 8D view (`ProjectionSpec`) is DSL only |
 | `edge-radius=`, `edge-material=`, `edge-color=`, `edge-emission=` | 4D types | Render the 4D edges as cylinders |
 | `dist-threshold=N` | `menger4d` | IFS distance threshold (integer, default 2) |
 | `apex=x,y,z`, `base=x,y,z`, `radius=R` | `cone` | Cone geometry |
+| `p0=x,y,z`, `p1=x,y,z`, `radius=R` | `cylinder` | Centres of the end caps (both or neither, finite, different) and the radius (positive, finite); default: centred on `pos`, `size` high along y, radius `size / 2`; `size` must be positive. Opaque materials only; an IOR above 1.05 receives no caustic |
 | `normal=x,y,z`, `distance=D`, `color2=#RRGGBB`, `checker-size=S` | `plane` object | Plane orientation, offset and checkerboard |
 | `control-points=x,y,z,x,y,z,...`, `radius=R` | `curve` | B-spline control points (flat list, multiple of 3) and tube radius |
 | `preset=NAME`, `angle=DEG`, `seed=N`, `dim=3\|4` | `lsystem` | Preset (tree, bush, fern3d, hilbert3d, kochisland, hilbert4d, tree4d), branch angle, random seed, 3D or 4D |
@@ -259,13 +268,12 @@ sbt test                                   # Run tests
 ./.git_hooks/pre-push                      # Full quality gate before pushing
 
 # BASIC RENDERS
-sbt "run --objects type=sponge-volume:level=2"     # Level 2 sponge
+sbt "run --objects type=sponge:level=2"            # Level 2 sponge
 sbt "run --objects type=sphere:ior=1.5"            # Glass sphere
 sbt "run --objects type=tesseract:rot-xw=30"       # Rotated tesseract
 
 # QUALITY IMPROVEMENTS
 --plane y:-2 --plane-color ffffff:808080   # Checkered floor
---shadows                                  # Add shadows
 --antialiasing                             # Smooth edges
 --accumulation-frames 8 --denoise          # Less noise
 

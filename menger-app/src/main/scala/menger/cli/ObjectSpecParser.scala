@@ -7,9 +7,11 @@ import scala.util.Try
 import com.typesafe.scalalogging.LazyLogging
 import menger.common.Color
 import menger.common.Material
+import menger.dsl.RemovedTypes
 import menger.dsl.ResourceLimits
 import menger.spec.ConeGeometry
 import menger.spec.CurveData
+import menger.spec.CylinderGeometry
 import menger.spec.Degrees
 import menger.spec.ObjectRotation
 import menger.spec.ObjectSpec
@@ -22,6 +24,8 @@ import menger.spec.TextureMaps
 /** Parses the `--object` flag, `type=TYPE:key=value:...`, into an [[ObjectSpec]] (the format and
   * its examples are documented on `ObjectSpec`). */
 object ObjectSpecParser extends LazyLogging:
+
+  private val RemovedWScaleKey = "w-scale"
 
   /**
    * Parse object specification from keyword=value format.
@@ -44,8 +48,11 @@ object ObjectSpecParser extends LazyLogging:
     *   rot-xw=DEGREES  - XW plane rotation angle (default: 15)
     *   rot-yw=DEGREES  - YW plane rotation angle (default: 10)
     *   rot-zw=DEGREES  - ZW plane rotation angle (default: 0)
-    *   w-scale=VALUE   - scales w before rotation, >= 0 (default: 1; 0 flattens to 3D)
     *
+   * 4D geometry keyword (the 4D polytopes and sponges):
+   *   scale=A,B,C,D   - per-axis scale after size, four factors >= 0 (default: 1,1,1,1;
+   *                     scale=1,1,1,0 flattens to 3D)
+   *
     * 3D rotation keywords (for all object types):
     *   rot-x=DEGREES  - X-axis rotation (default: 0)
     *   rot-y=DEGREES  - Y-axis rotation (default: 0)
@@ -60,16 +67,20 @@ object ObjectSpecParser extends LazyLogging:
    * Examples with edge rendering:
    *   type=tesseract:material=film:edge-material=film:edge-emission=3.0
    *   type=tesseract:material=glass:edge-color=#00FFFF:edge-emission=5.0:edge-radius=0.03
+   *
+   * Cylinder keywords (only for cylinder type; without them it is pos/size-derived):
+   *   p0=x,y,z / p1=x,y,z - centres of the end caps in world coordinates, both or neither
+   *   radius=VALUE        - cylinder radius (default: size / 2), positive and finite
    */
   private val ValidKeys: Set[String] = Set(
     "type", "pos", "size", "level", "color", "ior",
     "material", "roughness", "metallic", "specular",
     "emission", "film-thickness", "dispersion", "texture",
-    "eye-w", "screen-w", "rot-xw", "rot-yw", "rot-zw", "w-scale",
+    "eye-w", "screen-w", "rot-xw", "rot-yw", "rot-zw", "scale",
     "rot-x", "rot-y", "rot-z",
     "edge-radius", "edge-material", "edge-color",
     "edge-emission",
-    "apex", "base", "radius",
+    "apex", "base", "radius", "p0", "p1",
     "normal", "distance", "color2", "checker-size",
     "procedural", "proc-scale",
     "normal-map", "roughness-map", "metallic-map", "ao-map", "height-map",
@@ -101,9 +112,11 @@ object ObjectSpecParser extends LazyLogging:
       material <- parseMaterial(kvPairs, color, ior, dispersion)
       texture <- parseTexture(kvPairs)
       projection4D <- parse4DProjection(kvPairs, objType)
+      scale <- parseScale(kvPairs, objType)
       edgeParams <- parseEdgeParameters(kvPairs, objType)
       rotation <- parseRotation3DDeg(kvPairs)
-      coneGeom <- parseConeGeometry(kvPairs)
+      coneGeom <- parseConeGeometry(kvPairs, objType)
+      cylinderGeom <- parseCylinderGeometry(kvPairs, objType, size)
       planeGeom <- parsePlaneGeometry(kvPairs)
       procSpec <- parseProceduralSpec(kvPairs)
       _ <- validateSpongeLevel(objType, level)
@@ -131,11 +144,13 @@ object ObjectSpecParser extends LazyLogging:
       ior = ior,
       material = material,
       texture = texture,
-      projection4D = projection4D,
+      projection = projection4D,
+      scale = scale,
       edgeRadius = edgeParams._1,
       edgeMaterial = edgeParams._2,
       rotation = rotation,
       cone = coneGeom,
+      cylinder = cylinderGeom,
       plane = planeGeom,
       procedural = procSpec,
       textureMaps = texMaps,
@@ -163,7 +178,13 @@ object ObjectSpecParser extends LazyLogging:
     kvPairs: Map[String, String]
   ): Either[String, Unit] =
     val unknownKeys = kvPairs.keySet -- ValidKeys
-    if unknownKeys.nonEmpty then
+    if kvPairs.contains(RemovedWScaleKey) then
+      Left(
+        s"Unknown key '$RemovedWScaleKey': it was replaced by the per-axis scale=A,B,C,D, " +
+          s"e.g. scale=1,1,1,${kvPairs(RemovedWScaleKey)} for " +
+          s"$RemovedWScaleKey=${kvPairs(RemovedWScaleKey)}"
+      )
+    else if unknownKeys.nonEmpty then
       val sorted = unknownKeys.toList.sorted.mkString("', '")
       Left(
         s"Unknown key(s): '$sorted'. " +
@@ -177,10 +198,25 @@ object ObjectSpecParser extends LazyLogging:
       case Some(t) if t.toLowerCase == "parametric" =>
         Left("'parametric' objects can only be created via the Scala DSL, not the --object CLI flag. " +
           "See examples.dsl.ParametricScenes for usage examples.")
+      case Some(t) if ObjectType.isNCube(t) =>
+        Left("'n-cube' objects (the DSL's Hypercube) can only be created via the Scala DSL, " +
+          "not the --object CLI flag: the command line stays 4D (use type=tesseract). " +
+          "See examples.dsl.HexeractTurning and the Hypercube entry of " +
+          "docs/guide/dsl-reference.md.")
+      case Some(t) if ObjectType.isNdSponge(t) =>
+        Left(s"'$t' objects (the DSL's HypercubeSponge) can only be created via the Scala DSL, " +
+          "not the --object CLI flag: the command line stays 4D (use " +
+          "type=tesseract-sponge). See " +
+          "examples.dsl.PenteractSpongeBreath and the HypercubeSponge entry of " +
+          "docs/guide/dsl-reference.md.")
       case Some(t) if ObjectType.isValid(t) => Right(t.toLowerCase)
       case Some(t) =>
-        Left(s"Invalid object type: '$t'. Valid types: ${ObjectType.validTypesString}. " +
-          "Example: type=sphere or type=cube")
+        Left(RemovedTypes.forObjectType(t) match
+          case Some(removed) => s"Invalid object type: '$t'. $removed"
+          case None =>
+            s"Invalid object type: '$t'. Valid types: ${ObjectType.validTypesString}. " +
+              "Example: type=sphere or type=cube"
+        )
       case None =>
         Left("Missing required 'type' field. Add type=<object-type> to specification. " +
           s"Valid types: ${ObjectType.validTypesString}")
@@ -381,14 +417,27 @@ object ObjectSpecParser extends LazyLogging:
         rotXW <- parseFloatParam(kvPairs, "rot-xw", Projection4DSpec.DefaultRotXW.value, "XW rotation angle in degrees")
         rotYW <- parseFloatParam(kvPairs, "rot-yw", Projection4DSpec.DefaultRotYW.value, "YW rotation angle in degrees")
         rotZW <- parseFloatParam(kvPairs, "rot-zw", Projection4DSpec.DefaultRotZW.value, "ZW rotation angle in degrees")
-        wScale <- parseFloatParam(kvPairs, "w-scale", Projection4DSpec.DefaultWScale, "w scale >= 0")
         _ <- validate4DParams(eyeW, screenW)
-        _ <- Either.cond(wScale >= 0f, (), s"w-scale must be >= 0, got $wScale")
-      yield Some(Projection4DSpec(
-        eyeW, screenW, Degrees(rotXW), Degrees(rotYW), Degrees(rotZW), wScale
-      ))
+      yield Some(Projection4DSpec(eyeW, screenW, Degrees(rotXW), Degrees(rotYW), Degrees(rotZW)))
     else
       Right(None)
+
+  private def parseScale(
+    kvPairs: Map[String, String],
+    objType: String
+  ): Either[String, Option[IndexedSeq[Float]]] =
+    kvPairs.get("scale") match
+      case None => Right(None)
+      case Some(_) if !ObjectType.isProjected4D(objType) =>
+        Left(s"scale applies to the 4D polytopes and sponges only, not to $objType")
+      case Some(raw) =>
+        val factors = ObjectSpec.LegacyDimension
+        val invalid = s"Invalid scale '$raw': expected $factors comma-separated factors " +
+          ">= 0, e.g. scale=1,1,1,0.5"
+        Try(raw.split(",", -1).map(_.trim.toFloat).toIndexedSeq).toOption
+          .filter(f => f.size == factors && f.forall(x => x.isFinite && x >= 0f))
+          .map(ObjectSpec.nonIdentityScale)
+          .toRight(invalid)
 
   private def parseFloatParam(
     kvPairs: Map[String, String],
@@ -473,7 +522,7 @@ object ObjectSpecParser extends LazyLogging:
 
     if hasEdgeParams && !ObjectSpec.hasEdgeTubes(objType) then
       Left("Edge rendering parameters (edge-radius, edge-material, etc.) are only valid for " +
-        "4D projected types, a cube and a mesh sponge (sponge-volume, sponge-surface), " +
+        "4D projected types, a cube and a mesh sponge (sponge), " +
         s"not '$objType'")
     else if !hasEdgeParams then
       Right((None, None))
@@ -547,12 +596,49 @@ object ObjectSpecParser extends LazyLogging:
       Degrees(rotXDeg).toRadians, Degrees(rotYDeg).toRadians, Degrees(rotZDeg).toRadians
     )
 
-  private def parseConeGeometry(kvPairs: Map[String, String]): Either[String, ConeGeometry] =
+  // `radius` is the cone's base radius on a cone and the cylinder's radius on a cylinder.
+  private def parseConeGeometry(
+    kvPairs: Map[String, String],
+    objType: String
+  ): Either[String, ConeGeometry] =
     for
       apex <- parseVector3(kvPairs, "apex")
       base <- parseVector3(kvPairs, "base")
-      radius <- parseOptionalFloat(kvPairs, "radius", "cone base radius")
+      radius <- if objType == "cone" then parseOptionalFloat(kvPairs, "radius", "cone base radius")
+        else Right(None)
     yield ConeGeometry(apex, base, radius)
+
+  private def parseCylinderGeometry(
+    kvPairs: Map[String, String],
+    objType: String,
+    size: Float
+  ): Either[String, CylinderGeometry] =
+    if objType != "cylinder" then Right(CylinderGeometry())
+    else
+      for
+        p0 <- parseVector3(kvPairs, "p0")
+        p1 <- parseVector3(kvPairs, "p1")
+        radius <- parseOptionalFloat(kvPairs, "radius", "cylinder radius")
+        geometry = CylinderGeometry(p0, p1, radius)
+        _ <- validateCylinderGeometry(geometry, size)
+      yield geometry
+
+  private def validateCylinderGeometry(
+    geometry: CylinderGeometry,
+    size: Float
+  ): Either[String, Unit] =
+    def isFinite(p: (Float, Float, Float)) = p._1.isFinite && p._2.isFinite && p._3.isFinite
+    geometry match
+      case _ if !(size > 0f) => Left(s"Cylinder size must be positive, got $size")
+      case CylinderGeometry(_, _, Some(radius)) if !(radius > 0f && radius.isFinite) =>
+        Left(s"Cylinder radius must be positive and finite, got $radius")
+      case CylinderGeometry(p0, p1, _) if p0.isDefined != p1.isDefined =>
+        Left("Cylinder p0 and p1 go together: give both or neither")
+      case CylinderGeometry(Some(p0), Some(p1), _) if !isFinite(p0) || !isFinite(p1) =>
+        Left(s"Cylinder p0 and p1 must be finite, got p0 $p0, p1 $p1")
+      case CylinderGeometry(Some(p0), Some(p1), _) if p0 == p1 =>
+        Left(s"Cylinder p0 and p1 must differ, both are $p0")
+      case _ => Right(())
 
   private def parsePlaneGeometry(kvPairs: Map[String, String]): Either[String, PlaneGeometry] =
     for

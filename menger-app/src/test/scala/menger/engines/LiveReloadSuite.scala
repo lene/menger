@@ -22,13 +22,13 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
 
   given ProfilingConfig = ProfilingConfig.disabled
 
-  private val volume5 = ObjectSpec(objectType = "sponge-volume", level = Some(5f))
+  private val sponge5 = ObjectSpec(objectType = "sponge", level = Some(5f))
 
   "LiveReload.precheck" should "accept a scene the renderer can build" in:
     TestEngine().check(List(ObjectSpec("sphere"), ObjectSpec("cube"))).isSuccess shouldBe true
 
   it should "refuse a scene over the scene budget" in:
-    val result = TestEngine().check(List(volume5, volume5))
+    val result = TestEngine().check(List(sponge5, sponge5))
     result.failed.get.getMessage should include("scene over budget")
 
   // The F94 scene: edges of a level-3 tesseract sponge need more instances than the renderer has.
@@ -39,7 +39,7 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
 
   "BaseEngine.buildSceneFromConfigs" should "refuse an over-budget scene before the renderer" in:
     val renderer = mock[OptiXRenderer]
-    val result = TestEngine().build(configsFor(List(volume5, volume5)), renderer)
+    val result = TestEngine().build(configsFor(List(sponge5, sponge5)), renderer)
     result.failed.get.getMessage should include("scene over budget")
 
   "BuildPrecheck" should "find nothing in an empty scene" in:

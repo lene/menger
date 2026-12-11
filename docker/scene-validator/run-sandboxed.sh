@@ -10,6 +10,7 @@ set -euo pipefail
 usage() {
   cat >&2 <<'USAGE'
 Usage: run-sandboxed.sh <scene-file.scala> [--image <tag>] [--expect-dsl-revision <hex>]
+       run-sandboxed.sh --attest [--image <tag>]
 
 Runs `menger.tools.SceneValidator` against <scene-file.scala> inside the SA-AD-18 sandbox.
 
@@ -19,18 +20,25 @@ Runs `menger.tools.SceneValidator` against <scene-file.scala> inside the SA-AD-1
                      `menger.dsl-content-revision` label is <hex> (the manifest's contentRevision): the caller's DSL and
                      the image's must be the same build (usability review 2026-10, F99).
 
+--attest prints one JSON line saying how this script runs its container (sandbox, network,
+root file system, image, image digest) and starts nothing: the scene agent asserts it instead of
+trusting the script's name (menger-scene-agent#58; contracts/process-result.json, launcherAttestation).
+
 Prints SceneValidator's tagged JSON result (ok | compile-errors | lint-findings | refused) to
 stdout. Exit codes mirror the validator's own: 0 for `ok`, 1 for a scene defect
 (compile-errors/lint-findings), 2 for `refused` -- including a usage error, as the validator's
 own (contracts/process-result.json). A run killed by the wall-clock timeout below exits 124
 with no JSON -- callers should treat "no valid JSON on stdout" as its own failure mode, not
-just a non-zero exit.
+just a non-zero exit. The validator's own time limit (100 s) is below that one: a scene that
+keeps the validation from ending gets a `refused` result with exit 2, not a 124 (menger#137).
 USAGE
   refuse "run-sandboxed.sh: usage error (see stderr)"
 }
 
 # shellcheck source=refused-result.sh
 . "$(dirname "$(readlink -f "$0")")/refused-result.sh"   # refuse <message>: tagged JSON, exit 2
+# shellcheck source=attestation.sh
+. "$(dirname "$(readlink -f "$0")")/attestation.sh"      # containment_flags, attestation
 
 # Review round 1 findings, both fixed here: no resource/time bounds on the sandboxed process
 # (a pathological or adversarial generated scene could hang or exhaust the host), and the
@@ -57,6 +65,21 @@ MEMORY_LIMIT="${SCENE_VALIDATOR_MEMORY:-2g}"
 CPU_LIMIT="${SCENE_VALIDATOR_CPUS:-2}"
 PIDS_LIMIT="${SCENE_VALIDATOR_PIDS_LIMIT:-256}"
 
+containment_flags "$MEMORY_LIMIT" "$CPU_LIMIT" "$PIDS_LIMIT" rw,noexec,nosuid,size=256m
+IMAGE_TAG="menger-scene-validator:latest"
+
+# `--attest`: say how the container below is run (the very CONTAINMENT array), start nothing.
+if [ "${1:-}" = "--attest" ]; then
+  shift
+  case "$*" in
+    "") ;;
+    "--image "?*) IMAGE_TAG="$2" ;;
+    *) echo "--attest takes only --image <tag>" >&2; usage ;;
+  esac
+  attestation "$IMAGE_TAG" "${CONTAINMENT[@]}"
+  exit 0
+fi
+
 # Review round 2: `-h`/`--help` was handled in the option loop below, but never reached it --
 # the first positional was consumed as the scene file unconditionally, so `--help` reported
 # "Scene file not found: --help". Any leading flag is a usage error, not a filename.
@@ -67,7 +90,6 @@ case "$1" in
 esac
 
 SCENE_FILE="$1"; shift
-IMAGE_TAG="menger-scene-validator:latest"
 EXPECTED_DSL_REVISION=""
 
 while [ $# -gt 0 ]; do
@@ -105,6 +127,8 @@ case "$SCENE_FILE_ABS" in
 esac
 
 # --- Containment (SA-AD-18) -----------------------------------------------------------------
+# The flags below are spelled once, in attestation.sh's containment_flags (the CONTAINMENT array
+# the `docker run` gets and `--attest` reports); what each one is for:
 #   --pull never                        never implicitly fetch $IMAGE_TAG over the network if
 #                                        it's not already cached locally -- `docker run` alone
 #                                        would pull it via the *daemon's* own network access,
@@ -132,9 +156,13 @@ esac
 # client is backgrounded, and the trap kills the container itself.
 CONTAINER_NAME="menger-scene-validator-$$-$(date +%s)"
 
+# The validator's stdout is held back until it is checked (verify_single_result below).
+STDOUT_FILE="$(mktemp)"
+
 cleanup() {
   docker kill "$CONTAINER_NAME" >/dev/null 2>&1 || true
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+  rm -f "$STDOUT_FILE"
 }
 trap cleanup EXIT INT TERM
 
@@ -142,20 +170,41 @@ set +e
 timeout --signal=TERM --kill-after=10s "${TIMEOUT_SECONDS}s" \
   docker run --rm \
   --name "$CONTAINER_NAME" \
-  --pull never \
-  --network none \
-  --memory "$MEMORY_LIMIT" \
-  --cpus "$CPU_LIMIT" \
-  --pids-limit "$PIDS_LIMIT" \
-  --security-opt no-new-privileges \
-  --cap-drop ALL \
-  --read-only \
-  --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+  "${CONTAINMENT[@]}" \
   --mount "type=bind,source=$SCENE_FILE_ABS,target=/workspace/scene/$SCENE_BASENAME,readonly" \
   "$IMAGE_TAG" \
-  "/workspace/scene/$SCENE_BASENAME"
+  "/workspace/scene/$SCENE_BASENAME" > "$STDOUT_FILE"
 STATUS=$?
 set -e
+
+# menger#137: the verdict is the validator's one document and its exit code, in agreement. A scene
+# that gets a document onto the container's stdout by some other route (it runs next to the
+# validator) leaves two documents, or a tag the exit code contradicts, and that is `refused`,
+# never what the scene wrote. Only the validator's own exit codes are checked: a run killed from
+# outside (124, 137) has no result to hold to it.
+verify_single_result() {  # verify_single_result <stdout-file> <exit-status>: 0 if it holds
+  python3 - "$1" "$2" "$TAG_EXIT_CODES" <<'PY'
+import json, sys
+path, status, table = sys.argv[1], int(sys.argv[2]), dict(p.split(":") for p in sys.argv[3].split())
+limit = 16 * 1024 * 1024
+with open(path, encoding="utf-8", errors="replace") as f:
+    text = f.read(limit + 1)
+try:
+    document, end = json.JSONDecoder().raw_decode(text.lstrip())
+    ok = (len(text) <= limit and text.lstrip()[end:].strip() == "" and isinstance(document, dict)
+          and table.get(document.get("tag")) == str(status))
+except ValueError:
+    ok = False
+sys.exit(0 if ok else 1)
+PY
+}
+
+case "$STATUS" in
+  0|1|2)
+    verify_single_result "$STDOUT_FILE" "$STATUS" || \
+      refuse "the validator's output is not exactly one result document that agrees with its exit status $STATUS (the scene wrote to the validator's output?)" ;;
+esac
+cat "$STDOUT_FILE"
 
 # `timeout` reports 124 on expiry. cleanup() (via the EXIT trap) stops the container itself,
 # which is what the client being killed never did.

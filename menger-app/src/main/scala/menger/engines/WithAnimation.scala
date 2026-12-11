@@ -14,13 +14,13 @@ import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
+import menger.assets.AssetPaths
 import menger.common.CausticsConfig
 import menger.common.ImageSize
 import menger.common.RenderConfig
 import menger.config.PlaneConfig
 import menger.config.TAnimationConfig
 import menger.dsl.Scene
-import menger.engines.scene.AssetPaths
 import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
 import menger.engines.scene.TrackedMixed4D
@@ -63,6 +63,9 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   // The geometry the renderer holds, after a frame that built it successfully (menger#86).
   private val lastGeometry: AtomicReference[Option[FrameChange.Geometry]] =
     new AtomicReference(None)
+  // The sky the renderer holds: set again only when a builder's reinitialize dropped it or the
+  // scene's env map changed, not on every rebuild (an HDR is re-read from disk), menger#198.
+  private val appliedSky: AtomicReference[Option[IblSetup.Sky]] = new AtomicReference(None)
   private val videoTextureState: AtomicReference[Option[WithAnimation.VideoTextureState]] =
     new AtomicReference(None)
   private val envMapVideoState: AtomicReference[Option[WithAnimation.EnvMapVideoState]] =
@@ -88,7 +91,10 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     renderer.setCausticsConfig(firstFrameConfigs.caustics)
     configureOutputMode(renderer)
     PlaneConfigurer.configurePlanes(renderer, firstFrameConfigs.planes.toArray)
-    configureStaticEnvironmentMap(firstFrameConfigs, renderer)
+    // The static map first: an env-map video, set next, replaces it as the background.
+    appliedSky.set(IblSetup.applySky(
+      renderer, textureDir, firstFrameConfigs.envMap, None, 0f, appliedSky.get
+    ))
     configureEnvMapVideoForFrame(
       firstFrameConfigs,
       firstSpecs,
@@ -97,7 +103,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     ).recover { case e: Exception =>
       logger.error(s"Failed to load environment-map video: ${e.getMessage}", e)
     }
-    configureIBL(renderer, firstFrameConfigs)
+    IblSetup.applySceneIBL(renderer, firstFrameConfigs)
     GdxRuntime.setContinuousRendering(true)
 
   abstract override def render(): Unit =
@@ -118,10 +124,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
         case scala.util.Success(dslScene) =>
           val configs  = SceneConverter.convert(dslScene, causticsConfig)
           val renderer = rendererWrapper.renderer
-          configs.render.foreach(renderer.setRenderConfig)
-          renderer.setDenoisingEnabled(configs.denoiseMode == menger.dsl.DenoiseMode.Final)
-          if configs.accumulationFrames > 1 then
-            renderer.setAccumulationFrames(configs.accumulationFrames)
+          frameSettingsFor(configs).applyTo(renderer)
           // A frame with the geometry of the last one built (only the view moved) touches no
           // instance (menger#86); a frame that failed to build is never that base.
           val geometry = FrameChange.Geometry.of(configs)
@@ -153,6 +156,42 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     replaceVideoTextureState(None)
     replaceEnvMapVideoState(None)
     super.dispose()
+
+  private def frameSettingsFor(
+    configs: SceneConverter.SceneConfigs
+  ): ReinitRestore.FrameSettings =
+    ReinitRestore.FrameSettings(
+      configs.render.getOrElse(renderConfig),
+      denoiseModeFor(configs),
+      configs.accumulationFrames,
+      ambientFor(configs)
+    )
+
+  /** Runs `rebuild`, a build that may reinitialize the renderer (which drops the frame's
+    * settings, the caustics, the env map and the lighting, menger#198), then sets again what
+    * the reinitialize dropped. The capacity is read before the build: it is how the
+    * reinitialize is recognised. */
+  private[engines] def restoringAfter[A](
+    renderer: OptiXRenderer,
+    configs: SceneConverter.SceneConfigs,
+    newSpecs: List[ObjectSpec],
+    t: Float
+  )(rebuild: => A): A =
+    val capacityBefore = renderer.maxInstances
+    val result = rebuild
+    appliedSky.set(ReinitRestore.restore(
+      renderer, textureDir, configs, frameSettingsFor(configs), capacityBefore, appliedSky.get
+    ) { reinitialized =>
+      // The video's texture index belongs to the renderer that was recreated.
+      replaceEnvMapVideoState(
+        WithAnimation.envMapVideoStateAfter(envMapVideoState.get, reinitialized)
+      )
+      configureEnvMapVideoForFrame(configs, newSpecs, renderer, t).recover {
+        case e: Exception =>
+          logger.error(s"Failed to update environment-map video for t=$t: ${e.getMessage}", e)
+      }
+    })
+    result
 
   private def tryVideoFastPath(
     configs: SceneConverter.SceneConfigs,
@@ -229,27 +268,6 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   private def resolveVideoPath(path: String): Path =
     AssetPaths.resolveOrThrow(textureDir, path)
 
-  private def configureStaticEnvironmentMap(
-    configs: SceneConverter.SceneConfigs,
-    renderer: OptiXRenderer
-  ): Unit =
-    configs.envMap.foreach { path =>
-      TextureManager.uploadFile(renderer, textureDir, path) match
-        case Right(idx)   => renderer.setEnvironmentMap(idx)
-        case Left(reason) => logger.error(s"Failed to load environment map: $path: $reason")
-    }
-
-  private def configureIBL(
-    renderer: OptiXRenderer,
-    configs: SceneConverter.SceneConfigs
-  ): Unit =
-    if configs.iblEnabled || configs.envMapVideo.nonEmpty then
-      renderer.setIBL(
-        enabled  = configs.iblEnabled,
-        strength = configs.iblStrength,
-        samples  = configs.iblSamples,
-      )
-
   private def configureEnvMapVideoForFrame(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
@@ -319,7 +337,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     val frameData = state.source.frameAt(t, AnimationTimeRange(animConfig.startT, animConfig.endT))
     renderer.updateTexture(state.textureIndex, frameData, state.source.width, state.source.height)
     renderer.setEnvironmentMap(state.textureIndex)
-    configureIBL(renderer, configs)
+    IblSetup.applySceneIBL(renderer, configs)
 
   private def buildSceneTrackingVideoTextures(
     configs: SceneConverter.SceneConfigs,
@@ -444,15 +462,13 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       else tryAnim4DFastPath(newSpecs, renderer)
     if videoFastPathTaken || geometryFastPathTaken then true
     else
-      renderer.clearAllInstances()
-      val built = buildAnim4DTrackedOrFallback(configs, newSpecs, renderer)
-        .flatMap(_ => updateTrackedVideoTexturesForFrame(renderer, t))
-      built.failed.foreach(e =>
-        logger.error(FrameBuildFailure.message(s"frame $frame (t=$t)", e), e))
-      configureEnvMapVideoForFrame(configs, newSpecs, renderer, t).recover {
-        case e: Exception =>
-          logger.error(s"Failed to update environment-map video for t=$t: ${e.getMessage}", e)
-      }
+      val built = restoringAfter(renderer, configs, newSpecs, t):
+        clearScene(renderer)
+        val result = buildAnim4DTrackedOrFallback(configs, newSpecs, renderer)
+          .flatMap(_ => updateTrackedVideoTexturesForFrame(renderer, t))
+        result.failed.foreach(e =>
+          logger.error(FrameBuildFailure.message(s"frame $frame (t=$t)", e), e))
+        result
       // Planes are real IAS instances (Sprint 36 H3.1) — only re-add them when
       // clearAllInstances above actually ran; the fast paths leave existing
       // instances (including previously added planes) untouched.
@@ -504,7 +520,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   ): Try[Unit] =
     // The tracked 4D build does not pass through `buildSceneFromConfigs`, which checks the
     // budget, so it is checked here (menger#80).
-    withinBudget(newSpecs).flatMap(_ => buildAnim4DWithinBudget(configs, newSpecs, renderer))
+    building(newSpecs)(buildAnim4DWithinBudget(configs, newSpecs, renderer))
 
   private def buildAnim4DWithinBudget(
     configs: SceneConverter.SceneConfigs,
@@ -588,8 +604,8 @@ object WithAnimation:
 
     override def close(): Unit = loader.close()
 
-  /** Eligibility: every spec is a 4D-projected type (tesseract, tesseract-sponge,
-    * tesseract-sponge-2). Recursive-IAS sponges and non-4D meshes block the
+  /** Eligibility: every spec is a 4D-projected type (tesseract, tesseract-sponge).
+    * Recursive-IAS sponges and non-4D meshes block the
     * fast path because their slot mapping isn't 1:1. */
   def is4DOnlyTriangleMeshScene(specs: List[ObjectSpec]): Boolean =
     specs.nonEmpty && specs.forall(s =>
@@ -601,11 +617,20 @@ object WithAnimation:
   /** True iff the two spec lists have the same length and differ at most in
     * `Projection4DSpec`. Identical lists are true: a frame that changed nothing (the hold phase
     * of an animation) has nothing to update; it was rebuilt, 1.1 s for an edged sponge (session
-    * 6, menger#129). */
+    * 6, menger#129). A `ProjectionSpec` has no in-place update: a changed one is a rebuild
+    * (menger#162). */
   def specsDifferAtMostIn4DProjection(prev: List[ObjectSpec], next: List[ObjectSpec]): Boolean =
-    // A w-scale change is a different mesh, not a re-projection (menger#65).
+    // A scale change is a different mesh, not a re-projection (menger#65, #164).
     prev.length == next.length &&
-      prev.lazyZip(next).forall((a, b) => a.withoutView == b.withoutView)
+      prev.lazyZip(next).forall((a, b) =>
+        a == b || (a.isLegacyView && b.isLegacyView && a.withoutView == b.withoutView)
+      )
+
+  /** The env-map video's state after a frame's build: a reinitialize recreated the renderer, so
+    * the texture index the state holds names nothing, and the state is dropped, which uploads
+    * the video again into a live slot (menger#198). */
+  def envMapVideoStateAfter[S](state: Option[S], reinitialized: Boolean): Option[S] =
+    if reinitialized then None else state
 
   def specsCanReuseVideoTextureSlots(prev: List[ObjectSpec], next: List[ObjectSpec]): Boolean =
     prev == next && prev.exists(_.videoTexture.nonEmpty)

@@ -7,19 +7,17 @@ import menger.dsl._
 /**
  * Example: Menger Sponge types demonstration
  *
- * This demonstrates the three different sponge generation algorithms:
- * - VolumeFilling: Standard Menger sponge (removes cube volumes)
- * - SurfaceUnfolding: Surface-based sponge variation
+ * This demonstrates the two sponge types:
+ * - Mesh: Standard Menger sponge (removes cube volumes), here in chrome and glass
  * - CubeSponge: Cube-based sponge pattern
  *
- * Each sponge is shown with a different material to highlight their
- * distinct geometric properties. The scene uses fractional levels
- * to show intermediate subdivision states.
+ * Each sponge is shown with a different material to highlight how the
+ * materials look on the same geometry.
  *
  * Level interpretation:
  * - level = 0: Single cube
- * - level = 1: First subdivision (20 cubes for VolumeFilling)
- * - level = 2: Second subdivision (400 cubes for VolumeFilling)
+ * - level = 1: First subdivision (20 cubes for Mesh)
+ * - level = 2: Second subdivision (400 cubes for Mesh)
  * - level = 1.5: Interpolated between level 1 and 2
  *
  * Usage: --scene examples.dsl.SpongeShowcase
@@ -31,18 +29,18 @@ object SpongeShowcase:
       lookAt = (0f, 0f, 0f)
     ),
     objects = List(
-      // Left: VolumeFilling sponge with Chrome
+      // Left: Mesh sponge with Chrome
       Sponge(
         pos = (-3f, 0f, 0f),
-        spongeType = VolumeFilling,
+        spongeType = Mesh,
         level = 2f,
         material = Material.Chrome,
         size = 1.8f
       ),
-      // Center: SurfaceUnfolding sponge with Glass
+      // Center: Mesh sponge with Glass
       Sponge(
         pos = (0f, 0f, 0f),
-        spongeType = SurfaceUnfolding,
+        spongeType = Mesh,
         level = 2f,
         material = Material.Glass,
         size = 1.8f

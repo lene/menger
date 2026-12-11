@@ -10,21 +10,21 @@ import scala.util.Try
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.MeshSlot
-import menger.common.Const
 import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.config.CameraConfig
 import menger.config.EnvironmentConfig
 import menger.config.LevelConfig
 import menger.config.OptiXEngineConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.dsl.ResourceLimits
 import menger.engines.scene.InstanceId
 import menger.engines.scene.Instanced4DSceneBuilder
 import menger.engines.scene.SceneBuilder
+import menger.engines.scene.SceneCost
 import menger.engines.scene.TesseractEdgeSceneBuilder
-import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
 import menger.engines.scene.TriangleMeshSceneBuilder
 import menger.failure.Fail
@@ -38,13 +38,11 @@ import menger.input.Vector3Extensions.toGdxVector3
 import menger.input.Vector3Extensions.toVector3
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.RotationProjectionParameters
-import menger.objects.higher_d.TesseractSponge2Mesh
-import menger.objects.higher_d.TesseractSpongeMesh
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
 import menger.spec.Degrees
 import menger.spec.ObjectSpec
-import menger.spec.Projection4DSpec
+import menger.spec.ProjectionLike
 
 class InteractiveEngine(
   config: OptiXEngineConfig,
@@ -77,7 +75,8 @@ class InteractiveEngine(
     caustics: menger.common.CausticsConfig,
     sceneConfigurator: SceneConfigurator,
     denoiseMode: DenoiseMode,
-    accumulationFrames: Int
+    accumulationFrames: Int,
+    ambient: Option[Ambient]
   )
 
   private val reloadable: AtomicReference[ReloadableSceneState] = new AtomicReference(
@@ -89,7 +88,8 @@ class InteractiveEngine(
         camera.position, camera.lookAt, camera.up, config.environment.lights.toArray
       ),
       denoiseMode = config.denoiseMode,
-      accumulationFrames = config.accumulationFrames
+      accumulationFrames = config.accumulationFrames,
+      ambient = config.ambient
     )
   )
 
@@ -99,6 +99,7 @@ class InteractiveEngine(
   override protected def renderConfig: menger.common.RenderConfig = reloadable.get().renderConfig
   override protected def denoiseMode: DenoiseMode = reloadable.get().denoiseMode
   override protected def accumulationFrames: Int = reloadable.get().accumulationFrames
+  override protected def ambient: Option[Ambient] = reloadable.get().ambient
 
   // Required by TimeoutSupport trait
   override def timeout: Float = execution.timeout
@@ -182,9 +183,9 @@ class InteractiveEngine(
       s"Received rotation event: rotXW=${event.rotXW}, rotYW=${event.rotYW}, rotZW=${event.rotZW}"
     )
     if has4DObjects then
-      val updatedSpecs = currentObjectSpecs.get().map(_.map { spec =>
-        if TypeRegistry.is4DFastPathType(spec.objectType) then
-          val currentProj = spec.projection4D.getOrElse(Projection4DSpec.default)
+      val previousSpecs = currentObjectSpecs.get()
+      val updatedSpecs = previousSpecs.map(_.map { spec =>
+        Interactive4DOffset.rotate(spec) { currentProj =>
           // A rotation-only event has no eyeW and leaves it unchanged.
           val newEyeW = event.eyeW.fold(currentProj.eyeW) { _ =>
             (Projection(currentProj.eyeW, currentProj.screenW) + event.projection).eyeW
@@ -199,17 +200,18 @@ class InteractiveEngine(
             s"Updated 4D object: rotXW=${newProj.rotXW}, rotYW=${newProj.rotYW}, " +
             s"rotZW=${newProj.rotZW}, eyeW=${newProj.eyeW}"
           )
-          spec.copy(projection4D = Some(newProj))
-        else
-          spec
+          newProj
+        }
       })
       currentObjectSpecs.set(updatedSpecs)
       show4DState(updatedSpecs)
-      val _ = interactive4DOffset.updateAndGet(
-        _.plus(event.rotXW, event.rotYW, event.rotZW)
-      )
+      // The whole event: a Shift+scroll notch of eye-w is part of the offset too, or a live
+      // reload loses it (menger#139).
+      val _ = interactive4DOffset.updateAndGet(_.plus(event))
 
-      val fastPathTaken = updatedSpecs.exists(specs =>
+      // Nothing to move when no spec changed (every 4D object has a ProjectionSpec): not a
+      // rebuild of the CPU mesh for an unchanged view.
+      val fastPathTaken = updatedSpecs == previousSpecs || updatedSpecs.exists(specs =>
         tryRotation4DFastPath(specs, rendererWrapper.renderer) ||
         tryInstanced4DFastPath(specs, rendererWrapper.renderer) ||
         tryEdgeFastPath(specs, rendererWrapper.renderer)
@@ -288,24 +290,12 @@ class InteractiveEngine(
   // Level ceilings are ResourceLimits' single source (usability review 2026-09, T1#3); only
   // the triangle-count estimator (this engine's own slowness-warning heuristic) stays local.
   private val levelConfigs: Map[String, LevelConfig] = Map(
-    "sponge-volume"      -> LevelConfig(
-      ResourceLimits.volumeSpongeLevel.warnAt, ResourceLimits.volumeSpongeLevel.max,
-      menger.objects.SpongeByVolume.triangleCount),
-    "sponge-surface"     -> LevelConfig(
-      ResourceLimits.surfaceSpongeLevel.warnAt, ResourceLimits.surfaceSpongeLevel.max,
-      lvl => math.pow(Const.Engine.trianglesPerCube, lvl).toLong * 6 * 2),
-    "tesseract-sponge"        -> LevelConfig(
-      ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
-      TesseractSpongeMesh.estimatedTriangles),
-    "tesseract-sponge-volume" -> LevelConfig(
-      ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
-      TesseractSpongeMesh.estimatedTriangles),
-    "tesseract-sponge-2"       -> LevelConfig(
-      ResourceLimits.tesseractSpongeSurfaceLevel.warnAt, ResourceLimits.tesseractSpongeSurfaceLevel.max,
-      TesseractSponge2Mesh.estimatedTriangles),
-    "tesseract-sponge-surface" -> LevelConfig(
-      ResourceLimits.tesseractSpongeSurfaceLevel.warnAt, ResourceLimits.tesseractSpongeSurfaceLevel.max,
-      TesseractSponge2Mesh.estimatedTriangles),
+    "sponge"             -> LevelConfig(
+      ResourceLimits.spongeLevel.warnAt, ResourceLimits.spongeLevel.max,
+      menger.objects.SpongeMesh.triangleCount),
+    "tesseract-sponge"   -> LevelConfig(
+      ResourceLimits.tesseractSpongeLevel.warnAt, ResourceLimits.tesseractSpongeLevel.max,
+      SceneCost.tesseractSpongeTriangles),
   )
 
   private def warnIfHighLevel(spec: ObjectSpec): Unit =
@@ -319,7 +309,7 @@ class InteractiveEngine(
         // (review 2026-10-14, menger#107).
         require(level <= cfg.maxLevel,
           s"${spec.objectType} level $level exceeds hard maximum ${cfg.maxLevel} " +
-          s"(~${triangles / 1000}K triangles). Use the surface variant or lower the level."
+          s"(~${triangles / 1000}K triangles). Lower the level."
         )
       }
     }
@@ -361,19 +351,7 @@ class InteractiveEngine(
           PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
           sceneConfigurator.configureCamera(renderer)
           applyRendererState(renderer)
-          environment.envMap.foreach { path =>
-            TextureManager.uploadFile(renderer, config.execution.textureDir, path) match
-              case Right(idx)   => renderer.setEnvironmentMap(idx)
-              case Left(reason) => logger.error(s"Failed to load environment map: $path: $reason")
-          }
-          environment.envMapVideo.foreach { envMapVideo =>
-            TextureManager.loadInitialEnvMapVideo(
-              envMapVideo,
-              renderer,
-              config.execution.textureDir,
-              renderT
-            ).foreach(renderer.setEnvironmentMap)
-          }
+          applyEnvironmentMaps(renderer)
           if crossVisible.get then addCrossGeometry(renderer)
           finalizeCreate()
         }
@@ -407,6 +385,19 @@ class InteractiveEngine(
         strength = environment.iblStrength,
         samples  = environment.iblSamples
       )
+      IblSetup.applySunExclusion(renderer, environment.iblSunExclusion)
+
+  // The sky the renderer holds: set again only when a builder's reinitialize dropped it or the
+  // scene's env map changed, not on every rebuild (an HDR is re-read from disk).
+  private val appliedSky = new AtomicReference[Option[IblSetup.Sky]](None)
+
+  /** The sky: the env map and the env-map video. A builder's `renderer.reinitialize` drops it, and
+    * a live reload then rendered the scene without its sky (menger#139). */
+  private def applyEnvironmentMaps(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+    appliedSky.set(IblSetup.applySky(
+      renderer, config.execution.textureDir, environment.envMap, environment.envMapVideo, renderT,
+      appliedSky.get
+    ))
 
   private def addCrossGeometry(renderer: io.github.lene.optix.OptiXRenderer): Unit =
     val length    = config.cross.length
@@ -478,7 +469,7 @@ class InteractiveEngine(
     reloadable: ReloadableSceneState,
     specs: Option[List[ObjectSpec]],
     fileSpecs: List[ObjectSpec],
-    fileProjections: List[Option[Projection4DSpec]],
+    fileProjections: List[Option[ProjectionLike]],
     offset: Interactive4DOffset
   )
 
@@ -546,7 +537,8 @@ class InteractiveEngine(
         envMapVideo = prevEnvironment.envMapVideo,
         iblEnabled = configs.iblEnabled,
         iblStrength = configs.iblStrength,
-        iblSamples = configs.iblSamples
+        iblSamples = configs.iblSamples,
+        iblSunExclusion = configs.iblSunExclusion
       ),
       renderConfig = configs.render.getOrElse(reloadable.get().renderConfig),
       caustics = configs.caustics,
@@ -554,7 +546,8 @@ class InteractiveEngine(
         camera.position, camera.lookAt, camera.up, configs.lights.toArray
       ),
       denoiseMode = configs.denoiseMode,
-      accumulationFrames = configs.accumulationFrames
+      accumulationFrames = configs.accumulationFrames,
+      ambient = configs.ambient
     ))
     val fileSpecs = configs.scene.objectSpecs.getOrElse(List.empty)
     val specs = sceneSpecs(fileSpecs)
@@ -591,7 +584,7 @@ class InteractiveEngine(
     // This engine builds through its own 4D-tracking builders, not `buildSceneFromSpecs`, so
     // the scene budget is checked here too: an over-budget first scene opened the window and
     // ran it out of memory (found by the WP-F startup check, review 2026-10-14, menger#80).
-    withinBudget(specs).flatMap(_ => buildTrackedOrFallback(specs, renderer))
+    building(specs)(buildTrackedOrFallback(specs, renderer))
 
   private def buildTrackedOrFallback(
     specs: List[ObjectSpec],
@@ -691,7 +684,7 @@ class InteractiveEngine(
         logger.debug(
           s"Rebuilding scene with updated rotation; camera: eye=$savedEye, lookAt=$savedLookAt"
         )
-        val built = Try { renderer.clearAllInstances() }
+        val built = Try { clearScene(renderer) }
           .flatMap(_ => buildScene4DTrackedOrFallback(specs, renderer))
         built.fold(
           _ => scene4DCache.set(Scene4DCache.Empty),
@@ -700,6 +693,7 @@ class InteractiveEngine(
             // wiped them too, so they must be re-added on every rebuild, not just at create().
             PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
             applyRendererState(renderer)
+            applyEnvironmentMaps(renderer)
             if crossVisible.get then addCrossGeometry(renderer)
             cameraState.updateCamera(renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)
             logger.debug("Scene rebuild complete")

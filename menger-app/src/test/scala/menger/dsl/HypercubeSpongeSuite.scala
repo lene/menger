@@ -1,0 +1,115 @@
+package menger.dsl
+
+import menger.spec.ProjectionSpec
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+
+/** The DSL's nD Menger sponge (menger#166): dimension 4..8, k in 1..N-1, a level within the
+  * dimension's triangle budget, a view of at least N dimensions, and the spec the renderer gets. */
+class HypercubeSpongeSuite extends AnyFlatSpec with Matchers:
+
+  "HypercubeSponge" should "be constructible from its dimension and level" in:
+    val sponge = HypercubeSponge(5, 2f)
+    (sponge.dimension, sponge.level, sponge.maxCentreCoordinates) shouldBe ((5, 2f, 1))
+    sponge.pos shouldBe Vec3.Zero
+    sponge.size shouldBe 1.0f
+    sponge.projection shouldBe None
+
+  it should "become the n-sponge spec, with its dimension, k and default view" in:
+    val sponge = HypercubeSponge(6, 1f, maxCentreCoordinates = 4).toObjectSpec
+    (sponge.objectType, sponge.dimension, sponge.maxCentreCoordinates, sponge.level) shouldBe
+      (("n-sponge", Some(6), Some(4), Some(1f)))
+    sponge.projectionN shouldBe Some(ProjectionSpec(6))
+    HypercubeSponge(5, 2f).toObjectSpec.maxCentreCoordinates shouldBe Some(1)
+
+  it should "carry its own view, scale, size and material into the spec" in:
+    val view = ProjectionSpec(7)
+    val spec = HypercubeSponge(
+      5, 1f, projection = Some(view), size = 2f, material = Some(Material.Glass),
+      scale = Some(Scale.identity[5].withLast(0.5f)), pos = Vec3(1f, 2f, 3f)
+    ).toObjectSpec
+    spec.projectionN shouldBe Some(view)
+    spec.scale shouldBe Some(IndexedSeq(1f, 1f, 1f, 1f, 0.5f))
+    (spec.size, spec.x, spec.y, spec.z) shouldBe ((2f, 1f, 2f, 3f))
+    spec.material should not be empty
+
+  it should "accept every dimension from 4 to 8 at level 0" in:
+    (4 to 8).foreach(n => HypercubeSponge(n, 0f).toObjectSpec.dimension shouldBe Some(n))
+
+  it should "reject a dimension outside 4..8, naming the range" in:
+    Seq(-1, 0, 3, 9).foreach { n =>
+      val refusal = the[IllegalArgumentException] thrownBy HypercubeSponge(n, 0f)
+      refusal.getMessage should (include("HypercubeSponge.dimension") and include("4-8"))
+    }
+
+  it should "reject k of 0 or N, naming 1..N-1" in:
+    Seq((5, 0), (5, 5), (6, 6), (4, 4), (8, 0)).foreach { (n, k) =>
+      val refusal = the[IllegalArgumentException] thrownBy
+        HypercubeSponge(n, 0f, maxCentreCoordinates = k)
+      refusal.getMessage should include(s"1..${n - 1}")
+    }
+
+  it should "accept k from 1 to N-1" in:
+    (4 to 8).foreach { n =>
+      (1 until n).foreach(k =>
+        HypercubeSponge(n, 0f, maxCentreCoordinates = k).toObjectSpec
+          .maxCentreCoordinates shouldBe Some(k)
+      )
+    }
+
+  it should "accept the highest level of each dimension and refuse one more, naming the maximum" in:
+    (4 to 8).foreach { n =>
+      val max = ResourceLimits.ndSpongeLevel(n).max
+      HypercubeSponge(n, max.toFloat).level shouldBe max.toFloat
+      val refusal = the[IllegalArgumentException] thrownBy HypercubeSponge(n, max + 1f)
+      refusal.getMessage should (include(s"maximum $max") and include(s"dimension $n"))
+    }
+
+  it should "accept a fractional level up to the maximum" in:
+    HypercubeSponge(5, 1.4f).level shouldBe 1.4f
+    an[IllegalArgumentException] should be thrownBy HypercubeSponge(5, 2.1f)
+
+  it should "reject a negative level" in:
+    an[IllegalArgumentException] should be thrownBy HypercubeSponge(5, -0.5f)
+
+  it should "reject a projection of fewer dimensions than the sponge, naming both" in:
+    val refusal = the[IllegalArgumentException] thrownBy
+      HypercubeSponge(6, 1f, projection = Some(ProjectionSpec(5)))
+    refusal.getMessage should (include("6-dimensional") and include("dimension = 5"))
+
+  it should "accept a projection of the sponge's dimension or more" in:
+    HypercubeSponge(5, 1f, projection = Some(ProjectionSpec(5))).projection should
+      not be empty
+    HypercubeSponge(5, 1f, projection = Some(ProjectionSpec(8))).projection should
+      not be empty
+
+  it should "reject a Scale of another dimension, naming both" in:
+    val refusal = the[IllegalArgumentException] thrownBy
+      HypercubeSponge(6, 1f, scale = Some(Scale[5](1f, 1f, 1f, 1f, 0.5f)))
+    refusal.getMessage should (include("6") and include("5"))
+
+  it should "carry no scale for an identity Scale" in:
+    HypercubeSponge(5, 1f, scale = Some(Scale.identity[5])).toObjectSpec.scale shouldBe None
+
+  it should "validate positive size and non-negative ior" in:
+    an[IllegalArgumentException] should be thrownBy HypercubeSponge(5, 1f, size = 0f)
+    an[IllegalArgumentException] should be thrownBy HypercubeSponge(5, 1f, ior = -1f)
+
+  "The level limits" should "be the upper limits of each dimension at today's 16M budget" in:
+    // the bound is 80 * 112^L faces at N = 5; each level multiplies by 112, so the bound of two
+    // triangles per face stays within four budgets for L = 2 and not for L = 3
+    ResourceLimits.ndSpongeLevel(5).max shouldBe 2
+    ResourceLimits.ndSpongeLevel(8).max shouldBe 1
+
+  it should "never allow more levels in a higher dimension" in:
+    val maxima = (4 to 8).map(ResourceLimits.ndSpongeLevel(_).max)
+    maxima shouldBe maxima.sorted.reverse
+
+  it should "be bounded in the manifest by the loosest dimension" in:
+    FieldConstraints.fields(("HypercubeSponge", "level")).max shouldBe Some(
+      (4 to 8).map(ResourceLimits.ndSpongeLevel(_).max).max.toDouble
+    )
+    FieldConstraints.fields(("HypercubeSponge", "dimension")).admits(4d) shouldBe true
+    FieldConstraints.fields(("HypercubeSponge", "dimension")).admits(9d) shouldBe false
+    FieldConstraints.fields(("HypercubeSponge", "maxCentreCoordinates")).admits(7d) shouldBe true
+    FieldConstraints.fields(("HypercubeSponge", "maxCentreCoordinates")).admits(8d) shouldBe false

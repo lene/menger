@@ -15,6 +15,7 @@ import scala.util.Try
 import scala.util.control.NonFatal
 
 import com.typesafe.scalalogging.LazyLogging
+import menger.dsl.Ambient
 import menger.dsl.AreaLightShape
 import menger.dsl.AxisHelper
 import menger.dsl.Bezier
@@ -37,13 +38,15 @@ import menger.dsl.Scene
 import menger.dsl.SceneNode
 import menger.dsl.SceneObject
 import menger.dsl.SpongeType
-import menger.dsl.TesseractSpongeType
 import menger.dsl.Transform
 import menger.dsl.TransparentShadows
 import menger.dsl.Vec3
 import menger.failure.Fail
 import menger.scene.RestrictedClasspath
+import menger.spec.PlaneRotation
 import menger.spec.Projection4DSpec
+import menger.spec.ProjectionSpec
+import menger.spec.ProjectionStage
 import upickle.default.ReadWriter
 import upickle.default.write
 
@@ -88,13 +91,31 @@ object ManifestGenerator extends LazyLogging:
   //        a field may carry a `unit` (degrees or radians) read off its Scala type (menger#95),
   //        which replaces the prose of the "Units" convention. `Projection4DSpec` is a
   //        scene-composition type now, and `Caustics.alpha` is `radiusReduction`.
-  private[tools] val SchemaVersion = "2.0.0"
+  // 2.1.0: `ProjectionSpec`, `PlaneRotation` and `ProjectionStage` in the scene composition (the
+  //        nD view of a 4D object, menger#162); the 4D objects' `projection` is a
+  //        `ProjectionLike`, and snapshots carry `ndProjection`.
+  // 2.2.0: the `Hypercube` object (the n-cube of 4 to 8 dimensions, menger#163) and the `Sun`
+  //        light (menger#158) (additive).
+  // 3.0.0: `Projection4DSpec.wScale` removed; per-axis `scale` on the 4D objects and
+  //        `Hypercube`, breaking (menger#164).
+  // 3.1.0: `Sun.measuredFromEnvMap` and the `Sun.fromEnvMap` convention (additive,
+  //        menger-toplevel#115: the physical image-based lighting of optix-jni 0.5.3).
+  // 3.2.0: `RenderSettings.ambient` and the `Ambient` choice (`Constant`, `Occlusion` with its
+  //        `samples` and `radius` bounds) (additive, menger#175).
+  // 4.0.0: the surface-subdivision sponges are gone and the remaining sponge is named without
+  //        "volume" (lene/menger#202, AD-38), breaking: the object types `sponge-volume`,
+  //        `tesseract-sponge-volume` and `n-sponge-volume` are `sponge`, `tesseract-sponge` and
+  //        `n-sponge`; `SpongeType.VolumeFilling` is `SpongeType.Mesh` (so the `limitsBy`
+  //        value key of `Sponge.level`); `SurfaceUnfolding`, `SurfaceSubdividing`,
+  //        `VolumeRemoving`, the `TesseractSpongeType` and the `spongeType` argument of
+  //        `TesseractSponge` and `HypercubeSponge` are removed.
+  private[tools] val SchemaVersion = "4.0.0"
 
   // Toolchain version pins (Always rule: no sbt-buildinfo -- a hardcoded constant is enough).
   // Keep in sync with menger-app/build.sbt (scalaVersion), build.sbt (optixJniDependency),
   // and the architecture spine's Stack table (minimum driver version).
   private val ScalaVersionPin = "3.8.3"
-  private val OptixJniVersionPin = "0.5.0"
+  private val OptixJniVersionPin = "0.5.8"
   private val MinDriverVersion = "580.65"
 
   private val DefaultOutputPath = "target/dsl-manifest.json"
@@ -144,8 +165,8 @@ object ManifestGenerator extends LazyLogging:
   case class CompileSurfaceManifest(packages: List[String]) derives ReadWriter
 
   /** An enum's admissible values. Without these the manifest names a field's *type*
-    * (`spongeType : menger.dsl.TesseractSpongeType`) but never what may be written there, and
-    * for the mandatory-argument enums that makes the flagship 4D objects unconstructable from
+    * (`spongeType : menger.dsl.SpongeType`) but never what may be written there, and
+    * for the mandatory-argument enums that makes the objects unconstructable from
     * the manifest alone -- CAP-7's "absence is decidable" fails on the very capability the
     * MVP acceptance scene needs (review round 2). */
   case class EnumManifest(name: String, values: List[String]) derives ReadWriter
@@ -252,7 +273,7 @@ object ManifestGenerator extends LazyLogging:
       val (min, max) = DslSemantics.limitsOf(clazz.getSimpleName, p.getName)
       FieldManifest(
         p.getName,
-        p.getParameterizedType.getTypeName,
+        scaleTypesRendered(p.getParameterizedType.getTypeName),
         default,
         DslSemantics.descriptionOf(clazz.getSimpleName, p.getName),
         min,
@@ -267,6 +288,16 @@ object ManifestGenerator extends LazyLogging:
         FieldUnits.of(clazz.getSimpleName, p.getName)
       )
     }
+
+  // A `Scale[N]` has its singleton dimension erased by the JVM (`Vector$Scale<java.lang.Object>`),
+  // and a `Scale[?]` keeps its wildcard. The agent reads them as the DSL names them; the
+  // field's description says which N.
+  private val ErasedScale = "menger.common.Vector$Scale<java.lang.Object>"
+  private val WildcardScale = "menger.common.Vector$Scale<?>"
+
+  private def scaleTypesRendered(typeName: String): String =
+    typeName.replace(ErasedScale, "menger.common.Vector.Scale[N]")
+      .replace(WildcardScale, "menger.common.Vector.Scale[?]")
 
   private def typeManifestOf(clazz: Class[?]): TypeManifest =
     TypeManifest(clazz.getSimpleName, fieldsOf(clazz))
@@ -436,10 +467,10 @@ object ManifestGenerator extends LazyLogging:
           "SpongeType",
           sealedSubtypeNames[SpongeType].filterNot(DslSemantics.deprecatedEnumValues)
         ),
-        EnumManifest("TesseractSpongeType", sealedSubtypeNames[TesseractSpongeType]),
         EnumManifest("AreaLightShape", sealedSubtypeNames[AreaLightShape]),
         EnumManifest("DenoiseMode", sealedSubtypeNames[DenoiseMode]),
-        EnumManifest("TransparentShadows", sealedSubtypeNames[TransparentShadows])
+        EnumManifest("TransparentShadows", sealedSubtypeNames[TransparentShadows]),
+        EnumManifest("Ambient", sealedSubtypeNames[Ambient])
       ),
       // `dsl-surface.md`'s "Remaining surface": the scene-composition and environment types an
       // agent needs to assemble a scene at all. `Caustics` in particular is that document's
@@ -448,12 +479,16 @@ object ManifestGenerator extends LazyLogging:
       sceneComposition = List(
         typeManifestOf(classOf[Camera]),
         typeManifestOf(classOf[Projection4DSpec]),
+        typeManifestOf(classOf[ProjectionSpec]),
+        typeManifestOf(classOf[PlaneRotation]),
+        typeManifestOf(classOf[ProjectionStage]),
         typeManifestOf(classOf[Scene]),
         typeManifestOf(classOf[SceneNode]),
         typeManifestOf(classOf[Transform]),
         typeManifestOf(classOf[Caustics]),
         typeManifestOf(classOf[Fog]),
         typeManifestOf(classOf[IBL]),
+        typeManifestOf(classOf[Ambient.Occlusion]),
         typeManifestOf(classOf[Vec3])
       ),
       materials = zeroArgPresetNames(Material, classOf[Material]).map(materialManifestOf),

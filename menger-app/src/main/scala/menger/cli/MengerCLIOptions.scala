@@ -5,6 +5,7 @@ import scala.jdk.OptionConverters._
 
 import com.typesafe.scalalogging.LazyLogging
 import menger.cli.converters.ConverterUtils
+import menger.cli.converters.ambientConverter
 import menger.cli.converters.animationSpecificationSequenceConverter
 import menger.cli.converters.fogSpecConverter
 import menger.cli.converters.lightSpecConverter
@@ -19,6 +20,7 @@ import menger.common.RenderLimits
 import menger.common.Vector
 import menger.config.AnimationSpecificationSequence
 import menger.config.CrossConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
@@ -297,7 +299,8 @@ class MengerCLIOptions(arguments: Seq[String])
       "Common: pos=x,y,z, size=S, color=#RGB, ior=I, material=PRESET, texture=FILE, emission=E, film-thickness=NM. " +
       "3D sponge: level=L. " +
       "4D sponge: level=L (required). " +
-      "4D projection: rot-xw, rot-yw, rot-zw, eye-w, screen-w, w-scale. " +
+      "4D projection: rot-xw, rot-yw, rot-zw, eye-w, screen-w. " +
+      "4D scale: scale=A,B,C,D (four factors >= 0, after size). " +
       "4D edges: edge-radius=R, edge-material=PRESET, edge-color=#RGB, edge-emission=E"
   )(using objectSpecConverter)
 
@@ -320,15 +323,10 @@ class MengerCLIOptions(arguments: Seq[String])
     required = false, group = optixLightingGroup,
     descr = "Light source (repeatable, max 8). Types: directional:x,y,z[:intensity[:color]] (x,y,z is the direction the light travels, 0,-1,0 = straight down), point:x,y,z[:intensity[:color]], area:px,py,pz:nx,ny,nz:radius[:samples[:intensity[:color[:shape]]]] (disk emitter, soft shadows)"
   )(using lightSpecConverter)
-  val shadows: ScallopOption[Boolean] = opt[Boolean](
-    required = false, default = Some(true), group = optixLightingGroup,
-    descr = "Enable shadow rays for realistic shadows"
-  )
   val transparentShadows: ScallopOption[Boolean] = opt[Boolean](
     name = "transparent-shadows",
     required = false, default = Some(false), group = optixLightingGroup,
-    descr = "Enable colored light tinting through transparent/glass objects (requires --shadows; " +
-      "--caustics turns it on)"
+    descr = "Enable colored light tinting through transparent/glass objects (--caustics turns it on)"
   )
 
   // === OptiX Scene Options ===
@@ -410,6 +408,15 @@ class MengerCLIOptions(arguments: Seq[String])
       " >1 averages N frames for noise reduction.",
     validate = n => n >= 1 && n <= menger.dsl.ResourceLimits.renderAccumulationMax
   )
+  val ambient: ScallopOption[Ambient] = opt[Ambient](
+    name = "ambient", required = false, group = optixQualityGroup,
+    descr = "Ambient fill model: 'constant' or 'occlusion[:samples[:radius]]' (samples " +
+      s"1-${menger.dsl.ResourceLimits.ambientSamplesMax}, default 16; radius in world units >= " +
+      s"${menger.dsl.ResourceLimits.ambientRadiusMin} or 'inf' for unlimited, default inf). " +
+      "Overrides a scene's own choice. Without it a scene gets the renderer's default, " +
+      "occlusion:16:inf. A finite radius darkens only nearby occluders and is far less grainy " +
+      "than 'inf' without antialiasing or accumulation."
+  )(using ambientConverter)
   val allowUniformRender: ScallopOption[Boolean] = opt[Boolean](
     required = false, default = Some(false), group = optixQualityGroup,
     descr = "Allow renders where >=99% of pixels are the same colour (otherwise treated as a failure)"
@@ -446,7 +453,6 @@ class MengerCLIOptions(arguments: Seq[String])
 
   // Config accessors
   def renderConfig: RenderConfig = RenderConfig(
-    shadows = shadows(),
     // --caustics implies --transparent-shadows (decided by user 2026-10-23), as in a DSL scene.
     transparentShadows = transparentShadows() || caustics(),
     antialiasing = antialiasing(),
@@ -457,7 +463,6 @@ class MengerCLIOptions(arguments: Seq[String])
 
   /** A scene's render settings with each render flag given on the command line in its place. */
   def renderConfigOver(scene: RenderConfig): RenderConfig = scene.copy(
-    shadows = if shadows.isSupplied then shadows() else scene.shadows,
     transparentShadows =
       if transparentShadows.isSupplied then transparentShadows() else scene.transparentShadows,
     antialiasing = if antialiasing.isSupplied then antialiasing() else scene.antialiasing,
@@ -470,6 +475,9 @@ class MengerCLIOptions(arguments: Seq[String])
     if noDenoise() then DenoiseMode.Off
     else if denoise() then DenoiseMode.Final
     else DenoiseMode.Off
+
+  /** The scene's ambient model, replaced by `--ambient` when that was given. */
+  def ambientOver(scene: Option[Ambient]): Option[Ambient] = ambient.toOption.orElse(scene)
 
   def denoiseModeSupplied: Boolean = denoise.isSupplied || noDenoise.isSupplied
 

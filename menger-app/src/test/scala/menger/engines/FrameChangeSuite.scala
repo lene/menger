@@ -13,7 +13,7 @@ import org.scalatest.matchers.should.Matchers
 // menger#86: a frame whose objects did not change was rebuilt from scratch anyway.
 class FrameChangeSuite extends AnyFlatSpec with Matchers:
 
-  private val sponge = ObjectSpec("sponge-volume", level = Some(2f))
+  private val sponge = ObjectSpec("sponge", level = Some(2f))
   private def geometry(
     specs: List[ObjectSpec] = List(sponge),
     planes: List[PlaneConfig] = Nil,

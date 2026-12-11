@@ -30,7 +30,7 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
 
     manifest.schemaVersion should not be empty
     manifest.scalaVersion shouldBe "3.8.3"
-    manifest.optixJniVersion shouldBe "0.5.0"
+    manifest.optixJniVersion shouldBe "0.5.8"
     manifest.minDriverVersion shouldBe "580.65"
 
   // Usability review 2026-09 (F28): names, types and defaults alone left the scene agent
@@ -74,9 +74,9 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
   it should "carry min/max on every field DslSemantics.limitsOf knows about" in:
     val manifest = manifestFor(freshTempPath())
     val sponge = manifest.objects.find(_.name == "Sponge").get
-    // Without a literal spongeType, the smaller of the mesh sponges' maxima (VolumeFilling's).
+    // Without a literal spongeType, the smaller of the mesh sponges' maxima (Mesh's).
     sponge.fields.find(_.name == "level").get.max shouldBe Some(
-      menger.dsl.ResourceLimits.volumeSpongeLevel.max.toDouble
+      menger.dsl.ResourceLimits.spongeLevel.max.toDouble
     )
     val lsystem = manifest.objects.find(_.name == "LSystem").get
     lsystem.fields.find(_.name == "iterations").get.max shouldBe Some(
@@ -98,21 +98,18 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
       max = Some(menger.dsl.ResourceLimits.recursiveIasMaxLevel.toDouble),
       warnAt = None
     )
-    sponge.values("VolumeFilling").max shouldBe Some(
-      menger.dsl.ResourceLimits.volumeSpongeLevel.max.toDouble
+    sponge.values("Mesh").max shouldBe Some(
+      menger.dsl.ResourceLimits.spongeLevel.max.toDouble
     )
-    sponge.values("SurfaceUnfolding").max shouldBe Some(
-      menger.dsl.ResourceLimits.surfaceSpongeLevel.max.toDouble
-    )
+    sponge.values.keySet should not contain "SurfaceUnfolding"
     // Deprecated (menger#76): left out so the agent never chooses it.
     sponge.values.keySet should not contain "CubeSponge"
-    val tesseract = level("TesseractSponge").limitsBy.get
-    tesseract.values("VolumeRemoving").max shouldBe Some(
-      menger.dsl.ResourceLimits.tesseractSpongeVolumeLevel.max.toDouble
+    // the sponges of 4D and up have no spongeType any more: one limit, no limitsBy
+    level("TesseractSponge").limitsBy shouldBe None
+    level("TesseractSponge").max shouldBe Some(
+      menger.dsl.ResourceLimits.tesseractSpongeLevel.max.toDouble
     )
-    tesseract.values("SurfaceSubdividing").max shouldBe Some(
-      menger.dsl.ResourceLimits.tesseractSpongeSurfaceLevel.max.toDouble
-    )
+    level("HypercubeSponge").limitsBy shouldBe None
 
   it should "leave limitsBy empty for a field whose limits do not depend on another field" in:
     val manifest = manifestFor(freshTempPath())
@@ -164,31 +161,70 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     finally
       Files.deleteIfExists(blockingFile)
 
-  "The generated manifest" should "list exactly the 21 SceneObject case classes" in:
+  "The generated manifest" should "list exactly the 24 SceneObject case classes" in:
     val manifest = manifestFor(freshTempPath())
     manifest.objects.map(_.name).toSet shouldBe Set(
       "Sphere", "Cube", "Sponge", "Tesseract", "TesseractSponge",
       "PentachoronGasket", "ParametricSurface", "Curve", "LSystem",
       // the regular 4D polytopes, usability review 2026-09 (F17)
       "Pentachoron", "Hexadecachoron", "Icositetrachoron", "Hexacosichoron", "Hecatonicosachoron",
+      // the n-cube of dimension 4..8 (menger#163)
+      "Hypercube",
+      // the n-dimensional Menger sponge (menger#166)
+      "HypercubeSponge",
       // formerly command-line only (2026-10)
       "Tetrahedron", "Octahedron", "Dodecahedron", "Icosahedron", "Cone",
-      "Menger4D", "HexadecachoronGasket"
+      "Menger4D", "HexadecachoronGasket",
+      // menger#156
+      "Cylinder"
     )
-    manifest.objects should have size 21
+    manifest.objects should have size 24
 
-  // CAP-7 ("absence is decidable"): a field typed `menger.dsl.TesseractSpongeType` is
-  // unusable unless the manifest also says which values that type admits. These are mandatory
-  // constructor arguments, so without them the MVP acceptance scene's own flagship object
-  // cannot be constructed from the manifest alone (review round 2).
+  // menger#156: the agent learns the cylinder's end points, radius and opaque-only material
+  // from the manifest alone.
+  it should "describe the Cylinder's placement fields and opaque-only material" in:
+    val manifest = manifestFor(freshTempPath())
+    val cylinder = manifest.objects.find(_.name == "Cylinder").getOrElse(fail("no Cylinder"))
+    val fields = cylinder.fields.map(f => f.name -> f).toMap
+    for name <- List("p0", "p1", "radius", "size", "rotation", "material") do
+      withClue(name) { fields(name).description shouldBe defined }
+    fields("radius").description.get should include("size / 2")
+    fields("p0").description.get should include("both or neither")
+    fields("rotation").description.get should include("Ignored when `p0`/`p1` are given")
+    fields("material").description.get should include("opaque")
+    manifest.conventions.mkString("\n") should include(SceneValidator.OpaqueOnlyInvariant)
+
+  // CAP-7 ("absence is decidable"): a field typed `menger.dsl.SpongeType` is unusable unless
+  // the manifest also says which values that type admits. These are mandatory constructor
+  // arguments, so without them the object cannot be constructed from the manifest alone
+  // (review round 2).
   it should "enumerate the admissible values of every mandatory-argument enum" in:
     val manifest = manifestFor(freshTempPath())
     val enums = manifest.enums.map(e => e.name -> e.values).toMap
-    enums("TesseractSpongeType") should contain allOf ("VolumeRemoving", "SurfaceSubdividing")
-    enums("SpongeType") should contain allOf ("VolumeFilling", "SurfaceUnfolding", "RecursiveIAS")
+    enums.keySet should not contain "TesseractSpongeType" // removed, AD-38
+    enums("SpongeType") should contain allOf ("Mesh", "RecursiveIAS")
+    enums("SpongeType") should not contain "SurfaceUnfolding" // removed, AD-38
     enums("SpongeType") should not contain "CubeSponge" // deprecated, menger#76
     enums("AreaLightShape") should not be empty
     enums("DenoiseMode") should not be empty
+
+  // menger#164: the JVM erases a Scale's singleton dimension, so the manifest renders it as the
+  // DSL writes it.
+  it should "render the type of the per-axis scale fields" in:
+    val manifest = manifestFor(freshTempPath())
+    def scaleType(objectName: String): String =
+      manifest.objects.find(_.name == objectName).get.fields.find(_.name == "scale").get.`type`
+    scaleType("Tesseract") shouldBe "scala.Option<menger.common.Vector.Scale[N]>"
+    scaleType("Hypercube") shouldBe "scala.Option<menger.common.Vector.Scale[?]>"
+
+  // menger#166: a sponge has holes, so something inside it stays visible: the `holed` trait.
+  it should "mark HypercubeSponge as holed, like the other sponges" in:
+    val manifest = manifestFor(freshTempPath())
+    def traits(objectName: String): List[String] =
+      manifest.objects.find(_.name == objectName).get.traits
+    traits("HypercubeSponge") should contain("holed")
+    traits("TesseractSponge") should contain("holed")
+    traits("Hypercube") should not contain "holed"
 
   it should "carry the scene-composition types an agent needs to assemble a scene" in:
     val manifest = manifestFor(freshTempPath())
@@ -202,9 +238,9 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     )
     manifest.materials should have size 12
 
-  it should "list exactly the 3 Light case classes" in:
+  it should "list exactly the 4 Light case classes" in:
     val manifest = manifestFor(freshTempPath())
-    manifest.lights.map(_.name).toSet shouldBe Set("Directional", "Point", "AreaLight")
+    manifest.lights.map(_.name).toSet shouldBe Set("Directional", "Point", "AreaLight", "Sun")
 
   it should "list Placement's mode functions" in:
     val manifest = manifestFor(freshTempPath())
@@ -228,8 +264,8 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     val manifest = manifestFor(freshTempPath())
     manifest.renderSettings.name shouldBe "RenderSettings"
     manifest.renderSettings.fields.map(_.name) shouldBe List(
-      "shadows", "transparentShadows", "antialiasing", "aaMaxDepth",
-      "aaThreshold", "maxRayDepth", "accumulation", "denoise"
+      "transparentShadows", "antialiasing", "aaMaxDepth",
+      "aaThreshold", "maxRayDepth", "accumulation", "denoise", "ambient"
     )
     manifest.renderSettingsPresets.toSet shouldBe Set("Default", "HighQuality")
 
@@ -281,14 +317,10 @@ class ManifestGeneratorSuite extends AnyFlatSpec with Matchers:
     val manifest = manifestFor(freshTempPath())
     def level(typeName: String) =
       manifest.objects.find(_.name == typeName).get.fields.find(_.name == "level").get
-    level("Sponge").warnAt shouldBe Some(math.min(
-      menger.dsl.ResourceLimits.volumeSpongeLevel.warnAt,
-      menger.dsl.ResourceLimits.surfaceSpongeLevel.warnAt
-    ).toDouble)
-    level("TesseractSponge").warnAt shouldBe Some(math.min(
-      menger.dsl.ResourceLimits.tesseractSpongeVolumeLevel.warnAt,
-      menger.dsl.ResourceLimits.tesseractSpongeSurfaceLevel.warnAt
-    ).toDouble)
+    level("Sponge").warnAt shouldBe
+      Some(menger.dsl.ResourceLimits.spongeLevel.warnAt.toDouble)
+    level("TesseractSponge").warnAt shouldBe
+      Some(menger.dsl.ResourceLimits.tesseractSpongeLevel.warnAt.toDouble)
     manifest.objects.find(_.name == "Sphere").get.fields.find(_.name == "size").get
       .warnAt shouldBe None
 

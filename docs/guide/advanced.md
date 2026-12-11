@@ -48,21 +48,21 @@ Note the spelling: inside `--animate` the 4D planes are written `rot-x-w`; insid
 **Simple Rotation:**
 ```bash
 # Rotate a level-2 sponge 360° around Y over 36 frames
-sbt "run --objects type=sponge-volume:level=2 --save-name frame%03d.png \
+sbt "run --objects type=sponge:level=2 --save-name frame%03d.png \
     --animate frames=36:rot-y=0-360"
 ```
 
 **Level Animation:**
 ```bash
 # Animate from level 0 to level 3 over 30 frames (fractional levels in between)
-sbt "run --objects type=sponge-surface:level=0 --save-name level%03d.png \
+sbt "run --objects type=sponge:level=0 --save-name level%03d.png \
     --animate frames=30:level=0-3"
 ```
 
 **Combined Parameters:**
 ```bash
 # Grow the level while rotating
-sbt "run --objects type=sponge-volume:level=0 --save-name combined%03d.png \
+sbt "run --objects type=sponge:level=0 --save-name combined%03d.png \
     --animate frames=20:level=0-2:rot-y=0-90"
 ```
 
@@ -216,7 +216,7 @@ Controls: **Left/Right** step `t` by one frame, **Shift+Left/Right** take larger
 #### Included Animated Examples
 
 - **OrbitingSphere** — Chrome sphere orbiting the origin in the XZ plane. `t` maps to angle (radians); use `t` from 0 to 2π for a full orbit.
-- **PulsingSponge** — Gold volume-filling sponge with varying fractal level. `t` controls the level (clamped to 0–3).
+- **PulsingSponge** — Gold mesh sponge with varying fractal level. `t` controls the level (clamped to 0–3).
 
 #### Backward Compatibility
 
@@ -232,7 +232,7 @@ Opens the interactive window on an explicitly named X display instead of inherit
 from the environment:
 
 ```bash
-menger-app --display :1 --objects type=tesseract-sponge-volume:level=2
+menger-app --display :1 --objects type=tesseract-sponge:level=2
 ```
 
 A native windowing library reads `DISPLAY` only at initialisation, before anything in the JVM
@@ -298,7 +298,7 @@ sbt "run --objects 'type=sphere:ior=1.5' \
 **Caustics with Complex Geometry:**
 ```bash
 # Menger sponge with caustics (computationally intensive!)
-sbt "run --objects 'type=sponge-surface:level=2:ior=1.5' \
+sbt "run --objects 'type=sponge:level=2:ior=1.5' \
     --caustics --caustics-photons 200000"
 ```
 
@@ -322,11 +322,16 @@ For more details, see [docs/caustics/CAUSTICS.md](../caustics/CAUSTICS.md).
 - **Single light source:** Photons are emitted from the first light only; multi-light caustics
   are not yet supported.
 - **Single plane deposition:** Caustic photons are deposited on the first ground plane only.
-- **Caustics imply transparent shadows:** `--caustics` (or `Caustics` in a DSL scene) turns
-  `--transparent-shadows` on: caustics are for the most realistic picture, and an opaque shadow
-  under glass contradicts it. The two are computed independently -- the caustic photons in a
-  separate PPM pass, the shadow by its own rays -- so light through glass is counted by both,
-  and against a physical renderer (pbrt-v4) the light under glass is not yet right.
+- **Caustics imply transparent shadows, except under refractive objects:** `--caustics` (or
+  `Caustics` in a DSL scene) turns `--transparent-shadows` on for what is not refractive (a tinted
+  film, IOR 1.05 or less). Under an object that refracts (IOR above 1.05) the first light's shadow
+  is opaque: the light the glass passes reaches the floor as the caustic photons, and letting the
+  direct light through as well counted it twice. A second light, ambient occlusion and
+  image-based light are not carried by photons and keep their transparent shadow. The caustic is
+  in the units of the direct light, so a flat pane of glass gives back what its surfaces let
+  through; against pbrt-v4 a level-2 glass sponge under a directional light returns 0.96 (inside
+  its shadow) and 0.94 (over the whole floor) of what pbrt returns, see
+  `scripts/caustics-validation/README.md`.
 - **Interactive mode:** In interactive (non-headless) mode, caustics quality improves progressively —
   each rendered frame adds one PPM iteration. Full convergence requires `--caustics-iterations`
   frames to elapse.
@@ -384,7 +389,7 @@ Render complex scenes with multiple objects by repeating `--objects`:
 
 **Basic Parameters (all types):**
 ```bash
-type=<type>                  # sphere, cube, sponge-volume, sponge-surface, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
+type=<type>                  # sphere, cube, sponge, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
 pos=<x,y,z>                  # Position (default: 0,0,0)
 size=<float>                 # Size/scale factor (default: 1.0)
 color=#RRGGBB[AA]            # Color with optional alpha
@@ -432,7 +437,7 @@ sbt "run \
 **Mixed Geometry:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-surface:level=2:pos=0,0,0:material=diamond' \
+    --objects 'type=sponge:level=2:pos=0,0,0:material=diamond' \
     --objects 'type=sphere:pos=3,0,0:size=0.5:color=#FF0000' \
     --objects 'type=cube:pos=-3,0,0:material=copper'"
 ```

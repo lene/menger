@@ -15,6 +15,7 @@ import menger.dsl.Scene
 import menger.dsl.SceneObject
 import menger.engines.SceneConverter
 import menger.spec.ObjectSpec
+import menger.spec.ProjectionSpec
 import upickle.default.ReadWriter
 
 /** The evaluated values of a scene at one time, as the scene agent needs them to describe and
@@ -36,11 +37,21 @@ object SceneSnapshot:
   ) derives ReadWriter
 
   case class ProjectionValues(
-    eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float, wScale: Float
+    eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float
   ) derives ReadWriter
 
-  /** `objectType` is the renderer's name, which carries the subtype (`sponge-volume`,
-    * `sponge-surface`); `dslType` is the DSL case class the scene wrote (`Sponge`), the name
+  case class PlaneRotationValues(plane: String, angle: Float) derives ReadWriter
+
+  case class StageValues(eye: Float, screen: Float) derives ReadWriter
+
+  /** A `ProjectionSpec` (menger#162): `planes` in the order written, one (eye, screen) pair per
+    * projection stage, the first dropping the highest axis; angles in degrees. */
+  case class NdProjectionValues(
+    dimension: Int, planes: List[PlaneRotationValues], stages: List[StageValues]
+  ) derives ReadWriter
+
+  /** `objectType` is the renderer's name, which carries the subtype (`sponge`,
+    * `cube-sponge`); `dslType` is the DSL case class the scene wrote (`Sponge`), the name
     * the agent shows (review 2026-10-14, menger#92). */
   case class ObjectValues(
     objectType: String,
@@ -55,7 +66,14 @@ object SceneSnapshot:
     edgeMaterial: Option[MaterialValues],
     projection: Option[ProjectionValues],
     proceduralType: Int,
-    proceduralScale: Float
+    proceduralScale: Float,
+    ndProjection: Option[NdProjectionValues] = None,
+    // The n-cube's own dimension (Hypercube); its `ndProjection.dimension` is at least this.
+    dimension: Option[Int] = None,
+    // The per-axis geometry scale (menger#164); None for the identity scale.
+    scale: Option[List[Float]] = None,
+    // The n-sponge's k (HypercubeSponge.maxCentreCoordinates, menger#166).
+    maxCentreCoordinates: Option[Int] = None
   ) derives ReadWriter
 
   case class LightValues(
@@ -170,10 +188,21 @@ object SceneSnapshot:
       edgeRadius = spec.edgeRadius,
       edgeMaterial = spec.edgeMaterial.map(materialValues),
       projection = spec.projection4D.map(p =>
-        ProjectionValues(p.eyeW, p.screenW, p.rotXW.value, p.rotYW.value, p.rotZW.value, p.wScale)
+        ProjectionValues(p.eyeW, p.screenW, p.rotXW.value, p.rotYW.value, p.rotZW.value)
       ),
       proceduralType = spec.procedural.proceduralType,
-      proceduralScale = spec.procedural.scale
+      proceduralScale = spec.procedural.scale,
+      ndProjection = spec.projectionN.map(ndProjectionValues),
+      dimension = spec.dimension,
+      scale = spec.scale.map(_.toList),
+      maxCentreCoordinates = spec.maxCentreCoordinates
+    )
+
+  private def ndProjectionValues(view: ProjectionSpec): NdProjectionValues =
+    NdProjectionValues(
+      view.dimension,
+      view.planes.map(r => PlaneRotationValues(r.plane.letters, r.angle.value)),
+      view.stagePairs.map(stage => StageValues(stage.eye, stage.screen))
     )
 
   private def lightValues(light: Light): LightValues = light match

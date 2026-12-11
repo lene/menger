@@ -101,7 +101,7 @@ The current known-flaky list:
 
 | Test | Reason | Policy |
 |------|--------|--------|
-| `sponge-volume` integration scenario | GPU contention under parallel runner load | One push retry before investigating |
+| `sponge` integration scenario | GPU contention under parallel runner load | One push retry before investigating |
 | `tesseract-with-material` integration scenario | GPU contention under parallel runner load | One push retry before investigating |
 
 **Retry limit:** A test may stay on the flaky list for at most **2 consecutive sprints**.
@@ -131,7 +131,7 @@ menger-toplevel's `shared/standards/test-scala/`; edit it there, then `./bootstr
   constant records its measurement. Exception: the sponge generation gates use 1.5x, so that
   an injected 2x slowdown fails (a ~2x margin can never fail a 2x slowdown); measured
   2026-10-03, every injected 2x was caught by at least one gate except a uniform slowdown of
-  the volume generator alone (menger#45).
+  the sponge generator alone (menger#45).
 - `menger-app/build.sbt` excludes the `Perf` tag from every test run; the `perf` suite
   (`scripts/suites/perf.sh`, push tier, right after `unit`) runs only that tag, alone:
   `PERF_ONLY=1 sbt "mengerApp/testOnly *"`. A canceled gate makes the suite SKIP with the gate

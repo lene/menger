@@ -7,6 +7,9 @@ set -e
 # Log all output
 exec > >(tee /var/log/user-data.log)
 exec 2>&1
+# nvidia-spot.sh waits for "Initialization complete"; a failed step says so instead of leaving
+# it to wait (and the instance to bill) forever
+trap 'echo "=== Initialization FAILED at line $LINENO ==="' ERR
 
 echo "=== Instance initialization at $(date) ==="
 
@@ -29,7 +32,7 @@ sudo -u ubuntu git clone --branch "${menger_branch}" https://gitlab.com/lilacash
 echo "=== Building menger-app (sbt stage) ==="
 cd /home/ubuntu/workspace/menger
 sudo -u ubuntu bash -c "
-  export CUDA_HOME=/usr/local/cuda-12.8
+  export CUDA_HOME=/usr/local/cuda-13.0
   export OPTIX_ROOT=/opt/optix
   export PATH=\$CUDA_HOME/bin:\$PATH
   export LD_LIBRARY_PATH=\$CUDA_HOME/lib64:\$LD_LIBRARY_PATH
@@ -58,8 +61,8 @@ GPU Information:
   Run: nvidia-smi
 
 CUDA:
-  Version: 12.8
-  Path: /usr/local/cuda-12.8
+  Version: 13.0
+  Path: /usr/local/cuda-13.0
 
 OptiX:
   Location: /opt/optix

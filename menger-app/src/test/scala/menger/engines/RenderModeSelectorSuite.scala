@@ -19,8 +19,8 @@ class RenderModeSelectorSuite extends AnyFlatSpec with Matchers:
     val specs = List(spec("parametric"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.TriangleMeshes]
 
-  it should "classify sponge-volume scene as TriangleMeshes" in:
-    val specs = List(spec("sponge-volume"))
+  it should "classify sponge scene as TriangleMeshes" in:
+    val specs = List(spec("sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.TriangleMeshes]
 
   it should "classify sponge-recursive-ias scene as TriangleMeshes" in:
@@ -43,16 +43,16 @@ class RenderModeSelectorSuite extends AnyFlatSpec with Matchers:
     val specs = List(spec("sphere"), spec("cube"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
-  it should "classify cube-sponge + sponge-volume as SimpleMixed" in:
-    val specs = List(spec("cube-sponge"), spec("sponge-volume"))
+  it should "classify cube-sponge + sponge as SimpleMixed" in:
+    val specs = List(spec("cube-sponge"), spec("sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
-  it should "classify sphere + cube + sponge-volume as SimpleMixed" in:
-    val specs = List(spec("sphere"), spec("cube"), spec("sponge-volume"))
+  it should "classify sphere + cube + sponge as SimpleMixed" in:
+    val specs = List(spec("sphere"), spec("cube"), spec("sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
   it should "classify SpongeShowcase mix as SimpleMixed" in:
-    val specs = List(spec("sponge-volume"), spec("sponge-surface"), spec("cube-sponge"))
+    val specs = List(spec("sponge"), spec("sponge"), spec("cube-sponge"))
     RenderModeSelector.classify(specs) shouldBe a [SceneType.SimpleMixed]
 
   it should "classify menger4d scene as Menger4D" in:
@@ -79,6 +79,17 @@ class RenderModeSelectorSuite extends AnyFlatSpec with Matchers:
 
   "BuildPrecheck" should "find a builder for every group of a scene mixing the IFS fractals" in:
     BuildPrecheck.problems(ifsMix) shouldBe empty
+
+  // menger#156: a cylinder plinth under a sponge goes the mixed analytic + mesh path, built as
+  // its own group like the other analytic primitives.
+  private val plinthMix = List(spec("cylinder"), spec("sponge").copy(level = Some(1f)))
+
+  "A cylinder next to a sponge" should "classify as SimpleMixed" in:
+    RenderModeSelector.classify(plinthMix) shouldBe a [SceneType.SimpleMixed]
+
+  it should "be built as its own group, with a builder for every group" in:
+    SceneGroups.buildOrder(plinthMix).map(_.map(_.objectType)) should contain (List("cylinder"))
+    BuildPrecheck.problems(plinthMix) shouldBe empty
 
   "RenderModeSelector.classify" should "throw IllegalArgumentException for empty spec list" in:
     an [IllegalArgumentException] should be thrownBy RenderModeSelector.classify(List.empty)

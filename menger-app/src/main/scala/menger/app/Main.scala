@@ -11,6 +11,7 @@ import ch.qos.logback.classic.Logger
 import com.badlogic.gdx.ApplicationListener
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
+import menger.assets.EnvMapSuns
 import menger.cli.LightSpec
 import menger.cli.MengerCLIOptions
 import menger.cli.MengerExitException
@@ -114,6 +115,11 @@ object Main:
 
   private def launchInProcess(opts: MengerCLIOptions): Unit =
     val config = getConfig(opts)
+    // A scene may take the sun from its env map (Sun.fromEnvMap) while it is built: it needs to
+    // know where the maps are, and a render needs them to be there. Here, not in createEngine:
+    // the setting is process-wide, and a test that creates an engine must not switch it for
+    // every other test of its JVM.
+    EnvMapSuns.configure(opts.textureDir(), strict = true)
     val rendering = createEngine(opts)
     rendering match
       case app: ApplicationListener =>
@@ -285,6 +291,7 @@ object Main:
           renderConfig    = opts.renderConfig,
           causticsConfig  = opts.causticsConfig,
           denoiseModeOverride = cliDenoiseOverride(opts),
+          ambientOverride = opts.ambient.toOption,
           userSetMaxInstances = opts.userSetMaxInstances,
           watchScenePath = sceneFileToWatch(opts, sceneName)
         )
@@ -308,6 +315,7 @@ object Main:
             videoQuality = opts.videoQuality(),
             keepFrames = opts.keepFrames(),
             denoiseModeOverride = cliDenoiseOverride(opts),
+            ambientOverride = opts.ambient.toOption,
             userSetMaxInstances = opts.userSetMaxInstances
           )
         else
@@ -318,6 +326,7 @@ object Main:
             renderConfig = opts.renderConfig,
             causticsConfig = opts.causticsConfig,
             denoiseModeOverride = cliDenoiseOverride(opts),
+            ambientOverride = opts.ambient.toOption,
             userSetMaxInstances = opts.userSetMaxInstances
           )
 
@@ -342,6 +351,7 @@ object Main:
           renderConfig    = opts.renderConfig,
           causticsConfig  = opts.causticsConfig,
           denoiseModeOverride = cliDenoiseOverride(opts),
+          ambientOverride = opts.ambient.toOption,
           realtime        = !everyFrame,
           userSetMaxInstances = opts.userSetMaxInstances,
           watchScenePath = sceneFileToWatch(opts, sceneName),
@@ -390,14 +400,16 @@ object Main:
         envMapVideo = configs.envMapVideo,
         iblEnabled = configs.iblEnabled,
         iblStrength = configs.iblStrength,
-        iblSamples = configs.iblSamples
+        iblSamples = configs.iblSamples,
+        iblSunExclusion = configs.iblSunExclusion
       ),
       execution = buildExecutionConfig(opts),
       render = mergedRender,
       caustics = configs.caustics,
       cross = opts.crossConfig,
       denoiseMode = mergedDenoise,
-      accumulationFrames = mergedAccumulation
+      accumulationFrames = mergedAccumulation,
+      ambient = opts.ambientOver(configs.ambient)
     )
     InteractiveEngine(engineConfig, opts.userSetMaxInstances, renderT, watchScenePath)
 
@@ -424,7 +436,8 @@ object Main:
       caustics = opts.causticsConfig,
       cross = opts.crossConfig,
       denoiseMode = opts.denoiseMode,
-      accumulationFrames = opts.accumulationFrames()
+      accumulationFrames = opts.accumulationFrames(),
+      ambient = opts.ambient.toOption
     )
     opts.animate.toOption match
       case Some(animSpec) =>

@@ -2,6 +2,7 @@ package menger.config
 
 import menger.common.CausticsConfig
 import menger.common.RenderConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 
 /**
@@ -14,8 +15,9 @@ import menger.dsl.DenoiseMode
  * @param camera where to view from
  * @param environment lighting and ground plane
  * @param execution runtime behavior (timeout, logging, etc.)
- * @param render rendering quality settings (shadows, antialiasing, etc.)
+ * @param render rendering quality settings (antialiasing, ray depth, etc.)
  * @param caustics caustics rendering settings (experimental)
+ * @param ambient the ambient model to set; `None` keeps the renderer's own default
  */
 case class OptiXEngineConfig(
   scene: SceneConfig,
@@ -26,7 +28,8 @@ case class OptiXEngineConfig(
   caustics: CausticsConfig = CausticsConfig.Disabled,
   cross: CrossConfig = CrossConfig.Disabled,
   denoiseMode: DenoiseMode = DenoiseMode.Off,
-  accumulationFrames: Int = 1
+  accumulationFrames: Int = 1,
+  ambient: Option[Ambient] = None
 ):
   require(accumulationFrames >= 1, s"accumulationFrames must be >= 1, got $accumulationFrames")
 
