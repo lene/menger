@@ -15,6 +15,23 @@
 #   MENGER_RENDER_EXPECT_DSL_REVISION  refuse unless the image's DSL revision label matches
 #   MENGER_TEXTURE_DIR                 mounted read-only at its host path, if set
 #   MENGER_RENDER_MEMORY / _CPUS / _PIDS_LIMIT   resource bounds (12g / 4 / 1024)
+#   MENGER_OUTPUT_LIMIT_BYTES          what is passed on of each of the window's stdout and stderr
+#                                      (16 MiB; output-cap.sh)
+#   XDG_RUNTIME_DIR                    where the render lock lives (default /run/user/<uid>)
+#
+# Refuses (tagged `refused` result, exit 2, nothing started) a --width/--height/--frames beyond the
+# caps of menger.dsl.ResourceLimits (render-caps.sh): the X server below is sized from them.
+#
+# The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
+# `$XDG_RUNTIME_DIR/menger-render-window-<uid>.lock` (mode 0600) around the container, for a window
+# that stays open (not --headless; not a frame export, unless --preview). It is not mounted into
+# the container, so the app's own --render-lock-path is neither passed nor needed there. A
+# `--render-lock-path <file>` given to this launcher names the host lock file instead.
+#
+# No time limit: the window is an interactive session, and an export may take hours. What bounds it
+# is the memory/pids limits and --init; a launcher that is killed with SIGKILL leaves the container
+# running until its window is closed, which the user can do (the window is theirs, unlike the
+# validator's run, which nobody watches and which has a deadline inside the container).
 #
 # `--attest` (the only argument) prints one JSON line saying how this script runs its container
 # (sandbox, network, root file system, image, image digest) and starts nothing, not even an X
@@ -31,6 +48,10 @@ PIDS="${MENGER_RENDER_PIDS_LIMIT:-1024}"
 . "$(dirname "$(readlink -f "$0")")/refused-result.sh"   # refuse <message>: tagged JSON, exit 2
 # shellcheck source=attestation.sh
 . "$(dirname "$(readlink -f "$0")")/attestation.sh"      # containment_flags, attestation
+# shellcheck source=output-cap.sh
+. "$(dirname "$(readlink -f "$0")")/output-cap.sh"       # OUTPUT_LIMIT_BYTES, run_capped
+# shellcheck source=render-caps.sh
+. "$(dirname "$(readlink -f "$0")")/render-caps.sh"      # check_render_caps
 
 # /tmp is exec: LWJGL and optix-jni extract their native libraries there.
 containment_flags "$MEMORY" "$CPUS" "$PIDS" rw,exec,nosuid,size=2g
@@ -41,20 +62,42 @@ if [ "${1:-}" = "--attest" ]; then
   exit 0
 fi
 
-scene="" display="${DISPLAY:-}" lock="" width=800 height=600 headless=""
+scene="" display="${DISPLAY:-}" lock="" width=800 height=600 frames="" headless=""
+batch="" preview=""   # a frame export or a single image: no window stays open
 args=("$@") container_args=()
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
     --scene) scene="${args[i + 1]:-}" ;;
     --headless) headless=1 ;;
+    --preview) preview=1 ;;
     --display) display="${args[i + 1]:-}"; i=$((i + 1)); continue ;;   # the host's, not the window's
-    --render-lock-path) lock="${args[i + 1]:-}" ;;
+    # The host's lock file (see the header), not the container's: dropped from its arguments.
+    --render-lock-path) lock="${args[i + 1]:-}"; i=$((i + 1)); continue ;;
+    --render-lock-path=*) lock="${args[i]#*=}"; continue ;;
     --width) width="${args[i + 1]:-}" ;;
+    --width=*) width="${args[i]#*=}" ;;
     --height) height="${args[i + 1]:-}" ;;
+    --height=*) height="${args[i]#*=}" ;;
+    --frames) frames="${args[i + 1]:-}"; batch=1 ;;
+    --frames=*) frames="${args[i]#*=}"; batch=1 ;;
+    --t|--t=*|--save-name|--save-name=*) batch=1 ;;
   esac
   container_args+=("${args[i]}")
 done
-[[ "$width$height" =~ ^[0-9]+$ ]] || refuse "render window: --width/--height must be numbers"
+check_render_caps "$width" "$height" "$frames"
+
+# hold_render_lock <file or "">: the exclusive, non-blocking flock of SA-AD-16 ("a second request
+# is refused, never queued"), on file descriptor 9 until this launcher and everything it started
+# has ended (the descriptor is inherited: a window whose launcher was killed keeps the GPU).
+hold_render_lock() {
+  local file="$1"
+  [ -n "$file" ] || file="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/menger-render-window-$(id -u).lock"
+  command -v flock >/dev/null || refuse "render window: flock not found (apt install util-linux)"
+  { (umask 077; : >> "$file") && chmod 600 "$file"; } 2>/dev/null \
+    || refuse "render window: cannot create the render lock $file (XDG_RUNTIME_DIR set?)"
+  exec 9>> "$file"
+  flock -n 9 || refuse "render window: another render window holds the render lock $file; close it first"
+}
 # A window gets a nested Xephyr on the user's display; a headless run (an export) an invisible Xvfb.
 if [ -n "$headless" ]; then xserver=Xvfb package=xvfb; else xserver=Xephyr package=xserver-xephyr; fi
 command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (apt install $package)"
@@ -84,6 +127,10 @@ if [ -n "${MENGER_RENDER_EXPECT_DSL_REVISION:-}" ]; then
   [ "$label" = "$MENGER_RENDER_EXPECT_DSL_REVISION" ] || refuse \
     "render image $IMAGE was built from a different DSL manifest (image: ${label:-<no label>}); rebuild it: menger/docker/scene-validator/build.sh"
 fi
+
+# Only a window that stays open holds it, as in the app (`Main.shouldLock`): not a headless run,
+# not a frame export or a single image; a preview is a window.
+if [ -z "$headless" ] && { [ -n "$preview" ] || [ -z "$batch" ]; }; then hold_render_lock "$lock"; fi
 
 work="$(mktemp -d)"
 name="menger-render-window-$$-$(date +%s)"
@@ -155,25 +202,27 @@ mounts=(
 )
 [ -z "${MENGER_TEXTURE_DIR:-}" ] \
   || mounts+=(--mount "type=bind,source=$MENGER_TEXTURE_DIR,target=$MENGER_TEXTURE_DIR,readonly")
-[ -z "$lock" ] || mounts+=(--mount "type=bind,source=$(dirname "$lock"),target=$(dirname "$lock")")
-case "$scene_dir${MENGER_TEXTURE_DIR:-}$lock" in
+case "$scene_dir${MENGER_TEXTURE_DIR:-}" in
   *,*|*=*) refuse "render window: paths may not contain ',' or '='" ;;
 esac
 
 # Containment: as run-sandboxed.sh (no network, no capabilities, immutable root, bounded
 # resources, never pull; CONTAINMENT, attestation.sh), plus the GPU and the display the window
-# exists for.
-docker run --rm --name "$name" \
+# exists for. What the window prints passes through a cap (output-cap.sh).
+run_capped "$work" - docker run --rm --name "$name" \
   "${CONTAINMENT[@]}" \
   --device nvidia.com/gpu=all \
+  `# no SysV/POSIX shared memory shared with anyone; MIT-SHM is not needed by GLFW/GLX (live-tested)` \
+  --ipc none \
   --user "$(id -u):$(id -g)" \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
-  `# OptiX compiles its shaders on the first frame, ~35 s; the immutable root and the tmpfs HOME` \
-  `# lose its disk cache with the container. The scene directory is already mounted read-write` \
-  `# and belongs to one agent session, so the cache lives there: later windows and exports of` \
-  `# the session skip the compile, and no session reads another's (menger#133).` \
-  -e MENGER_OPTIX_CACHE="$scene_dir/.optix-cache" \
+  `# OptiX compiles its shaders on the first frame, ~35 s, and caches them on disk. The cache is` \
+  `# per run, on the container's own tmpfs: code that runs in the container can write entries` \
+  `# into whatever cache directory it is given, and a directory that outlives the run (it was` \
+  `# the scene directory, menger#133) carries them into the next window. The price is the` \
+  `# compile in every window (menger#140).` \
+  -e MENGER_OPTIX_CACHE=/tmp/optix-cache \
   `# hybrid laptops: GLX on the NVIDIA GPU when the X server runs on the integrated one` \
   ${__NV_PRIME_RENDER_OFFLOAD:+-e __NV_PRIME_RENDER_OFFLOAD="$__NV_PRIME_RENDER_OFFLOAD"} \
   ${__GLX_VENDOR_LIBRARY_NAME:+-e __GLX_VENDOR_LIBRARY_NAME="$__GLX_VENDOR_LIBRARY_NAME"} \

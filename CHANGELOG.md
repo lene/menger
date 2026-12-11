@@ -47,6 +47,26 @@
 
 ### Added
 
+- Render caps and a bounded sandbox (lene/menger#140; caps decided by user 2026-12-10: "8K, 36k
+  frames"). `--width` and `--height` are 1 to 7680 and together at most 7680 x 4320 pixels, and
+  `--frames` (and the `frames=N` parts of `--animate`, together) at most 36,000; the CLI and
+  `run-render-window.sh` refuse more, naming the cap, before an X server is sized from it. The
+  wrapper's digit check tested width and height concatenated; each is checked now. ffmpeg reads
+  `file,pipe` only (`-protocol_whitelist`); `-y` stays, as a render written again replaces its
+  video as it replaces its frames. The manifest does not change (the caps are CLI limits, not DSL
+  fields).
+  Both sandbox wrappers: no Docker log driver (`--log-driver none`: a scene that prints in a loop
+  filled the daemon's data root), what they pass back of the container's stdout and stderr is cut
+  at 16 MiB with a marker, `--memory-swap` equals `--memory`, `--init`, `--stop-timeout`, an
+  open-files limit. The validator also gets `--ipc none`, a process limit, and a deadline inside
+  the container (a wrapper killed with SIGKILL no longer leaves a container running its whole
+  budget), and its image no longer says `NVIDIA_VISIBLE_DEVICES=all`.
+  The render window's lock is a `flock` on the host (`$XDG_RUNTIME_DIR`, mode 0600), no longer a
+  directory mounted read-write into the container, and now contends between windows. Its OptiX
+  cache is per run (on the container's tmpfs), no longer a directory in the session that code in
+  the container can plant entries in: every window pays the first-frame shader compile again.
+  The build context has a `.dockerignore`.
+
 - `--preview --loop` (lene/menger#71, usability finding F95; name decided by user 2026-12-09:
   "--preview --loop"): the frame-by-frame preview starts playing and, after the last frame,
   restarts at `--start-t` instead of stopping, rendering every frame (a slow frame slows the loop,

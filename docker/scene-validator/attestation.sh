@@ -14,13 +14,24 @@
 # shellcheck source=refused-result.sh
 . "$(dirname "${BASH_SOURCE[0]}")/refused-result.sh"   # refuse, json_string
 
+CONTAINMENT_OPEN_FILES=4096         # RLIMIT_NOFILE: a JVM with its jars and a GPU driver need many
+CONTAINMENT_STOP_TIMEOUT_SECONDS=10 # grace between SIGTERM and SIGKILL when the container is stopped
+
 # containment_flags <memory> <cpus> <pids-limit> <tmpfs-options>: sets CONTAINMENT, the isolation
 # flags of every `docker run` of a launcher. The one place they are spelled.
+#   --log-driver none   the daemon keeps no copy of what the container prints: the default
+#                       json-file driver stored every byte under its data root while a flooding
+#                       scene ran (menger#140). The launcher's own capped pipe is the only copy.
+#   --memory-swap       equal to --memory: the container may not swap, so the memory limit is one.
+#   --init              a PID 1 that reaps and forwards signals, so a stop reaches the JVM.
 containment_flags() {
   CONTAINMENT=(
     --pull never                  # a missing image fails loudly, the daemon never fetches one
     --network none
-    --memory "$1" --cpus "$2" --pids-limit "$3"
+    --memory "$1" --memory-swap "$1" --cpus "$2" --pids-limit "$3"
+    --ulimit "nofile=$CONTAINMENT_OPEN_FILES:$CONTAINMENT_OPEN_FILES"
+    --log-driver none
+    --init --stop-timeout "$CONTAINMENT_STOP_TIMEOUT_SECONDS"
     --security-opt no-new-privileges
     --cap-drop ALL
     --read-only

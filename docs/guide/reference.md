@@ -20,8 +20,9 @@ with `Error: SceneConfig must provide objectSpecs`.
 #### General
 ```
 -t, --timeout <seconds>      Close the interactive window after N seconds (0 = stay open)
--w, --width <pixels>         Window/image width (default: 800)
--h, --height <pixels>        Window/image height (default: 600)
+-w, --width <pixels>         Window/image width (default: 800; at most 7680)
+-h, --height <pixels>        Window/image height (default: 600; at most 7680, width x height at
+                             most 7680 x 4320 = 33,177,600 pixels: 8K UHD)
 -s, --save-name <file>       Save the rendered image; use a % pattern (frame%03d.png) for sequences
     --headless               Render without a window (requires --save-name)
 -l, --log-level <level>      ERROR, WARN, INFO, DEBUG, TRACE
@@ -137,7 +138,7 @@ with `Error: SceneConfig must provide objectSpecs`.
     --t <f>                  Render an animated scene at a single t (freeze-frame)
     --start-t <f>            Start of t range (default: 0)
 -e, --end-t <f>              End of t range (default: 1)
-    --frames <n>             Number of frames (needs --save-name with %)
+    --frames <n>             Number of frames, at most 36000 (needs --save-name with %)
     --preview                Interactive scrubbing: Left/Right, Shift+Left/Right, Space, Home/End
     --loop                   With --preview: play and restart at --start-t after the last frame
 ```

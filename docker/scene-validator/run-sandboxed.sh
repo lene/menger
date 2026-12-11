@@ -31,6 +31,9 @@ own (contracts/process-result.json). A run killed by the wall-clock timeout belo
 with no JSON -- callers should treat "no valid JSON on stdout" as its own failure mode, not
 just a non-zero exit. The validator's own time limit (100 s) is below that one: a scene that
 keeps the validation from ending gets a `refused` result with exit 2, not a 124 (menger#137).
+What the container prints is passed back up to 16 MiB of each of stdout and stderr (a marker line
+says where stderr was cut; a result document that does not fit is `refused`), and the container
+has a deadline of its own, for the case that this script is killed (menger#140).
 USAGE
   refuse "run-sandboxed.sh: usage error (see stderr)"
 }
@@ -39,6 +42,8 @@ USAGE
 . "$(dirname "$(readlink -f "$0")")/refused-result.sh"   # refuse <message>: tagged JSON, exit 2
 # shellcheck source=attestation.sh
 . "$(dirname "$(readlink -f "$0")")/attestation.sh"      # containment_flags, attestation
+# shellcheck source=output-cap.sh
+. "$(dirname "$(readlink -f "$0")")/output-cap.sh"       # OUTPUT_LIMIT_BYTES, run_capped
 
 # Review round 1 findings, both fixed here: no resource/time bounds on the sandboxed process
 # (a pathological or adversarial generated scene could hang or exhaust the host), and the
@@ -66,6 +71,19 @@ CPU_LIMIT="${SCENE_VALIDATOR_CPUS:-2}"
 PIDS_LIMIT="${SCENE_VALIDATOR_PIDS_LIMIT:-256}"
 
 containment_flags "$MEMORY_LIMIT" "$CPU_LIMIT" "$PIDS_LIMIT" rw,noexec,nosuid,size=256m
+# More than the host's `timeout` below, which ends a run itself: this is the deadline of a run
+# whose wrapper was killed with SIGKILL (the agent's own timeout, an OOM kill), which no trap
+# survives. The image's entrypoint (container-deadline.sh) kills the validator then, and --init
+# lets the container end with it, instead of a container with its whole budget running on.
+CONTAINER_DEADLINE_GRACE_SECONDS=15
+# --ipc none: the JVM needs no SysV or POSIX shared memory with anything. The RLIMIT_NPROC counts
+# the processes of the container's uid on the whole host, not in the container: the limit equals
+# --pids-limit, which is the stricter one wherever the uid has no other processes.
+CONTAINMENT+=(
+  --ipc none
+  --ulimit "nproc=$PIDS_LIMIT:$PIDS_LIMIT"
+  -e "MENGER_DEADLINE_SECONDS=$((TIMEOUT_SECONDS + CONTAINER_DEADLINE_GRACE_SECONDS))"
+)
 IMAGE_TAG="menger-scene-validator:latest"
 
 # `--attest`: say how the container below is run (the very CONTAINMENT array), start nothing.
@@ -189,14 +207,18 @@ timeout 10 cp -P -- "$SCENE_FILE_ABS" "$SCENE_COPY" 2>/dev/null || \
   refuse "Scene file may not be a symlink: $SCENE_FILE"
 chmod 444 "$SCENE_COPY"
 
+# What the container prints passes through a cap (output-cap.sh): its stdout into STDOUT_FILE, its
+# stderr to ours, each cut at OUTPUT_LIMIT_BYTES with a marker.
+mkdir "$SCENE_COPY_DIR/capture"
 set +e
-timeout --signal=TERM --kill-after=10s "${TIMEOUT_SECONDS}s" \
+run_capped "$SCENE_COPY_DIR/capture" "$STDOUT_FILE" \
+  timeout --signal=TERM --kill-after=10s "${TIMEOUT_SECONDS}s" \
   docker run --rm \
   --name "$CONTAINER_NAME" \
   "${CONTAINMENT[@]}" \
   --mount "type=bind,source=$SCENE_COPY,target=/workspace/scene/$SCENE_BASENAME,readonly" \
   "$IMAGE_TAG" \
-  "/workspace/scene/$SCENE_BASENAME" > "$STDOUT_FILE"
+  "/workspace/scene/$SCENE_BASENAME"
 STATUS=$?
 set -e
 
@@ -206,10 +228,10 @@ set -e
 # never what the scene wrote. Only the validator's own exit codes are checked: a run killed from
 # outside (124, 137) has no result to hold to it.
 verify_single_result() {  # verify_single_result <stdout-file> <exit-status>: 0 if it holds
-  python3 - "$1" "$2" "$TAG_EXIT_CODES" <<'PY'
+  python3 - "$1" "$2" "$TAG_EXIT_CODES" "$OUTPUT_LIMIT_BYTES" <<'PY'
 import json, sys
 path, status, table = sys.argv[1], int(sys.argv[2]), dict(p.split(":") for p in sys.argv[3].split())
-limit = 16 * 1024 * 1024
+limit = int(sys.argv[4])
 with open(path, encoding="utf-8", errors="replace") as f:
     text = f.read(limit + 1)
 try:

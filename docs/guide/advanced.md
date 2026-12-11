@@ -277,6 +277,13 @@ and `--playback every-frame` windows of a scene with `val durationSeconds`, and 
 user-driven scrubbing and are not gated by it, so a batch render can still run alongside an
 interactive session — sequence those yourself if they contend for GPU memory.
 
+When the window runs in the sandbox (`docker/scene-validator/run-render-window.sh`, which the
+scene agent uses), the lock is held by that launcher on the host, not by the app in the
+container: a `flock` on `$XDG_RUNTIME_DIR/menger-render-window-<uid>.lock` (mode 0600), refused
+the same way while another window holds it. The launcher does not mount the lock file or its
+directory into the container, and a `--render-lock-path <file>` given to it names the host lock
+file. The app's own lock, above, is for running `menger-app` directly.
+
 ### Caustics (Light Focusing Effects)
 
 

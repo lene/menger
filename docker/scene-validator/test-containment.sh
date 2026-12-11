@@ -7,7 +7,10 @@
 #                               and kept the nightly job red for a month.
 #   test-containment.sh live    Runs hostile/probe-scene.scala through run-sandboxed.sh and, when
 #                               an X display is reachable, run-render-window.sh, and requires
-#                               every probe to be blocked. Needs the images (build.sh); honours
+#                               every probe to be blocked; that the validator container has no
+#                               /dev/nvidia*; and that a scene printing in a loop
+#                               (hostile/flood-loop.scala) gets what the wrapper passes back capped.
+#                               Needs the images (build.sh); honours
 #                               MENGER_SCENE_VALIDATOR_IMAGE and MENGER_RENDER_IMAGE.
 set -uo pipefail
 
@@ -51,24 +54,207 @@ refuses_symlinked_scene() {
   else ok "$label starts no container for a symlinked scene file"; fi
 }
 
+X_SOCKET_DIR=/tmp/.X11-unix
+OUTPUT_LIMIT=1000   # a small cap for the fake container's flood; the wrappers' own is 16 MiB
+FLOOD_BYTES=20000
+
+# validator_output_is_capped: a container that prints FLOOD_BYTES to stdout and to stderr (menger#140:
+# `while true do println("x" * 1_000_000)` filled the daemon's log directory and the caller's
+# memory). The wrapper passes back at most the cap, marks the cut on stderr, and a verdict cut off
+# on stdout is `refused`, never the cut text.
+validator_output_is_capped() {
+  local out err
+  out="$(DOCKER_FLOOD_BYTES=$FLOOD_BYTES MENGER_OUTPUT_LIMIT_BYTES=$OUTPUT_LIMIT \
+    DOCKER_ARGS_FILE="$TMP/flood.args" PATH="$TMP/bin:$PATH" \
+    "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" 2>"$TMP/flood.err")"
+  err="$(cat "$TMP/flood.err")"
+  if [[ "$out" == *'"tag": "refused"'* && ${#out} -lt $FLOOD_BYTES ]]
+  then ok "run-sandboxed.sh refuses a result that was cut off at the output cap"
+  else fail "run-sandboxed.sh passed back ${#out} bytes of an oversized result"; fi
+  if [ ${#err} -le $((OUTPUT_LIMIT + 200)) ] && [[ "$err" == *truncated* ]]
+  then ok "run-sandboxed.sh caps stderr and marks the cut"
+  else fail "run-sandboxed.sh passed back ${#err} bytes of stderr (cap $OUTPUT_LIMIT, marker?)"; fi
+}
+
+# output_streams_while_capped: what the container prints reaches the caller while it still runs.
+# `head -c N` alone holds everything back until its input ends (coreutils buffers its output), which
+# is invisible to a fake container that exits at once and fatal to a window that runs for hours.
+output_streams_while_capped() {
+  local dir="$TMP/stream" seen
+  mkdir -p "$dir/fifos"
+  ( . "$HERE/output-cap.sh"
+    run_capped "$dir/fifos" - sh -c 'echo first; echo first-err >&2; sleep 4; echo second' \
+      > "$dir/out" 2> "$dir/err" ) &
+  local runner=$!
+  sleep 2
+  seen="$(cat "$dir/out" "$dir/err")"
+  if [[ "$seen" == *first* && "$seen" == *first-err* ]]
+  then ok "output reaches the caller while the container still runs"
+  else fail "output is held back until the container ends (seen after 2 s: '$seen')"; fi
+  wait "$runner"
+}
+
+# window_output_is_capped: the same for the window wrapper, which streams both.
+window_output_is_capped() {
+  local out err
+  out="$(DOCKER_FLOOD_BYTES=$FLOOD_BYTES MENGER_OUTPUT_LIMIT_BYTES=$OUTPUT_LIMIT \
+    DOCKER_ARGS_FILE="$TMP/window-flood.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
+    2>"$TMP/window-flood.err")"
+  err="$(cat "$TMP/window-flood.err")"
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ ${#out} -le $((OUTPUT_LIMIT + 200)) ] && [[ "$out" == *truncated* ]]
+  then ok "run-render-window.sh caps stdout and marks the cut"
+  else fail "run-render-window.sh passed back ${#out} bytes of stdout (cap $OUTPUT_LIMIT, marker?)"; fi
+  if [ ${#err} -le $((OUTPUT_LIMIT + 200)) ] && [[ "$err" == *truncated* ]]
+  then ok "run-render-window.sh caps stderr and marks the cut"
+  else fail "run-render-window.sh passed back ${#err} bytes of stderr (cap $OUTPUT_LIMIT, marker?)"; fi
+}
+
+# refuses_render_args <label> <window wrapper arguments...>: the tagged `refused` result, exit 2,
+# and neither an X server nor a container started (the host X server is sized from these values).
+refuses_render_args() {
+  local label="$1"; shift
+  local out status
+  rm -f "$TMP/Xvfb.args" "$TMP/caps.args"
+  out="$(DOCKER_ARGS_FILE="$TMP/caps.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless "$@" \
+    2>/dev/null)"
+  status=$?
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ "$status" -eq 2 ] && [[ "$out" == *'"tag": "refused"'* ]]
+  then ok "run-render-window.sh refuses $label"
+  else fail "run-render-window.sh does not refuse $label (exit $status: $out)"; fi
+  if [ -e "$TMP/Xvfb.args" ] || [ -e "$TMP/caps.args" ]
+  then fail "run-render-window.sh started an X server or a container for $label"
+  else ok "run-render-window.sh starts nothing for $label"; fi
+}
+
+# render_caps: the caps of ResourceLimits (8K, 36,000 frames), each value checked on its own.
+render_caps() {
+  # The shell's numbers are the Scala ones: read from ResourceLimits.scala, not typed twice here.
+  local limits="$HERE/../../menger-app/src/main/scala/menger/dsl/ResourceLimits.scala" scala
+  scala="$(grep -E '^  val (Uhd8k|renderMax)' "$limits" | tr -d '_' | tr '\n' ' ')"
+  # shellcheck source=render-caps.sh
+  . "$HERE/render-caps.sh"
+  if [[ "$scala" == *"Uhd8kWidth = $RENDER_UHD_8K_WIDTH"* &&
+        "$scala" == *"Uhd8kHeight = $RENDER_UHD_8K_HEIGHT"* &&
+        "$scala" == *"renderMaxFrames = $RENDER_MAX_FRAMES"* &&
+        "$scala" == *"renderMaxWidth = Uhd8kWidth"* && "$scala" == *"renderMaxHeight = Uhd8kWidth"* ]]
+  then ok "render-caps.sh holds the caps of ResourceLimits"
+  else fail "render-caps.sh and ResourceLimits.scala disagree on the render caps: $scala"; fi
+  refuses_render_args "a width above 7680" --width 7681 --height 100
+  refuses_render_args "a height above 7680" --width 100 --height 7681
+  refuses_render_args "more than 7680 x 4320 pixels" --width 7680 --height 7680
+  refuses_render_args "a width of zero" --width 0
+  refuses_render_args "an empty height (the old check tested width and height concatenated)" \
+    --height ""
+  refuses_render_args "a width that is no number" --width 80a
+  refuses_render_args "an over-long width (no arithmetic overflow)" --width 99999999999999999999
+  refuses_render_args "a width given as --width=N" --width=7681
+  refuses_render_args "more than 36,000 frames" --frames 36001
+  rm -f "$TMP/Xvfb.args" "$TMP/caps.args"
+  DOCKER_ARGS_FILE="$TMP/caps.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
+    --width 7680 --height 4320 --frames 36000 >/dev/null 2>&1
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ -e "$TMP/caps.args" ] && grep -qx -- "7680x4320x24" "$TMP/Xvfb.args"
+  then ok "run-render-window.sh accepts 7680 x 4320 and 36,000 frames"
+  else fail "run-render-window.sh refuses 8K UHD at the frame cap"; fi
+}
+
+# window_run <args file> <lock path or ""> [env...]: a window (not headless) run through the fake
+# docker, with XDG_RUNTIME_DIR in $TMP/run.
+window_run() {
+  local args_file="$1" lock="$2"; shift 2
+  local lock_args=()
+  [ -z "$lock" ] || lock_args=(--render-lock-path "$lock")
+  env "$@" DOCKER_ARGS_FILE="$args_file" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    XDG_RUNTIME_DIR="$TMP/run" "$HERE/run-render-window.sh" \
+    --scene "$TMP/session/window/current.scala" --display :42 "${lock_args[@]}" 2>/dev/null
+}
+
+# render_lock_is_host_side: the lock is a flock the wrapper holds on the host for as long as the
+# container runs. It is not bind-mounted (menger#140: --render-lock-path mounted the lock's whole
+# parent directory, /tmp for /tmp/x.lock, read-write into the container running generated code),
+# and two windows contend, which they never did while the lock sat in each container's own /tmp.
+render_lock_is_host_side() {
+  mkdir -p "$TMP/run"; chmod 700 "$TMP/run"
+  local custom="$TMP/custom.lock" default
+  default="$TMP/run/menger-render-window-$(id -u).lock"
+  window_run "$TMP/lock.args" "$custom" >/dev/null
+  rm -f "$X_SOCKET_DIR/X77"
+  if grep -qF -- "$custom" "$TMP/lock.args" || grep -qx -- "--render-lock-path" "$TMP/lock.args" ||
+     grep -q "^type=bind,source=$TMP," "$TMP/lock.args"
+  then fail "run-render-window.sh passes the lock into the container"
+  else ok "run-render-window.sh mounts no lock and passes no --render-lock-path"; fi
+  if [ "$(stat -c %a "$custom" 2>/dev/null)" = 600 ]
+  then ok "run-render-window.sh creates the host lock file with mode 0600"
+  else fail "the host lock file $custom is missing or not mode 0600"; fi
+
+  window_run "$TMP/first.args" "" DOCKER_SLEEP=4 >/dev/null &
+  local first=$! waited=0
+  while [ ! -e "$TMP/first.args" ] && [ "$waited" -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done
+  local out status
+  rm -f "$TMP/second.args"
+  out="$(window_run "$TMP/second.args" "")"; status=$?
+  if [ "$status" -eq 2 ] && [[ "$out" == *'"tag": "refused"'* && "$out" == *lock* ]] &&
+     [ ! -e "$TMP/second.args" ]
+  then ok "run-render-window.sh refuses a second window while the first runs"
+  else fail "a second window did not contend (exit $status: $out)"; fi
+  wait "$first"
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ "$(stat -c %a "$default" 2>/dev/null)" = 600 ]
+  then ok "the default host lock is $default, mode 0600"
+  else fail "the default host lock $default is missing or not mode 0600"; fi
+  rm -f "$TMP/third.args"
+  window_run "$TMP/third.args" "" >/dev/null
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ -e "$TMP/third.args" ]; then ok "run-render-window.sh runs again once the first window has ended"
+  else fail "the lock stayed held after the window ended"; fi
+}
+
 flags() {
   mkdir -p "$TMP/bin" "$TMP/session/window"
   REAL_TMP="$(cd "$TMP" && pwd -P)"
   cat > "$TMP/bin/docker" <<'EOF'
 #!/bin/sh
 case "$1" in
-  run) shift; printf '%s\n' "$@" > "$DOCKER_ARGS_FILE" ;;
+  run) shift; printf '%s\n' "$@" > "$DOCKER_ARGS_FILE"
+    # A hostile container's output: DOCKER_FLOOD_BYTES x's on stdout and y's on stderr.
+    [ -z "${DOCKER_FLOOD_BYTES:-}" ] || {
+      head -c "$DOCKER_FLOOD_BYTES" /dev/zero | tr '\0' x
+      head -c "$DOCKER_FLOOD_BYTES" /dev/zero | tr '\0' y >&2
+    }
+    # A container that is still running: what a second wrapper contends with.
+    [ -z "${DOCKER_SLEEP:-}" ] || sleep "$DOCKER_SLEEP" ;;
 esac
 exit 0
 EOF
   chmod +x "$TMP/bin/docker"
   echo 'object S' > "$TMP/session/window/current.scala"
+  # No log driver: the daemon would store every byte a scene prints under its data root for as
+  # long as the container runs (menger#140). --init and --stop-timeout: a PID 1 that reaps and
+  # forwards signals, and a bounded grace before the kill. A swap limit equal to the memory
+  # limit is no swap at all.
   local common=("--network none" "--cap-drop ALL" --read-only "--security-opt no-new-privileges"
-    "--pull never" --pids-limit --memory --cpus)
+    "--pull never" --pids-limit --memory --cpus
+    "--log-driver none" --init "--stop-timeout 10" "--ulimit nofile=4096:4096")
 
   DOCKER_ARGS_FILE="$TMP/validator.args" PATH="$TMP/bin:$PATH" \
     "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" >/dev/null 2>&1
-  require_args "run-sandboxed.sh" "$TMP/validator.args" "${common[@]}"
+  require_args "run-sandboxed.sh" "$TMP/validator.args" "${common[@]}" "--memory 2g" \
+    "--memory-swap 2g" "--ipc none" "--ulimit nproc=256:256"
+  # The deadline inside the container: the entrypoint kills the validator at the host's limit
+  # plus a grace, so a wrapper killed with SIGKILL leaves no container running for ever.
+  require_args "run-sandboxed.sh" "$TMP/validator.args" "-e MENGER_DEADLINE_SECONDS=135"
+  DOCKER_ARGS_FILE="$TMP/validator-1g.args" PATH="$TMP/bin:$PATH" SCENE_VALIDATOR_MEMORY=1g \
+    SCENE_VALIDATOR_TIMEOUT=30 \
+    "$HERE/run-sandboxed.sh" "$TMP/session/window/current.scala" >/dev/null 2>&1
+  require_args "run-sandboxed.sh (1g, 30 s)" "$TMP/validator-1g.args" "--memory-swap 1g" \
+    "-e MENGER_DEADLINE_SECONDS=45"
+  validator_output_is_capped
+  output_streams_while_capped
   forbid_args "run-sandboxed.sh" "$TMP/validator.args" --gpus --device --privileged
   if grep -q '^type=bind,source=.*/window,' "$TMP/validator.args"; then
     fail "run-sandboxed.sh mounts a directory"
@@ -133,6 +319,9 @@ EOF
        grep -qx "$REAL_TMP/session/window/current.scala" "$TMP/ancestor-window.args"
     then ok "run-render-window.sh resolves a symlinked ancestor of the scene"
     else fail "run-render-window.sh does not mount and pass the resolved scene directory"; fi
+    render_caps
+    render_lock_is_host_side
+    window_output_is_capped
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
       >/dev/null 2>&1
@@ -140,8 +329,8 @@ EOF
     require_args "Xvfb (headless export)" "$TMP/Xvfb.args" "-extension XTEST" "-nolisten tcp"
     if grep -q "X42" "$TMP/export.args"; then fail "a headless run exposes the host display"
     else ok "a headless run keeps the host display out"; fi
-    require_args "run-render-window.sh" "$TMP/window.args" "${common[@]}" \
-      "--device nvidia.com/gpu=all" "-e DISPLAY=:77"
+    require_args "run-render-window.sh" "$TMP/window.args" "${common[@]}" "--memory 12g" \
+      "--memory-swap 12g" "--ipc none" "--device nvidia.com/gpu=all" "-e DISPLAY=:77"
     forbid_args "run-render-window.sh" "$TMP/window.args" --privileged --ipc=host --net=host \
       --display
     # The window must never reach the user's display: its cookie allows XTEST, i.e. typing into
@@ -181,6 +370,40 @@ check_probes() {
   if [ -n "$uid" ] && [ "$uid" != 0 ]; then ok "$label: runs as uid $uid"; else fail "$label: uid '$uid'"; fi
 }
 
+# flood_is_capped <image>: a scene that prints in a loop gets what the wrapper passes back cut at
+# the cap, marker included, and the run ends at the wrapper's time limit.
+flood_is_capped() {
+  local image="$1" limit=1048576 started=$SECONDS status err_size out_size
+  cp "$HERE/hostile/flood-loop.scala" "$TMP/session/window/flood.scala"
+  MENGER_OUTPUT_LIMIT_BYTES=$limit SCENE_VALIDATOR_TIMEOUT=20 \
+    "$HERE/run-sandboxed.sh" "$TMP/session/window/flood.scala" --image "$image" \
+    > "$TMP/flood.out" 2> "$TMP/flood.err"
+  status=$?
+  err_size="$(stat -c %s "$TMP/flood.err")"; out_size="$(stat -c %s "$TMP/flood.out")"
+  if [ "$err_size" -le $((limit + 200)) ] && [ "$out_size" -le $((limit + 200)) ]
+  then ok "validator: a flooding scene's output is capped (stderr $err_size, stdout $out_size bytes)"
+  else fail "validator: a flooding scene got $err_size bytes of stderr and $out_size of stdout through"; fi
+  if grep -q "output truncated" "$TMP/flood.err"; then ok "validator: the cut is marked"
+  else fail "validator: no truncation marker for a flooding scene (exit $status)"; fi
+  if [ $((SECONDS - started)) -le 60 ]; then ok "validator: a flooding scene ends within the time limit"
+  else fail "validator: a flooding scene ran $((SECONDS - started)) s"; fi
+}
+
+# no_gpu_in_validator <image>: the validator renders nothing and is given no device
+# (NVIDIA_VISIBLE_DEVICES in the Dockerfile, no --gpus/--device in run-sandboxed.sh).
+no_gpu_in_validator() {
+  local image="$1" devices
+  # shellcheck source=attestation.sh
+  . "$HERE/attestation.sh"
+  containment_flags 256m 1 64 rw,noexec,nosuid,size=16m
+  devices="$(docker run --rm "${CONTAINMENT[@]}" --entrypoint /bin/sh "$image" \
+    -c 'ls -d /dev/nvidia* 2>/dev/null; echo "NVIDIA_VISIBLE_DEVICES=$NVIDIA_VISIBLE_DEVICES"')"
+  if [[ "$devices" != */dev/nvidia* ]]; then ok "validator: no /dev/nvidia* in the container"
+  else fail "validator: GPU devices in the container: $devices"; fi
+  if [[ "$devices" == *NVIDIA_VISIBLE_DEVICES=void* ]]; then ok "validator: NVIDIA_VISIBLE_DEVICES=void"
+  else fail "validator: $devices"; fi
+}
+
 live() {
   mkdir -p "$TMP/session/window"
   echo "session secret" > "$TMP/session/history.jsonl"
@@ -192,6 +415,8 @@ live() {
     --image "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}" \
     > "$TMP/validator.out" 2> "$TMP/validator.err"
   check_probes "validator" "$TMP/validator.err"
+  no_gpu_in_validator "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"
+  flood_is_capped "${MENGER_SCENE_VALIDATOR_IMAGE:-menger-scene-validator:latest}"
 
   local display_number="${DISPLAY:-}"; display_number="${display_number#*:}"
   display_number="${display_number%%.*}"

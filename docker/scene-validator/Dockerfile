@@ -62,7 +62,13 @@ FROM base AS render-window
 # NVIDIA driver's GLX plugs into (the driver itself comes in through CDI), the FFmpeg
 # libraries libmengergeometry.so links for video textures, and the ffmpeg binary that
 # `--video` (VideoEncoder) runs to encode the agent's `/export video` frames.
-# ponytail: unpinned, unlike the JRE above; pin them if this image is ever published.
+# Not pinned to versions, unlike the JRE above, on purpose (menger#140): these are about twenty
+# packages (the X, GL and FFmpeg libraries) whose versions move together, and Ubuntu's archive
+# removes a superseded version within days of a security update, so an exact pin would break
+# every build until all of them were re-resolved by hand. What is fixed is the base image's
+# digest, and the image is built on this host for this host (menger.optix.redistributable=false:
+# never published), so the archive it reads is the host's own choice. Pin them (with the
+# `apt-cache policy` recipe above) if the image is ever published or built in CI for others.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        libgl1 libglx0 libegl1 libx11-6 libxext6 libxrandr2 libxcursor1 libxi6 libxinerama1 \
@@ -89,7 +95,11 @@ FROM base AS scene-validator
 # check that the run wrapper no longer performs; run-sandboxed.sh drops `--gpus` entirely, so
 # these are inert unless a caller deliberately re-adds GPU passthrough (review round 2). The
 # story that actually renders in-container re-widens this, with a Spec Change Log entry.
-ENV NVIDIA_VISIBLE_DEVICES=all
+#
+# `all` is what the CUDA base image sets; a runtime that is ever made the default would hand the
+# validator every GPU. `void` is the setting that names none (menger#140). test-containment.sh
+# live checks that no /dev/nvidia* is in the container.
+ENV NVIDIA_VISIBLE_DEVICES=void
 ENV NVIDIA_DRIVER_CAPABILITIES=display
 
 # Runs as a non-root user: nothing in SceneValidator's own code path needs root, and AD-18's
@@ -105,6 +115,10 @@ RUN useradd --create-home --shell /usr/sbin/nologin scene-validator
 # ALL`, and changing user needs CAP_SETUID.) A process can still read its own memory.
 # SceneValidatorContainerE2ESuite (forge-on-parent-stdout.scala) holds this to account.
 RUN chmod 711 "$(readlink -f /usr/bin/java)"
+
+# A deadline of the container's own (menger#140): see container-deadline.sh. Its content is not
+# the scene's to change: root-owned and in the immutable root filesystem.
+COPY --chmod=755 container-deadline.sh /usr/local/bin/container-deadline
 USER scene-validator
 
 WORKDIR /workspace
@@ -130,5 +144,6 @@ WORKDIR /workspace
 # now a tagged `lint-findings` rather than a crash (see SceneValidator.validate), but sizing the
 # heap to the cgroup limit is what stops it happening at all. 60%, not the 75% of the single JVM
 # this was: the validator's JVM (64 MB of heap plus its own overhead) lives in the same 2 GB.
-ENTRYPOINT ["java", "-Xmx64m", "-XX:MaxRAMPercentage=60.0", "-cp", "/opt/menger-app/lib/*", \
+ENTRYPOINT ["/usr/local/bin/container-deadline", \
+            "java", "-Xmx64m", "-XX:MaxRAMPercentage=60.0", "-cp", "/opt/menger-app/lib/*", \
             "menger.tools.SceneValidator"]
