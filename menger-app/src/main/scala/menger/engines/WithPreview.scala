@@ -110,6 +110,9 @@ trait WithPreview extends RenderEngine with LazyLogging:
   protected def onFrameFailed(context: String, e: Throwable): Unit =
     logger.error(FrameBuildFailure.message(context, e), e)
 
+  /** A frame was drawn to the screen; a window with live reload reports its first. */
+  protected def onFrameDrawn(): Unit = ()
+
   /** Where a slow frame is reported; a window with live reload also emits a window event. */
   protected def onFrameSlow(detail: String): Unit = logger.info(s"Slow frame: $detail")
 
@@ -301,7 +304,9 @@ trait WithPreview extends RenderEngine with LazyLogging:
         case scala.util.Success(_) =>
           val renderStart = System.nanoTime()
           rendererWrapper.renderScene(ImageSize(width, height)) match
-            case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
+            case Some(rgbaBytes) =>
+              renderResources.renderToScreen(rgbaBytes, width, height)
+              onFrameDrawn()
             case None            => () // render failed (logged); skip this frame
           val renderEnd = System.nanoTime()
           reportIfSlow(t, renderStart - buildStart, renderEnd - renderStart)

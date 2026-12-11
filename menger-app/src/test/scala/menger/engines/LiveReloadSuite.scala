@@ -209,9 +209,9 @@ class LiveReloadSuite extends AnyFlatSpec with Matchers with MockFactory:
     override protected def showReloadNote(note: Option[String]): Unit = notes += note
 
     private val file = java.io.File("scene.scala")
-    def failReload(failure: SceneFailure): Unit = reloadFailed(file, failure)
-    def reload(): Unit = reloaded("scene", "1 object(s)")
-    def changeKind(toAnimated: Boolean): Unit = kindChanged(file, toAnimated)
+    def failReload(failure: SceneFailure): Unit = reloadFailed(file, failure, "")
+    def reload(): Unit = reloaded("scene", "1 object(s)", "")
+    def changeKind(toAnimated: Boolean): Unit = kindChanged(file, toAnimated, "")
 
     def check(specs: List[ObjectSpec], accumulation: Int = 1): scala.util.Try[Unit] =
       precheck(specs, accumulation)

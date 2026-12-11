@@ -479,10 +479,10 @@ class InteractiveEngine(
     * logged and the current scene keeps running -- it must never kill the window. */
   private def startWatchingSceneFile(file: java.io.File): Unit =
     watchSceneFile(file) {
-      case Right(LoadedScene.Static(newScene)) =>
-        GdxRuntime.postRunnable(() => reloadScene(file, newScene))
-      case Right(LoadedScene.Animated(_)) => kindChanged(file, toAnimated = true)
-      case Left(error) => reloadFailed(file, SceneFailure.Load(error))
+      case (Right(LoadedScene.Static(newScene)), sha) =>
+        GdxRuntime.postRunnable(() => reloadScene(file, newScene, sha))
+      case (Right(LoadedScene.Animated(_)), sha) => kindChanged(file, toAnimated = true, sha)
+      case (Left(error), sha) => reloadFailed(file, SceneFailure.Load(error), sha)
     }
 
   /** Everything a reload replaces, so a failed rebuild can put the previous scene back. */
@@ -522,26 +522,27 @@ class InteractiveEngine(
     * builders) and the current one is torn down only if that passes; if the build still fails,
     * the previous state is restored and rebuilt. It used to clear the instances first, so a
     * failed build left a black window whose state claimed the new scene. */
-  private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene): Unit =
+  private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene, sha: String): Unit =
     val converted = Try(convertForReload(dslScene))
     val checked = converted.flatMap { configs =>
       precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty)),
         configs.accumulationFrames).map(_ => configs)
     }
     checked match
-      case Failure(e) => reloadFailed(file, SceneFailure.of(e))
+      case Failure(e) => reloadFailed(file, SceneFailure.of(e), sha)
       case Success(configs) =>
         val previous = reloadPoint
         applyReloaded(configs)
         rebuildScene(settingsChanged = true) match
           case Success(_) =>
             applyFileCameraIfChanged(configs.camera)
-            reloaded("scene", s"${configs.scene.objectSpecs.map(_.size).getOrElse(0)} object(s)")
+            reloaded(
+              "scene", s"${configs.scene.objectSpecs.map(_.size).getOrElse(0)} object(s)", sha)
           case Failure(e) =>
             restore(previous)
             rebuildScene(settingsChanged = true).failed.foreach(again =>
               frameFailed("restoring the previous scene", again))
-            reloadFailed(file, SceneFailure.of(e).prefixed("the new scene did not build"))
+            reloadFailed(file, SceneFailure.of(e).prefixed("the new scene did not build"), sha)
         renderResources.markNeedsRender()
         GdxRuntime.requestRendering()
 
@@ -772,7 +773,9 @@ class InteractiveEngine(
         val maybeBytes = maybeRenderWithStats(width, height)
         GdxRuntime.setWindowTitle(shownTitle)
         maybeBytes match
-          case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
+          case Some(rgbaBytes) =>
+            renderResources.renderToScreen(rgbaBytes, width, height)
+            firstFrameDrawn()
           case None => () // render failed (logged); keep needsRender=true → retry next frame
       else
         renderResources.redrawExisting(width, height)

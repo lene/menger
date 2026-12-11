@@ -105,6 +105,7 @@ class PreviewEngine(
   override protected def onStartupFailed(e: Throwable): Unit = startupFailed(e)
   override protected def onFrameFailed(context: String, e: Throwable): Unit = frameFailed(context, e)
   override protected def onFrameSlow(detail: String): Unit = frameSlow(detail)
+  override protected def onFrameDrawn(): Unit = firstFrameDrawn()
 
   // The command line's --denoise/--no-denoise wins over the scene's, for every frame.
   override protected def denoiseModeFor(configs: SceneConverter.SceneConfigs): DenoiseMode =
@@ -207,19 +208,21 @@ class PreviewEngine(
   // Runs on the watcher's own thread; the swap itself happens on the GL thread. A bad edit is
   // logged and the playing scene keeps running -- it must never kill the window.
   private def startWatchingSceneFile(file: java.io.File): Unit =
-    watchSceneFile(file) { loaded =>
+    watchSceneFile(file) { (loaded, sha) =>
       PreviewEngine.reloadDecision(loaded, previewConfig, realtime, everyFrame) match
         case PreviewEngine.Reload(fn, config) =>
-          GdxRuntime.postRunnable(() => reloadScene(file, fn, config))
-        case PreviewEngine.KindChanged     => kindChanged(file, toAnimated = false)
-        case PreviewEngine.Rejected(failure) => reloadFailed(file, failure)
+          GdxRuntime.postRunnable(() => reloadScene(file, fn, config, sha))
+        case PreviewEngine.KindChanged     => kindChanged(file, toAnimated = false, sha)
+        case PreviewEngine.Rejected(failure) => reloadFailed(file, failure, sha)
     }
 
   // GL thread. The preview takes its camera from the scene on every frame, so a camera edit
   // shows without further handling (F64). The new scene's first frame is checked before the
   // swap (review 2026-10-14, menger#101): a scene that cannot build used to replace the playing
   // one and then fail on every frame.
-  private def reloadScene(file: java.io.File, fn: Float => Scene, config: TAnimationConfig): Unit =
+  private def reloadScene(
+    file: java.io.File, fn: Float => Scene, config: TAnimationConfig, sha: String
+  ): Unit =
     noteActivity() // an edit is not idleness
     val checked = scala.util.Try(stateFor(fn, config)).flatMap(newState =>
       precheck(
@@ -233,9 +236,9 @@ class PreviewEngine(
         if fileProjections(state.get()) != fileProjections(newState) then
           offset4D.set(Interactive4DOffset.Zero)
         state.set(newState)
-        reloaded("animated scene", s"duration ${config.endT}s")
+        reloaded("animated scene", s"duration ${config.endT}s", sha)
         requestRedraw()
-      case scala.util.Failure(e) => reloadFailed(file, SceneFailure.of(e))
+      case scala.util.Failure(e) => reloadFailed(file, SceneFailure.of(e), sha)
 
 object PreviewEngine:
 

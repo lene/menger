@@ -101,4 +101,8 @@ class ProcessContractSuite extends AnyFlatSpec with Matchers:
     WindowEvents.Version shouldBe events("version").num.toInt
     val line = ujson.read(WindowEvents.line(WindowEvents.Kind.Up, "x")).obj
     line.keySet shouldBe events("fields").obj.keySet
+    // Optional fields are written only when they have a value (msa#64).
+    val everything = ujson.read(WindowEvents.line(
+      WindowEvents.Kind.Reloaded, "x", sceneSha256 = "h", firstFrameFollows = true)).obj
+    everything.keySet shouldBe events("fields").obj.keySet ++ events("optionalFields").obj.keySet
     WindowStateFile.SchemaVersion shouldBe contract("windowStateSchemaVersion").str

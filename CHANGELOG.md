@@ -52,6 +52,14 @@
   `Material.metal(Color(0.75f, 0.76f, 0.78f))` "Gold"; a metal is told apart by its colour alone.
   The manifest is 4.2.0 (additive). menger-scene-agent regenerates its manifest and names a metal
   preset only when the colour matches too.
+- The window's events say what the scene agent had to guess (lene/menger-scene-agent#64): a new
+  event `first_frame`, once per window, when the first frame is on screen (a cold OptiX start can
+  take a minute, and `up` comes before it: the watcher starts at once), and `up` carries
+  `firstFrameFollows: true` so a reader can tell a window that will say it from an older one.
+  `reloaded`, `reload_failed` and `kind_changed` carry `sceneSha256`, the SHA-256 of the scene
+  source that reload compiled (nothing is reported for a file that changed while it was being
+  loaded; its own reload follows), so a reader knows which of its writes an event answers.
+  Additive to the window-event contract (version 1), in `contracts/process-result.json`.
 
 - The sandbox's resource bounds are tested with hostile scenes (lene/menger#78):
   `test-containment.sh live`, and so the nightly "Scene Validator Sandbox" job, runs a scene that
