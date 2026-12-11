@@ -292,16 +292,21 @@ memory-backed file system (a tmpfs) of `MENGER_RENDER_OUTPUT_LIMIT_MIB` MiB insi
 (1024, so 1 GiB), and that is a hard limit: a write that does not fit fails, however the scene
 makes it. Point `--save-name` and `--video` into `export/`; a path anywhere else is refused by the
 read-only file system. The size counts against the container's memory (`MENGER_RENDER_MEMORY`,
-12g), so it must be smaller than that, and what the window itself needs (its 8 GiB heap, the
-native memory and the 2 GiB `/tmp`) has to fit next to it: raise both for a long export.
+12g): its 8 GiB heap, its 2 GiB `/tmp`, 1 GiB for native memory and the export size have to fit
+into it, and the launcher refuses to start otherwise, naming those numbers. For a longer export
+raise both variables. The scene's directory may not have a `:` in its path.
 
 What was written to `export/` appears in the host's `export/` when the window has been closed,
-not before. The launcher reads it then and copies regular files and directories only, never
-links or device files, never more than the limit, and only into `export/`; each entry that is not
-copied is named on its standard error. If the launcher is killed with SIGKILL together with
-everything it started, the exports are lost.
-The window's state file (`<scene>.window-state.json`) is read from the container every second and
-written next to the scene by the launcher.
+not before; the launcher waits for the copy, which is also done when it is ended with TERM, INT
+or HUP (then it is done first, and the window is stopped after). It copies regular files and
+directories only, never links or device files, never more than the limit, and only into
+`export/`; each entry that is not copied is named on its standard error, and so is a copy that
+failed altogether (with docker's words, and the memory limit if that killed the container). If
+the launcher is killed with SIGKILL, its X server and so the window end with it, and the copy it
+started still takes place; if everything it started is killed, the exports are lost and the
+container ends by itself a minute after its window was closed. The window's state file
+(`<scene>.window-state.json`) is read from the container every second and written next to the
+scene by the launcher.
 
 ### Caustics (Light Focusing Effects)
 

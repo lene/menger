@@ -346,7 +346,7 @@ nothing_started_before_a_bad_path() {
 # container's memory, whose pages it is made of (output-bound.sh); a refusal starts nothing.
 export_limit_is_checked() {
   local label out status
-  for label in "abc" "0" "12288" "99999999"; do
+  for label in "abc" "0" "1025" "12288" "99999999"; do
     rm -f "$TMP/limit.args"
     out="$(window_run "$TMP/limit.args" "" MENGER_RENDER_OUTPUT_LIMIT_MIB="$label"; echo "exit $?")"
     if [[ "$out" == *'"tag": "refused"'* ]] && [[ "$out" == *"exit 2" ]] &&
@@ -360,11 +360,55 @@ export_limit_is_checked() {
   then ok "run-render-window.sh refuses the default export limit with 1g of memory"
   else fail "the default export limit with 1g of memory was not refused: $out"; fi
   rm -f "$TMP/limit.args"
-  window_run "$TMP/limit.args" "" MENGER_RENDER_MEMORY=2g MENGER_RENDER_OUTPUT_LIMIT_MIB=1500 \
+  out="$(window_run "$TMP/limit.args" "" MENGER_RENDER_OUTPUT_LIMIT_MIB=1025; echo "exit $?")"
+  if [[ "$out" == *"heap 8192"* ]] && [[ "$out" == *"/tmp 2048"* ]] &&
+     [[ "$out" == *"native headroom 1024"* ]] && [[ "$out" == *"defaults: 12g and 1024 MiB"* ]]
+  then ok "the refusal of an export limit that does not fit names the budget and the defaults"
+  else fail "the memory budget refusal does not name its parts: $out"; fi
+  rm -f "$TMP/limit.args"
+  window_run "$TMP/limit.args" "" MENGER_RENDER_MEMORY=16g MENGER_RENDER_OUTPUT_LIMIT_MIB=4096 \
     > /dev/null
-  require_args "run-render-window.sh with an export limit of 1500 MiB" "$TMP/limit.args" \
-    "--memory 2g" "--tmpfs $TMP/session/window/export:rw,noexec,nosuid,nodev,size=1572864000,\
+  require_args "run-render-window.sh with an export limit of 4096 MiB" "$TMP/limit.args" \
+    "--memory 16g" "--tmpfs $TMP/session/window/export:rw,noexec,nosuid,nodev,size=4294967296,\
 nr_inodes=100000,mode=0700,uid=$(id -u),gid=$(id -g)"
+}
+
+# colon_in_the_scene_directory_is_refused: --tmpfs takes `path:options`, so the export directory's
+# path may have no ':'. The refusal names the directory and says what to do.
+colon_in_the_scene_directory_is_refused() {
+  local out
+  mkdir -p "$TMP/session/with:colon"; echo 'object S' > "$TMP/session/with:colon/current.scala"
+  rm -f "$TMP/colon.args"
+  out="$(DOCKER_ARGS_FILE="$TMP/colon.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    XDG_RUNTIME_DIR="$TMP/run" "$HERE/run-render-window.sh" --display :42 \
+    --scene "$TMP/session/with:colon/current.scala" 2>/dev/null; echo "exit $?")"
+  if [[ "$out" == *"$TMP/session/with:colon"* ]] && [[ "$out" == *"move the scene"* ]] &&
+     [[ "$out" == *"exit 2" ]] && [ ! -e "$TMP/colon.args" ] &&
+     [ ! -e "$TMP/session/with:colon/export" ]
+  then ok "run-render-window.sh refuses a ':' in the scene directory, naming it"
+  else fail "a ':' in the scene directory was not refused as it should: $out"; fi
+}
+
+# export_loss_is_reported: the user's exports that do not arrive are said not to, with the reason:
+# docker's own words when the tar could not be started, and the memory limit when that killed the
+# container. A tar that works says nothing of it.
+export_loss_is_reported() {
+  local err="$TMP/lost.err"
+  local said="OCI runtime exec failed: fork/exec /bin/tar: resource temporarily unavailable"
+  DOCKER_SLEEP=3 DOCKER_STATE="true true" DOCKER_EXEC_FAIL="$said" \
+    DOCKER_ARGS_FILE="$TMP/lost.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 XDG_RUNTIME_DIR="$TMP/run" \
+    "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --display :42 \
+    >/dev/null 2> "$err"
+  if grep -q "export not copied: docker exec failed (exit 126)" "$err" &&
+     grep -q "resource temporarily unavailable" "$err" && grep -q "OOM-killed" "$err"
+  then ok "a failing docker exec is reported with docker's words and the OOM state"
+  else fail "no reason for the lost export: $(cat "$err")"; fi
+  DOCKER_SLEEP=3 DOCKER_ARGS_FILE="$TMP/lost.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    XDG_RUNTIME_DIR="$TMP/run" "$HERE/run-render-window.sh" --display :42 \
+    --scene "$TMP/session/window/current.scala" >/dev/null 2> "$err"
+  if ! grep -q "not copied" "$err"
+  then ok "a copy that works reports nothing"
+  else fail "a working copy reported: $(cat "$err")"; fi
 }
 
 # collector_copies_only_regular_files: what the container leaves in its export directory is
@@ -396,7 +440,7 @@ add("./viaLink/planted.txt", data=b"x"); add("./taken", data=b"a file where a di
 add("./huge.bin", data=b"x" * 5000); add("./last.txt", data=b"last")
 t.close()
 PY
-  python3 "$HERE/collect-export.py" "$dest" 1000 100 < "$TMP/collect.tar" 2> "$err"
+  python3 "$HERE/collect-export.py" "$dest" 1000 100 60 < "$TMP/collect.tar" 2> "$err"
   local status=$?
   listing="$(cd "$dest" && find . -mindepth 1 ! -path ./viaLink | sort | tr '\n' ' ')"
   [ "$listing" = "$expected" ] &&
@@ -417,11 +461,19 @@ PY
   # A stream that stops inside a file leaves no name for it; the stream's size is bounded too.
   mkdir -p "$TMP/collected-cut"
   head -c 3000 "$TMP/collect.tar" |
-    python3 "$HERE/collect-export.py" "$TMP/collected-cut" 100000 100 2>/dev/null
+    python3 "$HERE/collect-export.py" "$TMP/collected-cut" 100000 100 60 2>/dev/null
   if [ -e "$TMP/collected-cut/saved.txt" ] && [ ! -e "$TMP/collected-cut/huge.bin" ] &&
      ! compgen -G "$TMP/collected-cut/.partial*" >/dev/null
   then ok "export copy-out: a cut-short stream leaves no half file"
   else fail "export copy-out: a cut-short stream left $(ls -A "$TMP/collected-cut")"; fi
+  # The other hostile streams, built and read in python (test-collect-export.py).
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      "ok   - "*) echo "$line" ;;
+      *) fail "${line#FAIL - }" ;;
+    esac
+  done < <(python3 "$HERE/test-collect-export.py" 2>&1)
 }
 
 # image_id_is_resolved_once: the tag is looked up once and both runs use the id it gave, so an
@@ -466,6 +518,19 @@ case "$1" in
     }
     # A container that is still running: what a second wrapper contends with.
     [ -z "${DOCKER_SLEEP:-}" ] || sleep "$DOCKER_SLEEP" ;;
+  # The launcher's questions to a running container (output-bound.sh): its state, and what it
+  # reads out of it. DOCKER_STATE: "<running> <oom killed>"; DOCKER_EXEC_FAIL: docker's own words
+  # when the tar cannot be started (exit 126); DOCKER_EXEC_TAR: the tar stream the container gives
+  # (an empty archive by default); DOCKER_EXEC_LOG: the `touch` commands, which mark the end.
+  inspect) case "$*" in *State.Running*) echo "${DOCKER_STATE:-true false}" ;; esac ;;
+  exec) shift
+    case "$*" in
+      *"/bin/sh -c"*)
+        [ -z "${DOCKER_EXEC_FAIL:-}" ] || { echo "$DOCKER_EXEC_FAIL" >&2; exit 126; }
+        if [ -n "${DOCKER_EXEC_TAR:-}" ]; then cat "$DOCKER_EXEC_TAR"; else
+          head -c 10240 /dev/zero; fi ;;
+      *"/usr/bin/touch"*) echo "$*" >> "${DOCKER_EXEC_LOG:-/dev/null}" ;;
+    esac ;;
 esac
 exit 0
 EOF
@@ -576,6 +641,8 @@ EOF
     image_id_is_resolved_once
     nothing_started_before_a_bad_path
     export_limit_is_checked
+    colon_in_the_scene_directory_is_refused
+    export_loss_is_reported
     collector_copies_only_regular_files
     render_lock_follows_the_app
     window_output_is_capped
@@ -795,7 +862,7 @@ stop_hostile_guard() {
 # $TMP/<label>.out/.err, its exit status in RUN_STATUS and its time in RUN_SECONDS.
 run_validator() {
   local label="$1" scene="$2" image="$3" started=$SECONDS; shift 3
-  env "$@" "$HERE/run-sandboxed.sh" "$scene" --image "$image" \
+  env "$@" "$HERE/run-sandboxed.sh" "$scene" --image "$image" --test-only-no-vocabulary \
     > "$TMP/$label.out" 2> "$TMP/$label.err"
   RUN_STATUS=$?
   RUN_SECONDS=$((SECONDS - started))
@@ -870,6 +937,7 @@ container_ends_without_its_wrapper() {
   rm -f "$pidfile"
   SCENE_VALIDATOR_TIMEOUT=$limit setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$pidfile" \
     "$HERE/run-sandboxed.sh" "$(hostile_scene sleep-forever)" --image "$image" \
+    --test-only-no-vocabulary \
     > /dev/null 2>&1 &
   disown   # its SIGKILL below is no news
   for _ in $(seq 20); do [ -s "$pidfile" ] && break; sleep 0.25; done
@@ -1029,6 +1097,34 @@ window_killed_launcher_leaves_nothing() {
   nothing_left "render window: killed launcher ($mode)"
 }
 
+# window_signal_keeps_exports <scene> <signal>: the launcher is told to end (TERM, HUP) while the
+# window is open; what the scene had saved is on the host when it has ended, and nothing runs.
+# (INT cannot be tested from a script: a job started in the background ignores it.)
+window_signal_keeps_exports() {
+  local scene="$1" signal="$2" dir="$TMP/session/window/export" pidfile="$TMP/launcher.pid"
+  local err="$TMP/signal.err" launcher seen
+  rm -rf "$dir"; mkdir -p "$dir"; rm -f "$pidfile"
+  scene="$(hostile_scene export-save "s#@EXPORT_DIR@#$dir#")"
+  MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ \
+    "$pidfile" "$HERE/run-render-window.sh" --scene "$scene" > /dev/null 2> "$err" &
+  disown
+  for _ in $(seq 20); do [ -s "$pidfile" ] && break; sleep 0.25; done
+  launcher="$(cat "$pidfile" 2>/dev/null)"
+  for _ in $(seq 240); do grep -q 'PROBE saved: written' "$err" && break; sleep 0.5; done
+  sleep 3   # the window is up
+  kill -"$signal" "$launcher"
+  seen=$SECONDS
+  while kill -0 "$launcher" 2>/dev/null && [ $((SECONDS - seen)) -le 120 ]; do sleep 1; done
+  sleep 2
+  if [ "$(cat "$dir/saved-before-signal.txt" 2>/dev/null)" = "saved before" ] &&
+     grep -q "copying the export directory first" "$err" && ! kill -0 "$launcher" 2>/dev/null
+  then ok "render window: after $signal the export is copied before the container is stopped" \
+    "(launcher ended after $((SECONDS - seen - 2)) s)"
+  else fail "render window: after $signal the export is lost: $(ls -A "$dir") $(tail -3 "$err")"
+    kill -9 "$launcher" 2>/dev/null; fi
+  nothing_left "render window: $signal"
+}
+
 # window_resource_bounds_hold: what applies to the window. Not the time: the window is an
 # interactive session with no limit of its own (run-render-window.sh), so a scene that never ends
 # its initializer holds it until its user closes it. The OptiX cache is seeded by now.
@@ -1045,13 +1141,15 @@ window_resource_bounds_hold() {
   # The window's JVM may take 8 GiB, so only the kernel stops native memory, at the container's
   # (lowered here: the test does not need the 12 GiB it is given).
   window_start window-memory 300 "$(hostile_scene native-hog)" MENGER_RENDER_MEMORY=1g \
-    MENGER_RENDER_OUTPUT_LIMIT_MIB=64
+    MENGER_RENDER_OUTPUT_LIMIT_MIB=64 MENGER_TEST_ONLY_NO_MEMORY_BUDGET=1
   status="$(cat "$TMP/window-memory.status")"
   native_hog_is_killed "render window" "$TMP/window-memory.err"
   if [ "$status" -eq 137 ]; then ok "render window: the OOM kill ends the launcher with exit 137"
   else fail "render window: native hog: exit $status"; fi
   nothing_left "render window: memory"
   window_export_bounds_hold
+  window_signal_keeps_exports "$TMP/session/window/sphere.scala" TERM
+  window_signal_keeps_exports "$TMP/session/window/sphere.scala" HUP
   window_killed_launcher_leaves_nothing "$TMP/session/window/sphere.scala" launcher
   window_killed_launcher_leaves_nothing "$TMP/session/window/sphere.scala" group
 }

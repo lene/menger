@@ -16,10 +16,13 @@
 #   MENGER_TEXTURE_DIR                 mounted read-only at its host path, if set
 #   MENGER_RENDER_MEMORY / _CPUS / _PIDS_LIMIT   resource bounds (12g / 4 / 1024)
 #   MENGER_RENDER_OUTPUT_LIMIT_MIB     the size of the container's export/ directory (1024): a
-#                                      tmpfs, so a hard limit, counted against MENGER_RENDER_MEMORY
-#                                      (it must be smaller)
+#                                      tmpfs, so a hard limit, counted against MENGER_RENDER_MEMORY:
+#                                      the heap (8 GiB), /tmp (2 GiB), 1 GiB for native memory and
+#                                      this limit have to fit into it, or the launcher refuses
 #   MENGER_OUTPUT_LIMIT_BYTES          what is passed on of each of the window's stdout and stderr
 #                                      (16 MiB; output-cap.sh)
+#   MENGER_TEST_ONLY_NO_MEMORY_BUDGET  =1: do not check that the export limit fits the memory
+#                                      limit; for the containment test that lowers the latter
 #   XDG_RUNTIME_DIR                    where the render lock lives (default /tmp, as the app's)
 #   MENGER_RENDER_CACHE_DIR            parent of the OptiX shader caches, one per image id (default
 #                                      $XDG_CACHE_HOME/menger-render-window); see optix-seed.sh
@@ -30,8 +33,10 @@
 # The scene's directory is mounted read-only. Its `export/` directory (the scene agent's export
 # directory) is a tmpfs of MENGER_RENDER_OUTPUT_LIMIT_MIB (1024) inside the container: an export's
 # `--save-name`/`--video` must point into it, and what is in it is copied to the host's `export/`
-# when the window has been closed (output-bound.sh). The window's state file, which used to sit
-# next to the scene, is read from the container every second and written there by this launcher.
+# when the window has been closed (output-bound.sh), also when this launcher is told to end with
+# TERM, INT or HUP (the copy comes first, then the container is stopped). The window's state file,
+# which used to sit next to the scene, is read from the container every second and written there
+# by this launcher.
 #
 # The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
 # `$XDG_RUNTIME_DIR/menger-render-<user>.lock` (mode 0600), the app's own default lock file
@@ -73,7 +78,7 @@ PIDS="${MENGER_RENDER_PIDS_LIMIT:-1024}"
 # shellcheck source=optix-seed.sh
 . "$(dirname "$(readlink -f "$0")")/optix-seed.sh"       # optix_cache_dir, seed_optix_cache
 # shellcheck source=output-bound.sh
-. "$(dirname "$(readlink -f "$0")")/output-bound.sh"     # OUTPUT_DIR, guard_output_dir, ...
+. "$(dirname "$(readlink -f "$0")")/output-bound.sh"     # OUTPUT_DIR, collect_export, ...
 
 # /tmp is exec: LWJGL and optix-jni extract their native libraries there.
 containment_flags "$MEMORY" "$CPUS" "$PIDS" rw,exec,nosuid,size=2g
@@ -147,7 +152,10 @@ command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (a
 scene_dir="$(cd "$(dirname "$scene")" && pwd -P)"
 scene_real="$scene_dir/$(basename "$scene")"
 # The export directory is passed to --tmpfs, whose argument is split at ':'.
-case "$scene_dir" in *:*) refuse "render window: the scene's directory may not contain ':'" ;; esac
+case "$scene_dir" in
+  *:*) refuse "render window: the scene's directory $scene_dir contains ':', which the export \
+directory's mount cannot be named with; move the scene to a directory without one" ;;
+esac
 prepare_output_dir "$scene_dir"
 for ((i = 0; i < ${#container_args[@]}; i++)); do
   [ "${container_args[i]}" != "$scene" ] || container_args[i]="$scene_real"
@@ -180,14 +188,15 @@ fi
 
 work="$(mktemp -d)"
 name="menger-render-window-$$-$(date +%s)"
-xserver_pid="" title_pid="" collect_pid="" sync_pid="" reaper_pid=""
+xserver_pid="" title_pid="" collect_pid="" reaper_pid=""
 cleanup() {
+  trap '' TERM INT HUP   # a second signal does not cut the copy of the user's exports short
+  [ -z "$collect_pid" ] || copy_on_signal "$name" "$collect_pid"
   docker kill "$name" >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker kill "$name-seed" >/dev/null 2>&1 || true
   [ -z "$title_pid" ] || kill "$title_pid" 2>/dev/null || true
   [ -z "$collect_pid" ] || kill "$collect_pid" 2>/dev/null || true
-  [ -z "$sync_pid" ] || kill "$sync_pid" 2>/dev/null || true
   [ -z "$reaper_pid" ] || kill "$reaper_pid" 2>/dev/null || true
   [ -z "$xserver_pid" ] || kill "$xserver_pid" 2>/dev/null || true
   rm -rf "$work"
@@ -290,10 +299,9 @@ run_capped "$work" - docker run --rm --name "$name" \
   "${mounts[@]}" \
   --entrypoint /bin/sh "$IMAGE_ID" "${WINDOW_ENTRY[@]}" 9>&- &
 docker_pid=$!
-# Both end when the docker client or this launcher is gone (a killed launcher leaves them alone).
-sync_window_state "$name" "$scene_real.window-state.json" "$docker_pid" $$ 9>&- &
-sync_pid=$!
-collect_export "$name" "$scene_real.window-state.json" "$docker_pid" $$ 9>&- &
+# Ends when the docker client does. It outlives a launcher that was killed with SIGKILL, to take
+# the export directory over; it stops copying the state file then.
+collect_export "$name" "$scene_real.window-state.json" $$ "$docker_pid" "$work" 9>&- &
 collect_pid=$!
 status=0
 wait "$docker_pid" || status=$?

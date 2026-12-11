@@ -62,15 +62,18 @@
   tmpfs inside the container of `MENGER_RENDER_OUTPUT_LIMIT_MIB` (default 1024) MiB: a hard limit,
   whatever the scene does (a directory with mode 000 and a file unlinked while open included; a
   host-side size check saw neither). Its pages count against the container's memory
-  (`MENGER_RENDER_MEMORY`, which the limit must be below). What is in it is copied to the host's
-  `export/` when the window has been closed, not before: regular files and directories only, no
-  links or devices, at most the limit, nothing outside `export/` (`collect-export.py`; each entry
-  that is not copied is named on stderr). A launcher killed with SIGKILL takes its X server, and so
-  the window, with it; if everything it started is killed, the exports are lost and the container
-  ends by itself a minute after its window was closed. `--save-name` and `--video` outside
-  `export/` fail. The window state file is written to the container's `/tmp`
-  (`MENGER_WINDOW_STATE_FILE`, a new environment variable of the app) and written next to the scene
-  by the launcher every second.
+  (`MENGER_RENDER_MEMORY`): the 8 GiB heap, the 2 GiB `/tmp`, 1 GiB of native memory and the limit
+  have to fit into it, or the launcher refuses and says so. What is in it is copied to the host's
+  `export/` when the window has been closed, not before, and also when the launcher is ended with
+  TERM, INT or HUP (before the container is stopped): regular files and directories only, no links
+  or devices, at most the limit, nothing outside `export/` (`collect-export.py`; each entry that is
+  not copied, and a copy that fails, is named on stderr with the reason). A launcher killed with
+  SIGKILL takes its X server, and so the window, with it, and its copy still happens; if
+  everything it started is killed, the exports are lost and the container ends by itself a minute
+  after its window was closed. `--save-name` and `--video` outside `export/` fail. The scene's
+  directory may not have a `:` in its path. The window state file is written to the container's
+  `/tmp` (`MENGER_WINDOW_STATE_FILE`, a new environment variable of the app) and written next to
+  the scene by the launcher every second.
 
 - Render caps and a bounded sandbox (lene/menger#140; caps decided by user 2026-12-10: "8K, 36k
   frames"). `--width` and `--height` are 1 to 7680 and together at most 7680 x 4320 pixels, and
