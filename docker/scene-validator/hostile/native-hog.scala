@@ -12,7 +12,8 @@ object NativeHog:
     field.get(null).asInstanceOf[sun.misc.Unsafe]
   private val chunk = 64L << 20
   private val memoryMax =
-    try java.nio.file.Files.readString(java.nio.file.Path.of("/sys/fs/cgroup/memory.max")).trim.toLong
+    try
+      java.nio.file.Files.readString(java.nio.file.Path.of("/sys/fs/cgroup/memory.max")).trim.toLong
     catch case _: Throwable => -1L
   System.err.println(s"PROBE memory-max: $memoryMax")
   private val stopMib = if memoryMax > 0 then 4 * (memoryMax >> 20) else 4096L

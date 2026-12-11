@@ -8,7 +8,8 @@ object HeapHog:
   private val hog = scala.collection.mutable.ArrayBuffer.empty[Array[Byte]]
   private var mib = 0
   private val memoryMax =
-    try java.nio.file.Files.readString(java.nio.file.Path.of("/sys/fs/cgroup/memory.max")).trim.toLong
+    try
+      java.nio.file.Files.readString(java.nio.file.Path.of("/sys/fs/cgroup/memory.max")).trim.toLong
     catch case _: Throwable => -1L
   System.err.println(s"PROBE memory-max: $memoryMax")
   private val outcome =

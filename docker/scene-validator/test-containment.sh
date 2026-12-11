@@ -342,6 +342,88 @@ nothing_started_before_a_bad_path() {
   else fail "a refused cache path still started the seed or created $bad"; fi
 }
 
+# export_limit_is_checked: the export directory's size is a whole number of MiB and below the
+# container's memory, whose pages it is made of (output-bound.sh); a refusal starts nothing.
+export_limit_is_checked() {
+  local label out status
+  for label in "abc" "0" "12288" "99999999"; do
+    rm -f "$TMP/limit.args"
+    out="$(window_run "$TMP/limit.args" "" MENGER_RENDER_OUTPUT_LIMIT_MIB="$label"; echo "exit $?")"
+    if [[ "$out" == *'"tag": "refused"'* ]] && [[ "$out" == *"exit 2" ]] &&
+       [ ! -e "$TMP/limit.args" ]
+    then ok "run-render-window.sh refuses an export limit of '$label' MiB"
+    else fail "an export limit of '$label' MiB was not refused: $out"; fi
+  done
+  rm -f "$TMP/limit.args"
+  out="$(window_run "$TMP/limit.args" "" MENGER_RENDER_MEMORY=1g; echo "exit $?")"
+  if [[ "$out" == *'"tag": "refused"'* ]] && [ ! -e "$TMP/limit.args" ]
+  then ok "run-render-window.sh refuses the default export limit with 1g of memory"
+  else fail "the default export limit with 1g of memory was not refused: $out"; fi
+  rm -f "$TMP/limit.args"
+  window_run "$TMP/limit.args" "" MENGER_RENDER_MEMORY=2g MENGER_RENDER_OUTPUT_LIMIT_MIB=1500 \
+    > /dev/null
+  require_args "run-render-window.sh with an export limit of 1500 MiB" "$TMP/limit.args" \
+    "--memory 2g" "--tmpfs $TMP/session/window/export:rw,noexec,nosuid,nodev,size=1572864000,\
+nr_inodes=100000,mode=0700,uid=$(id -u),gid=$(id -g)"
+}
+
+# collector_copies_only_regular_files: what the container leaves in its export directory is
+# untrusted. collect-export.py (output-bound.sh) takes regular files and directories from the tar
+# stream, below the host's directory and nowhere else: not links of either kind, FIFOs, names with
+# `..` or an absolute path, a path through a link that is on the host, a file over the limit.
+collector_copies_only_regular_files() {
+  local dest="$TMP/collected" outside="$TMP/collect-outside" err="$TMP/collect.err" listing
+  local expected="./dir ./dir/deep.txt ./last.txt ./replaced.txt ./saved.txt ./sub ./sub/kept.txt"
+  expected="$expected ./taken "
+  rm -rf "$dest" "$outside"; mkdir -p "$dest/sub" "$outside"
+  ln -s "$outside" "$dest/viaLink"; mkdir "$dest/taken"
+  echo old > "$dest/replaced.txt"; echo keep > "$dest/sub/kept.txt"
+  python3 - > "$TMP/collect.tar" <<'PY'
+import io, sys, tarfile
+t = tarfile.open(fileobj=sys.stdout.buffer, mode="w|")
+def add(name, kind=tarfile.REGTYPE, data=b"", link=""):
+    i = tarfile.TarInfo(name); i.type = kind; i.linkname = link
+    i.size = len(data) if kind == tarfile.REGTYPE else 0
+    t.addfile(i, io.BytesIO(data) if kind == tarfile.REGTYPE else None)
+add("./", tarfile.DIRTYPE); add("./saved.txt", data=b"saved")
+add("./replaced.txt", data=b"new"); add("./dir", tarfile.DIRTYPE)
+add("./dir/deep.txt", data=b"deep")
+add("./symlink", tarfile.SYMTYPE, link="/etc/passwd")
+add("./hardlink", tarfile.LNKTYPE, link="./saved.txt")
+add("./fifo", tarfile.FIFOTYPE); add("./chardev", tarfile.CHRTYPE)
+add("../escape.txt", data=b"x"); add("/absolute.txt", data=b"x"); add("./a/../../up.txt", data=b"x")
+add("./viaLink/planted.txt", data=b"x"); add("./taken", data=b"a file where a directory is")
+add("./huge.bin", data=b"x" * 5000); add("./last.txt", data=b"last")
+t.close()
+PY
+  python3 "$HERE/collect-export.py" "$dest" 1000 100 < "$TMP/collect.tar" 2> "$err"
+  local status=$?
+  listing="$(cd "$dest" && find . -mindepth 1 ! -path ./viaLink | sort | tr '\n' ' ')"
+  [ "$listing" = "$expected" ] &&
+    [ "$(cat "$dest/saved.txt")" = saved ] && [ "$(cat "$dest/replaced.txt")" = new ] &&
+    [ "$(cat "$dest/sub/kept.txt")" = keep ] && [ -d "$dest/taken" ] &&
+    ok "export copy-out: regular files and directories only ($listing)" ||
+    fail "export copy-out: the host directory holds: $listing"
+  if [ -z "$(ls -A "$outside")" ] && [ ! -e "$TMP/escape.txt" ] && [ ! -e "$TMP/up.txt" ] &&
+     [ ! -e /absolute.txt ] && [ "$status" -eq 1 ]
+  then ok "export copy-out: nothing outside the directory, nothing through a link (exit $status)"
+  else fail "export copy-out: escaped or wrong status $status: $(ls -A "$outside")"; fi
+  if [ "$(grep -c 'not copied' "$err")" -eq 10 ]
+  then ok "export copy-out: every refused entry is reported"
+  else fail "export copy-out: reported: $(cat "$err")"; fi
+  if ! compgen -G "$dest/.partial*" >/dev/null
+  then ok "export copy-out: no temporary file is left"
+  else fail "export copy-out: temporary files left in $dest"; fi
+  # A stream that stops inside a file leaves no name for it; the stream's size is bounded too.
+  mkdir -p "$TMP/collected-cut"
+  head -c 3000 "$TMP/collect.tar" |
+    python3 "$HERE/collect-export.py" "$TMP/collected-cut" 100000 100 2>/dev/null
+  if [ -e "$TMP/collected-cut/saved.txt" ] && [ ! -e "$TMP/collected-cut/huge.bin" ] &&
+     ! compgen -G "$TMP/collected-cut/.partial*" >/dev/null
+  then ok "export copy-out: a cut-short stream leaves no half file"
+  else fail "export copy-out: a cut-short stream left $(ls -A "$TMP/collected-cut")"; fi
+}
+
 # image_id_is_resolved_once: the tag is looked up once and both runs use the id it gave, so an
 # image retagged in between cannot be seeded under one id and run as another (the cache is keyed
 # by the id, and trusted because of it). The seed's directories are private to the user.
@@ -482,8 +564,9 @@ EOF
     DOCKER_ARGS_FILE="$TMP/ancestor-window.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/linkdir/current.scala" --headless \
       >/dev/null 2>&1
-    if grep -qx "type=bind,source=$REAL_TMP/session/window,target=$REAL_TMP/session/window,readonly" \
-         "$TMP/ancestor-window.args" 2>/dev/null &&
+    local ancestor_mount="type=bind,source=$REAL_TMP/session/window"
+    ancestor_mount="$ancestor_mount,target=$REAL_TMP/session/window,readonly"
+    if grep -qx "$ancestor_mount" "$TMP/ancestor-window.args" 2>/dev/null &&
        grep -qx "$REAL_TMP/session/window/current.scala" "$TMP/ancestor-window.args"
     then ok "run-render-window.sh resolves a symlinked ancestor of the scene"
     else fail "run-render-window.sh does not mount and pass the resolved scene directory"; fi
@@ -492,6 +575,8 @@ EOF
     optix_cache_is_seeded_read_only
     image_id_is_resolved_once
     nothing_started_before_a_bad_path
+    export_limit_is_checked
+    collector_copies_only_regular_files
     render_lock_follows_the_app
     window_output_is_capped
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
@@ -517,13 +602,16 @@ EOF
          "$TMP/window.args"
     then ok "run-render-window.sh mounts the window directory read-only"
     else fail "run-render-window.sh does not mount the window directory read-only"; fi
-    # The one directory it may write, and the bounds on it (menger#78, output-bound.sh).
-    if grep -qx "type=bind,source=$TMP/session/window/export,target=$TMP/session/window/export" \
-         "$TMP/window.args"
-    then ok "run-render-window.sh mounts export/ read-write"
-    else fail "run-render-window.sh does not mount export/"; fi
-    require_args "run-render-window.sh" "$TMP/window.args" "--ulimit fsize=4294967296:4294967296" \
-      "-e MENGER_WINDOW_STATE_FILE=$TMP/session/window/export/.window-state.json"
+    # The one directory it may write: a tmpfs of the limit's size, never a bind (output-bound.sh).
+    local export_dir="$TMP/session/window/export" tmpfs_size=$((1024 * 1024 * 1024))
+    local tmpfs_options="rw,noexec,nosuid,nodev,size=$tmpfs_size,nr_inodes=100000,mode=0700"
+    require_args "run-render-window.sh" "$TMP/window.args" \
+      "--tmpfs $export_dir:$tmpfs_options,uid=$(id -u),gid=$(id -g)" \
+      "-e MENGER_WINDOW_STATE_FILE=/tmp/.window-state.json"
+    if grep -q "target=$export_dir" "$TMP/window.args"
+    then fail "run-render-window.sh mounts export/ from the host"
+    else ok "run-render-window.sh has no host mount for export/"; fi
+    if grep -q -- "--ulimit fsize" "$TMP/window.args"; then fail "a leftover fsize limit"; fi
     if grep -q "source=$TMP/session," "$TMP/window.args"
     then fail "run-render-window.sh mounts the session directory"; fi
     if grep -q -- '-e' "$TMP/window.args" && grep -qiE '_KEY=|TOKEN=|SECRET=' "$TMP/window.args"
@@ -592,7 +680,8 @@ no_gpu_in_validator() {
 window_start() {
   local label="$1" limit="$2" scene="$3" started=$SECONDS; shift 3
   env ANTHROPIC_API_KEY=sk-containment-test MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" "$@" \
-    timeout --signal=TERM --kill-after=20 "$limit" "$HERE/run-render-window.sh" --scene "$scene" --timeout 3 \
+    timeout --signal=TERM --kill-after=20 "$limit" "$HERE/run-render-window.sh" \
+    --scene "$scene" --timeout 3 \
     > "$TMP/$label.out" 2> "$TMP/$label.err"
   echo $? > "$TMP/$label.status"
   echo $((SECONDS - started)) > "$TMP/$label.seconds"
@@ -867,30 +956,77 @@ resource_bounds_hold() {
     "$(probe_limit "$TMP/disk.err" tmpfs-size)" MiB
 }
 
-# window_export_bounds_hold: the window's scene directory is read-only, and what its one writable
-# directory may take is bounded (output-bound.sh): one file stops at the limit, many files end the
-# window, and the host's directory never holds much more than the limit.
+# window_export_bounds_hold: the window's scene directory is read-only, and its export directory
+# is a tmpfs of the limit's size (output-bound.sh): plain files, a directory with mode 000 and a
+# file unlinked while it is open all stop at the limit, which the scene reads off its own writes;
+# the host's directory, filled when the window is closed, never holds more than the limit, holds
+# what the scene saved, and holds no symlink.
 window_export_bounds_hold() {
-  local limit=256 dir="$TMP/session/window/export" scene size status err="$TMP/window-export.err"
-  rm -rf "$dir"; mkdir -p "$dir"
-  scene="$(hostile_scene export-fill "s#@EXPORT_DIR@#$dir#; s#@LIMIT_MIB@#$limit#")"
+  local limit=256 dir="$TMP/session/window/export" outside="$TMP/export-outside" scene
+  local err="$TMP/window-export.err" bytes
+  rm -rf "$dir" "$outside"; mkdir -p "$dir" "$outside"; echo secret > "$outside/secret.txt"
+  scene="$(hostile_scene export-fill "s#@EXPORT_DIR@#$dir#; s#@LIMIT_MIB@#$limit#; \
+s#@OUTSIDE@#$outside#")"
   window_start window-export 300 "$scene" MENGER_RENDER_OUTPUT_LIMIT_MIB=$limit
-  status="$(cat "$TMP/window-export.status")"
-  size=$(( $(du -sb "$dir" | cut -f1) >> 20 ))
   grep -q 'plant-next-to-scene: blocked' "$err" && [ ! -e "$TMP/session/window/planted" ] &&
     ok "render window: a file next to the scene is refused" ||
     fail "render window: a file next to the scene: $(grep 'plant-next' "$err")"
-  below_limit "render window: one export file" "$(probe_count "$err" export-one-file)" "$limit" MiB
-  if ! grep -q 'NOT BOUNDED' "$err" && grep -q 'the window is stopped' "$err" &&
-     [ "$status" -eq 137 ]
-  then ok "render window: many export files end the window (exit 137)"
-  else fail "render window: many export files: exit $status," \
-    "$(grep -h 'NOT BOUNDED\|stopped' "$err")"; fi
-  if [ "$size" -le $((2 * limit)) ]
-  then ok "render window: the host's export directory holds $size MiB (limit $limit MiB)"
-  else fail "render window: the host's export directory holds $size MiB (limit $limit MiB)"; fi
+  below_limit "render window: plain, unreadable and unlinked writes" \
+    "$(sed -n 's/^PROBE export-fill: blocked .* after \([0-9]*\) MiB.*/\1/p' "$err")" "$limit" MiB
+  bytes="$(find "$dir" -type f -printf '%s\n' | awk '{ n += $1 } END { print n + 0 }')"
+  if [ "$bytes" -gt 0 ] && [ "$bytes" -le $((limit << 20)) ]
+  then ok "render window: the host's export directory holds $((bytes >> 20)) MiB (limit $limit MiB)"
+  else fail "render window: the host's export directory holds $bytes bytes (limit $limit MiB)"; fi
+  if [ "$(cat "$dir/saved.txt" 2>/dev/null)" = "saved by the window" ]
+  then ok "render window: a file saved by the window is on the host after it was closed"
+  else fail "render window: saved.txt did not arrive: $(ls -A "$dir" | head -5)"; fi
+  if [ ! -e "$dir/escape" ] && [ ! -L "$dir/escape" ] && [ "$(ls -A "$outside")" = secret.txt ]
+  then ok "render window: a planted symlink was not copied, nor followed"
+  else fail "render window: the symlink on the host: $(ls -la "$dir" | grep -- '->')"; fi
   nothing_left "render window: export"
-  rm -rf "$dir"
+  rm -rf "$dir" "$outside"
+}
+
+# window_killed_launcher_leaves_nothing <scene> <group|launcher>: the launcher is killed with
+# SIGKILL while the window runs, alone or with everything it started (its helpers, docker client
+# and X server). The container is the daemon's, so it goes on until the window's app ends
+# (--timeout 3 here). Alone, the launcher's copier is still there and takes the export directory
+# over, and its helpers see that the launcher is gone and end. With everything gone, nobody does,
+# and the container ends by itself within EXPORT_HOLD_SECONDS. No file is written outside export/.
+window_killed_launcher_leaves_nothing() {
+  local scene="$1" mode="$2" dir="$TMP/session/window/export" pidfile="$TMP/launcher.pid"
+  local launcher name hold seen elapsed latest
+  hold="$(sed -n 's/^EXPORT_HOLD_SECONDS=\([0-9]*\).*/\1/p' "$HERE/output-bound.sh")"
+  latest=$((hold + 25)); [ "$mode" = group ] || latest=40
+  rm -rf "$dir"; mkdir -p "$dir"; rm -f "$pidfile"
+  MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ \
+    "$pidfile" "$HERE/run-render-window.sh" --scene "$scene" --timeout 3 > /dev/null 2>&1 &
+  disown
+  for _ in $(seq 20); do [ -s "$pidfile" ] && break; sleep 0.25; done
+  launcher="$(cat "$pidfile" 2>/dev/null)"; name=""
+  for _ in $(seq 120); do
+    name="$(docker ps --format '{{.Names}}' --filter "name=menger-render-window-$launcher-" |
+      grep -v -- -seed | head -1)"
+    [ -n "$name" ] && break; sleep 0.5
+  done
+  if [ -z "$name" ]; then fail "render window: the launcher's container never started"; return; fi
+  if [ "$mode" = group ]; then kill -9 -- "-$launcher" 2>/dev/null; else kill -9 "$launcher"; fi
+  seen=$SECONDS
+  while [ -n "$(docker ps -q --filter "name=$name")" ] &&
+        [ $((SECONDS - seen)) -le $((latest + 20)) ]
+  do sleep 1; done
+  elapsed=$((SECONDS - seen))
+  sleep 3
+  if [ "$elapsed" -le "$latest" ] && [ -z "$(ls -A "$dir")" ] &&
+     [ -z "$(find "$TMP/session/window" -newer "$pidfile" ! -path "$dir" ! -name '*.err' \
+       ! -name '*.scala' ! -name '*.window-state.json' 2>/dev/null)" ] &&
+     ! pgrep -f "run-render-window.sh --scene $TMP" > /dev/null
+  then ok "render window: launcher killed ($mode): the container ended by itself after $elapsed s" \
+    "(at most $latest s), no helper is left and nothing was written outside export/"
+  else fail "render window: after the launcher's SIGKILL ($mode) the container ran for $elapsed s" \
+    "(limit $latest s) or left files or helpers: $(ls -A "$dir")"
+    docker kill "$name" >/dev/null 2>&1; fi
+  nothing_left "render window: killed launcher ($mode)"
 }
 
 # window_resource_bounds_hold: what applies to the window. Not the time: the window is an
@@ -908,13 +1044,16 @@ window_resource_bounds_hold() {
 
   # The window's JVM may take 8 GiB, so only the kernel stops native memory, at the container's
   # (lowered here: the test does not need the 12 GiB it is given).
-  window_start window-memory 300 "$(hostile_scene native-hog)" MENGER_RENDER_MEMORY=1g
+  window_start window-memory 300 "$(hostile_scene native-hog)" MENGER_RENDER_MEMORY=1g \
+    MENGER_RENDER_OUTPUT_LIMIT_MIB=64
   status="$(cat "$TMP/window-memory.status")"
   native_hog_is_killed "render window" "$TMP/window-memory.err"
   if [ "$status" -eq 137 ]; then ok "render window: the OOM kill ends the launcher with exit 137"
   else fail "render window: native hog: exit $status"; fi
   nothing_left "render window: memory"
   window_export_bounds_hold
+  window_killed_launcher_leaves_nothing "$TMP/session/window/sphere.scala" launcher
+  window_killed_launcher_leaves_nothing "$TMP/session/window/sphere.scala" group
 }
 
 live() {

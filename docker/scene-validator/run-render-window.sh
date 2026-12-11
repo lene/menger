@@ -15,8 +15,9 @@
 #   MENGER_RENDER_EXPECT_DSL_REVISION  refuse unless the image's DSL revision label matches
 #   MENGER_TEXTURE_DIR                 mounted read-only at its host path, if set
 #   MENGER_RENDER_MEMORY / _CPUS / _PIDS_LIMIT   resource bounds (12g / 4 / 1024)
-#   MENGER_RENDER_OUTPUT_LIMIT_MIB     the most the container may write to export/ (4096), in all
-#                                      and in one file
+#   MENGER_RENDER_OUTPUT_LIMIT_MIB     the size of the container's export/ directory (1024): a
+#                                      tmpfs, so a hard limit, counted against MENGER_RENDER_MEMORY
+#                                      (it must be smaller)
 #   MENGER_OUTPUT_LIMIT_BYTES          what is passed on of each of the window's stdout and stderr
 #                                      (16 MiB; output-cap.sh)
 #   XDG_RUNTIME_DIR                    where the render lock lives (default /tmp, as the app's)
@@ -26,11 +27,11 @@
 # Refuses (tagged `refused` result, exit 2, nothing started) a --width/--height/--frames beyond the
 # caps of menger.dsl.ResourceLimits (render-caps.sh): the X server below is sized from them.
 #
-# The scene's directory is mounted read-only. The one place the container may write is its `export/`
-# directory (the scene agent's export directory), which a scene cannot grow past
-# MENGER_RENDER_OUTPUT_LIMIT_MIB (4096): see output-bound.sh. An export's `--save-name`/`--video`
-# must point into it; the window's state file, which used to sit next to the scene, is written
-# there and copied next to the scene by this launcher.
+# The scene's directory is mounted read-only. Its `export/` directory (the scene agent's export
+# directory) is a tmpfs of MENGER_RENDER_OUTPUT_LIMIT_MIB (1024) inside the container: an export's
+# `--save-name`/`--video` must point into it, and what is in it is copied to the host's `export/`
+# when the window has been closed (output-bound.sh). The window's state file, which used to sit
+# next to the scene, is read from the container every second and written there by this launcher.
 #
 # The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
 # `$XDG_RUNTIME_DIR/menger-render-<user>.lock` (mode 0600), the app's own default lock file
@@ -44,9 +45,11 @@
 # given to this launcher names the host lock file instead.
 #
 # No time limit: the window is an interactive session, and an export may take hours. What bounds it
-# is the memory/pids limits and --init; a launcher that is killed with SIGKILL leaves the container
-# running until its window is closed, which the user can do (the window is theirs, unlike the
-# validator's run, which nobody watches and which has a deadline inside the container).
+# is the memory/pids limits and --init. A launcher that is killed with SIGKILL leaves the container
+# to the daemon, but its X server ends with it, which closes the window (the window is theirs,
+# unlike the validator's run, which nobody watches and which has a deadline inside the container).
+# The copier it started goes on and takes the export directory over; if that is killed too, the
+# container ends EXPORT_HOLD_SECONDS after its app, and what was exported is lost with it.
 #
 # `--attest` (the only argument) prints one JSON line saying how this script runs its container
 # (sandbox, network, root file system, image, image digest) and starts nothing, not even an X
@@ -110,7 +113,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   container_args+=("${args[i]}")
 done
 check_render_caps "$width" "$height" "$frames" ${animate_specs[@]+"${animate_specs[@]}"}
-check_output_limit
+check_output_limit "$MEMORY"
 
 # hold_render_lock <file or "">: the exclusive, non-blocking flock of SA-AD-16 ("a second request
 # is refused, never queued"), on file descriptor 9 until this launcher ends. Nothing it starts
@@ -143,6 +146,8 @@ command -v "$xserver" >/dev/null || refuse "render window: $xserver not found (a
 # mount; it does not close it, as a directory the agent writes to cannot be made immutable.
 scene_dir="$(cd "$(dirname "$scene")" && pwd -P)"
 scene_real="$scene_dir/$(basename "$scene")"
+# The export directory is passed to --tmpfs, whose argument is split at ':'.
+case "$scene_dir" in *:*) refuse "render window: the scene's directory may not contain ':'" ;; esac
 prepare_output_dir "$scene_dir"
 for ((i = 0; i < ${#container_args[@]}; i++)); do
   [ "${container_args[i]}" != "$scene" ] || container_args[i]="$scene_real"
@@ -175,14 +180,15 @@ fi
 
 work="$(mktemp -d)"
 name="menger-render-window-$$-$(date +%s)"
-xserver_pid="" title_pid="" guard_pid="" sync_pid=""
+xserver_pid="" title_pid="" collect_pid="" sync_pid="" reaper_pid=""
 cleanup() {
   docker kill "$name" >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker kill "$name-seed" >/dev/null 2>&1 || true
   [ -z "$title_pid" ] || kill "$title_pid" 2>/dev/null || true
-  [ -z "$guard_pid" ] || kill "$guard_pid" 2>/dev/null || true
+  [ -z "$collect_pid" ] || kill "$collect_pid" 2>/dev/null || true
   [ -z "$sync_pid" ] || kill "$sync_pid" 2>/dev/null || true
+  [ -z "$reaper_pid" ] || kill "$reaper_pid" 2>/dev/null || true
   [ -z "$xserver_pid" ] || kill "$xserver_pid" 2>/dev/null || true
   rm -rf "$work"
 }
@@ -206,6 +212,10 @@ fi
 DISPLAY="$display" "$xserver" -displayfd 3 -auth "$work/xserver.auth" -extension XTEST \
   -nolisten tcp "${server_args[@]}" 3> "$work/display" 2> "$work/xserver.log" 9>&- &
 xserver_pid=$!
+# The X server is this launcher's: if the launcher is killed without a chance to clean up (SIGKILL),
+# the X server ends too, and so does the window that was using it. Nothing is left on the display.
+( while alive $$; do sleep 1; done; kill "$xserver_pid" 2>/dev/null ) 9>&- &
+reaper_pid=$!
 for _ in $(seq 100); do [ -s "$work/display" ] && break; sleep 0.1; done
 nested="$(tr -d '[:space:]' < "$work/display")"
 [[ "$nested" =~ ^[0-9]+$ ]] && [ -S "/tmp/.X11-unix/X$nested" ] \
@@ -225,7 +235,7 @@ if [ -z "$headless" ] && command -v xdotool >/dev/null; then
   (
     set +eu +o pipefail   # an empty search (no window yet) is the normal case, not an error
     outer="" shown=""
-    while sleep 1; do
+    while alive $$ && sleep 1; do
       [ -n "$outer" ] \
         || outer="$(DISPLAY="$display" xdotool search --name "^$xephyr_title\$" 2>/dev/null | head -1)"
       inner="$(DISPLAY=":$nested" XAUTHORITY="$cookie" xdotool search --name . 2>/dev/null | head -1)"
@@ -244,7 +254,6 @@ seed_optix_cache "$OPTIX_CACHE_DIR" "$name-seed" "$work/seed" "$IMAGE_ID" "$sock
 
 mounts=(
   --mount "type=bind,source=$scene_dir,target=$scene_dir,readonly"
-  --mount "type=bind,source=$OUTPUT_DIR,target=$OUTPUT_DIR"
   --mount "type=bind,source=$OPTIX_CACHE_DIR,target=$OPTIX_SEED_TARGET,readonly"
   --mount "type=bind,source=$socket,target=$socket,readonly"
   --mount "type=bind,source=$cookie,target=/xauth/cookie,readonly"
@@ -264,9 +273,10 @@ run_capped "$work" - docker run --rm --name "$name" \
   `# (live-tested)` \
   --ipc none \
   --user "$(id -u):$(id -g)" \
-  `# no file longer than the output limit; the guard below bounds all of them (output-bound.sh)` \
-  --ulimit "fsize=$OUTPUT_LIMIT_BYTES_TOTAL:$OUTPUT_LIMIT_BYTES_TOTAL" \
-  -e MENGER_WINDOW_STATE_FILE="$OUTPUT_DIR/$WINDOW_STATE_NAME" \
+  `# the one directory it may write: a tmpfs, copied out when the window is closed` \
+  `# (output-bound.sh)` \
+  --tmpfs "$(output_tmpfs)" \
+  -e MENGER_WINDOW_STATE_FILE="$WINDOW_STATE_PATH" \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
   `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was` \
@@ -280,11 +290,12 @@ run_capped "$work" - docker run --rm --name "$name" \
   "${mounts[@]}" \
   --entrypoint /bin/sh "$IMAGE_ID" "${WINDOW_ENTRY[@]}" 9>&- &
 docker_pid=$!
-guard_output_dir "$OUTPUT_DIR" "$name" 9>&- &
-guard_pid=$!
-sync_window_state "$OUTPUT_DIR/$WINDOW_STATE_NAME" "$scene_real.window-state.json" 9>&- &
+# Both end when the docker client or this launcher is gone (a killed launcher leaves them alone).
+sync_window_state "$name" "$scene_real.window-state.json" "$docker_pid" $$ 9>&- &
 sync_pid=$!
+collect_export "$name" "$scene_real.window-state.json" "$docker_pid" $$ 9>&- &
+collect_pid=$!
 status=0
 wait "$docker_pid" || status=$?
-copy_window_state "$OUTPUT_DIR/$WINDOW_STATE_NAME" "$scene_real.window-state.json"
+wait "$collect_pid" || true
 exit "$status"

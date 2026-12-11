@@ -81,13 +81,19 @@ seed_optix_cache() {
 OPTIX_WINDOW_APP=/opt/menger-app/bin/menger-app
 OPTIX_SEED_TARGET=/optix-seed
 OPTIX_CACHE_TARGET=/tmp/optix-cache
-# $0 is the seed, $1 the cache, then the app and its arguments.
+# $0 is the seed, $1 the cache, then the app and its arguments. The app is not exec'ed: the shell
+# stays to hand its export directory over (EXPORT_HAND_OVER, output-bound.sh) and ends with the
+# app's status.
 # shellcheck disable=SC2016  # the variables are the container shell's
-OPTIX_COPY_AND_RUN='mkdir -p "$1" && cp -a "$0"/. "$1"/ && shift && exec "$@"'
+OPTIX_COPY_AND_RUN='mkdir -p "$1" && cp -a "$0"/. "$1"/ || exit 1
+shift
+"$@"
+status=$?'
 
 # window_entry <app args...>: sets WINDOW_ENTRY, the arguments after the image name (and
 # `--entrypoint /bin/sh`) that start the window with its cache copied from the seed.
 window_entry() {
-  WINDOW_ENTRY=(-c "$OPTIX_COPY_AND_RUN" "$OPTIX_SEED_TARGET" "$OPTIX_CACHE_TARGET"
-    "$OPTIX_WINDOW_APP" "$@")
+  WINDOW_ENTRY=(-c "$OPTIX_COPY_AND_RUN
+$EXPORT_HAND_OVER
+"'exit "$status"' "$OPTIX_SEED_TARGET" "$OPTIX_CACHE_TARGET" "$OPTIX_WINDOW_APP" "$@")
 }
