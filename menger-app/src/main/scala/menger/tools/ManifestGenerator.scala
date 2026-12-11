@@ -504,9 +504,7 @@ object ManifestGenerator extends LazyLogging:
         PresetManifest(p.id, p.name, p.effect.wire, p.note)),
       productCaps = FieldConstraints.products.map(c =>
         ProductCapManifest(c.typeName, c.fields, c.max)),
-      compileSurface = CompileSurfaceManifest(
-        RestrictedClasspath.ScenePackages.toList.sorted.map("menger." + _)
-      )
+      compileSurface = CompileSurfaceManifest(RestrictedClasspath.CompileSurface)
     )
 
   private def writeManifest(manifest: DslManifest, outputPath: String): Either[String, Unit] =
