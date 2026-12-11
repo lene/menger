@@ -47,6 +47,15 @@
 
 ### Added
 
+- The sandbox's resource bounds are tested with hostile scenes (lene/menger#78):
+  `test-containment.sh live`, and so the nightly "Scene Validator Sandbox" job, runs a scene that
+  spins and one that sleeps (the validator answers `phase-timeout:load`, exit 1), the wrapper's
+  limit (exit 124, no container left), a container whose wrapper was killed with SIGKILL (it ends
+  by its own deadline), a thread and a process bomb (stopped below `--pids-limit`, nothing left on
+  the host), a heap hog (`OutOfMemoryError` below `--memory`), a native memory hog (OOM-killed,
+  reported as `refused` with exit status 137) and a disk fill (stopped at the tmpfs size). The
+  render window gets the bombs, the memory and the disk; it has no time limit by design.
+
 - Render caps and a bounded sandbox (lene/menger#140; caps decided by user 2026-12-10: "8K, 36k
   frames"). `--width` and `--height` are 1 to 7680 and together at most 7680 x 4320 pixels, and
   `--frames` (and the `frames=N` parts of `--animate`, together) at most 36,000; the CLI and

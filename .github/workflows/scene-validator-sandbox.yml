@@ -86,7 +86,8 @@ jobs:
 
       # ... and runs a hostile scene through both images, which must block every probe
       # (network, DNS, the user's home, files next to the scene, writes, credentials, the
-      # Docker socket). The render window is checked only where an X display is reachable;
-      # the script says so when it is not.
-      - name: Run the hostile probe scene through both containers
+      # Docker socket), then hostile scenes that use up the resource bounds (time, processes,
+      # memory, disk; menger#78). The render window is checked only where an X display is
+      # reachable; the script says so when it is not.
+      - name: Run the hostile probe scenes through both containers
         run: ./docker/scene-validator/test-containment.sh live
