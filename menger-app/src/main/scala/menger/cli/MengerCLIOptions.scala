@@ -54,11 +54,18 @@ object MengerCLIOptions:
     *
     * Note this is still a predictable path in a world-writable directory; a symlink planted
     * before first use redirects the lock. `--render-lock-path` exists for anyone who needs to
-    * put it somewhere only they can write. */
+    * put it somewhere only they can write.
+    *
+    * `XDG_RUNTIME_DIR` (private to the user, mode 0700) is used when it is set, as by the
+    * sandboxed window's launcher (`run-render-window.sh`, menger#140): both lock the same file,
+    * so a window in the sandbox and one run directly still exclude each other (SA-AD-16). */
   def defaultRenderLockPath: String =
     val user = Option(System.getProperty("user.name")).filter(_.nonEmpty).getOrElse("unknown")
-    java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), s"menger-render-$user.lock")
-      .toString
+    renderLockPath(sys.env.get("XDG_RUNTIME_DIR"), System.getProperty("java.io.tmpdir"), user)
+
+  def renderLockPath(runtimeDir: Option[String], tmpDir: String, user: String): String =
+    val directory = runtimeDir.filter(_.nonEmpty).getOrElse(tmpDir)
+    java.nio.file.Paths.get(directory, s"menger-render-$user.lock").toString
 
 class MengerCLIOptions(arguments: Seq[String])
     extends ScallopConf(arguments)

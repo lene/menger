@@ -17,7 +17,7 @@
 #   MENGER_RENDER_MEMORY / _CPUS / _PIDS_LIMIT   resource bounds (12g / 4 / 1024)
 #   MENGER_OUTPUT_LIMIT_BYTES          what is passed on of each of the window's stdout and stderr
 #                                      (16 MiB; output-cap.sh)
-#   XDG_RUNTIME_DIR                    where the render lock lives (default /run/user/<uid>)
+#   XDG_RUNTIME_DIR                    where the render lock lives (default /tmp, as the app's)
 #   MENGER_RENDER_CACHE_DIR            parent of the OptiX shader caches, one per image id (default
 #                                      $XDG_CACHE_HOME/menger-render-window); see optix-seed.sh
 #
@@ -25,10 +25,15 @@
 # caps of menger.dsl.ResourceLimits (render-caps.sh): the X server below is sized from them.
 #
 # The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
-# `$XDG_RUNTIME_DIR/menger-render-window-<uid>.lock` (mode 0600) around the container, for a window
-# that stays open (not --headless; not a frame export, unless --preview). It is not mounted into
-# the container, so the app's own --render-lock-path is neither passed nor needed there. A
-# `--render-lock-path <file>` given to this launcher names the host lock file instead.
+# `$XDG_RUNTIME_DIR/menger-render-<user>.lock` (mode 0600), the app's own default lock file
+# (MengerCLIOptions.defaultRenderLockPath), so that a window here and an app run directly exclude
+# each other. It is taken exactly when the app takes it (Main.shouldLock): not for --headless, not
+# for the frame export of an animated scene (--frames without --preview). A preview, a frozen t and
+# a saved single image are windows to the app, and a static scene cannot be told from an animated
+# one here, so they are locked. The lock is held around the container and the first start's OptiX
+# seed run (optix-seed.sh), which may take minutes. It is not mounted into the container, so the
+# app's own --render-lock-path is neither passed nor needed there. A `--render-lock-path <file>`
+# given to this launcher names the host lock file instead.
 #
 # No time limit: the window is an interactive session, and an export may take hours. What bounds it
 # is the memory/pids limits and --init; a launcher that is killed with SIGKILL leaves the container
@@ -66,8 +71,8 @@ if [ "${1:-}" = "--attest" ]; then
   exit 0
 fi
 
-scene="" display="${DISPLAY:-}" lock="" width=800 height=600 frames="" headless=""
-batch="" preview=""   # a frame export or a single image: no window stays open
+scene="" display="${DISPLAY:-}" lock="" width=800 height=600 frames="" headless="" preview=""
+animate_specs=()   # the --animate values: "frames=N:rot-y=0-90" ...
 args=("$@") container_args=()
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
@@ -78,17 +83,23 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     # The host's lock file (see the header), not the container's: dropped from its arguments.
     --render-lock-path) lock="${args[i + 1]:-}"; i=$((i + 1)); continue ;;
     --render-lock-path=*) lock="${args[i]#*=}"; continue ;;
-    --width) width="${args[i + 1]:-}" ;;
-    --width=*) width="${args[i]#*=}" ;;
-    --height) height="${args[i + 1]:-}" ;;
-    --height=*) height="${args[i]#*=}" ;;
-    --frames) frames="${args[i + 1]:-}"; batch=1 ;;
-    --frames=*) frames="${args[i]#*=}"; batch=1 ;;
-    --t|--t=*|--save-name|--save-name=*) batch=1 ;;
+    --width|-w) width="${args[i + 1]:-}" ;;
+    --width=*|-w=*) width="${args[i]#*=}" ;;
+    --height|-h) height="${args[i + 1]:-}" ;;
+    --height=*|-h=*) height="${args[i]#*=}" ;;
+    --frames) frames="${args[i + 1]:-}" ;;
+    --frames=*) frames="${args[i]#*=}" ;;
+    # A list option: every value up to the next option (scallop's ArgType.LIST).
+    --animate)
+      for ((j = i + 1; j < ${#args[@]}; j++)); do
+        [[ "${args[j]}" != -* ]] || break
+        animate_specs+=("${args[j]}")
+      done ;;
+    --animate=*) animate_specs+=("${args[i]#*=}") ;;
   esac
   container_args+=("${args[i]}")
 done
-check_render_caps "$width" "$height" "$frames"
+check_render_caps "$width" "$height" "$frames" ${animate_specs[@]+"${animate_specs[@]}"}
 
 # hold_render_lock <file or "">: the exclusive, non-blocking flock of SA-AD-16 ("a second request
 # is refused, never queued"), on file descriptor 9 until this launcher ends. Nothing it starts
@@ -96,12 +107,16 @@ check_render_caps "$width" "$height" "$frames"
 # the next window start look like a second window.
 hold_render_lock() {
   local file="$1"
-  [ -n "$file" ] || file="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/menger-render-window-$(id -u).lock"
+  # The app's default: MengerCLIOptions.renderLockPath (an empty XDG_RUNTIME_DIR is unset).
+  [ -n "$file" ] || file="${XDG_RUNTIME_DIR:-/tmp}/menger-render-$(id -un).lock"
   command -v flock >/dev/null || refuse "render window: flock not found (apt install util-linux)"
+  # A link planted in a shared directory would make the chmod below follow it.
+  [ ! -L "$file" ] || refuse "render window: the render lock may not be a symlink: $file"
   { (umask 077; : >> "$file") && chmod 600 "$file"; } 2>/dev/null \
     || refuse "render window: cannot create the render lock $file (XDG_RUNTIME_DIR set?)"
   exec 9>> "$file"
-  flock -n 9 || refuse "render window: another render window holds the render lock $file; close it first"
+  flock -n 9 || refuse \
+    "render window: another render window holds the render lock $file; close it first"
 }
 # A window gets a nested Xephyr on the user's display; a headless run (an export) an invisible Xvfb.
 if [ -n "$headless" ]; then xserver=Xvfb package=xvfb; else xserver=Xephyr package=xserver-xephyr; fi
@@ -126,16 +141,25 @@ display_number="${display#*:}"; display_number="${display_number%%.*}"
 socket="/tmp/.X11-unix/X$display_number"
 [ -S "$socket" ] || refuse "render window: X socket $socket not found"
 
+# The image is looked up once, here: the seed and the window run the id this gives (optix-seed.sh).
+# ',' and '=' cannot be passed to --mount; refused now, before anything is created or started.
+resolve_optix_image "$IMAGE" || refuse \
+  "render window: image $IMAGE not found (build it: menger/docker/scene-validator/build.sh)"
+case "$scene_dir${MENGER_TEXTURE_DIR:-}$OPTIX_CACHE_DIR" in
+  *,*|*=*) refuse "render window: paths may not contain ',' or '='" ;;
+esac
+
 if [ -n "${MENGER_RENDER_EXPECT_DSL_REVISION:-}" ]; then
-  label="$(docker inspect -f '{{index .Config.Labels "menger.dsl-content-revision"}}' "$IMAGE" \
+  label="$(docker inspect -f '{{index .Config.Labels "menger.dsl-content-revision"}}' "$IMAGE_ID" \
     2>/dev/null || true)"
   [ "$label" = "$MENGER_RENDER_EXPECT_DSL_REVISION" ] || refuse \
     "render image $IMAGE was built from a different DSL manifest (image: ${label:-<no label>}); rebuild it: menger/docker/scene-validator/build.sh"
 fi
 
-# Only a window that stays open holds it, as in the app (`Main.shouldLock`): not a headless run,
-# not a frame export or a single image; a preview is a window.
-if [ -z "$headless" ] && { [ -n "$preview" ] || [ -z "$batch" ]; }; then hold_render_lock "$lock"; fi
+# The app's rule (`Main.shouldLock`, see the header): not a headless run, not a frame export.
+if [ -z "$headless" ] && { [ -n "$preview" ] || [ -z "$frames" ]; }; then
+  hold_render_lock "$lock"
+fi
 
 work="$(mktemp -d)"
 name="menger-render-window-$$-$(date +%s)"
@@ -201,20 +225,17 @@ if [ -z "$headless" ] && command -v xdotool >/dev/null; then
   title_pid=$!
 fi
 
-cache_dir="$(optix_cache_dir "$IMAGE")" || refuse "render window: image $IMAGE not found (build it: menger/docker/scene-validator/build.sh)"
-seed_optix_cache "$cache_dir" "$name-seed" "$work/seed" "$IMAGE" "$socket" "$cookie" "$nested"
+seed_optix_cache "$OPTIX_CACHE_DIR" "$name-seed" "$work/seed" "$IMAGE_ID" "$socket" "$cookie" \
+  "$nested"
 
 mounts=(
   --mount "type=bind,source=$scene_dir,target=$scene_dir"
-  --mount "type=bind,source=$cache_dir,target=$OPTIX_SEED_TARGET,readonly"
+  --mount "type=bind,source=$OPTIX_CACHE_DIR,target=$OPTIX_SEED_TARGET,readonly"
   --mount "type=bind,source=$socket,target=$socket,readonly"
   --mount "type=bind,source=$cookie,target=/xauth/cookie,readonly"
 )
 [ -z "${MENGER_TEXTURE_DIR:-}" ] \
   || mounts+=(--mount "type=bind,source=$MENGER_TEXTURE_DIR,target=$MENGER_TEXTURE_DIR,readonly")
-case "$scene_dir${MENGER_TEXTURE_DIR:-}$cache_dir" in
-  *,*|*=*) refuse "render window: paths may not contain ',' or '='" ;;
-esac
 
 window_entry "${container_args[@]}"   # WINDOW_ENTRY: the app, started after the cache is copied
 
@@ -224,18 +245,20 @@ window_entry "${container_args[@]}"   # WINDOW_ENTRY: the app, started after the
 run_capped "$work" - docker run --rm --name "$name" \
   "${CONTAINMENT[@]}" \
   --device nvidia.com/gpu=all \
-  `# no SysV/POSIX shared memory shared with anyone; MIT-SHM is not needed by GLFW/GLX (live-tested)` \
+  `# no SysV/POSIX shared memory shared with anyone; MIT-SHM is not needed by GLFW/GLX` \
+  `# (live-tested)` \
   --ipc none \
   --user "$(id -u):$(id -g)" \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
-  `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was filled` \
-  `# by a trusted run (optix-seed.sh) and is mounted read-only; the window works on a copy of it in` \
-  `# its tmpfs, so code in this container cannot plant entries for a later window (menger#140).` \
+  `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was` \
+  `# filled by a trusted run (optix-seed.sh) and is mounted read-only; the window works on a` \
+  `# copy of it in its tmpfs, so code in this container cannot plant entries for a later` \
+  `# window (menger#140).` \
   -e MENGER_OPTIX_CACHE="$OPTIX_CACHE_TARGET" \
   `# hybrid laptops: GLX on the NVIDIA GPU when the X server runs on the integrated one` \
   ${__NV_PRIME_RENDER_OFFLOAD:+-e __NV_PRIME_RENDER_OFFLOAD="$__NV_PRIME_RENDER_OFFLOAD"} \
   ${__GLX_VENDOR_LIBRARY_NAME:+-e __GLX_VENDOR_LIBRARY_NAME="$__GLX_VENDOR_LIBRARY_NAME"} \
   "${mounts[@]}" \
-  --entrypoint /bin/sh "$IMAGE" "${WINDOW_ENTRY[@]}" 9>&- &
+  --entrypoint /bin/sh "$IMAGE_ID" "${WINDOW_ENTRY[@]}" 9>&- &
 wait $!

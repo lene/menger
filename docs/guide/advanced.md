@@ -279,10 +279,12 @@ interactive session — sequence those yourself if they contend for GPU memory.
 
 When the window runs in the sandbox (`docker/scene-validator/run-render-window.sh`, which the
 scene agent uses), the lock is held by that launcher on the host, not by the app in the
-container: a `flock` on `$XDG_RUNTIME_DIR/menger-render-window-<uid>.lock` (mode 0600), refused
-the same way while another window holds it. The launcher does not mount the lock file or its
-directory into the container, and a `--render-lock-path <file>` given to it names the host lock
-file. The app's own lock, above, is for running `menger-app` directly.
+container: a `flock` on the app's own default lock file,
+`$XDG_RUNTIME_DIR/menger-render-<user>.lock` (`/tmp` when `XDG_RUNTIME_DIR` is unset; mode 0600),
+so a sandboxed window and one started with `menger-app` directly exclude each other, refused the
+same way while another window holds it. The launcher locks exactly when the app does. It does not
+mount the lock file or its directory into the container, and a `--render-lock-path <file>` given
+to it names the host lock file. The app's own lock, above, is for running `menger-app` directly.
 
 ### Caustics (Light Focusing Effects)
 

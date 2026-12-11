@@ -58,10 +58,10 @@ X_SOCKET_DIR=/tmp/.X11-unix
 OUTPUT_LIMIT=1000   # a small cap for the fake container's flood; the wrappers' own is 16 MiB
 FLOOD_BYTES=20000
 
-# validator_output_is_capped: a container that prints FLOOD_BYTES to stdout and to stderr (menger#140:
-# `while true do println("x" * 1_000_000)` filled the daemon's log directory and the caller's
-# memory). The wrapper passes back at most the cap, marks the cut on stderr, and a verdict cut off
-# on stdout is `refused`, never the cut text.
+# validator_output_is_capped: a container that prints FLOOD_BYTES to stdout and to stderr
+# (menger#140: `while true do println("x" * 1_000_000)` filled the daemon's log directory and the
+# caller's memory). The wrapper passes back at most the cap, marks the cut on stderr, and a verdict
+# cut off on stdout is `refused`, never the cut text.
 validator_output_is_capped() {
   local out err
   out="$(DOCKER_FLOOD_BYTES=$FLOOD_BYTES MENGER_OUTPUT_LIMIT_BYTES=$OUTPUT_LIMIT \
@@ -105,10 +105,12 @@ optix_cache_is_seeded_read_only() {
   else fail "the OptiX cache was seeded $(runs_matching "$seed_mount") times"; fi
   if [ "$(runs_matching "$seed_mount" "--scene")" -eq 0 ] &&
      [ "$(runs_matching "$seed_mount" "--objects")" -eq 1 ] &&
-     ! grep -qF -- "$TMP/session" <<< "$(grep -A60 -F -x -- "$seed_mount" "$DOCKER_RUNS_LOG" | sed '/--end-of-run--/q')"
+     ! grep -qF -- "$TMP/session" \
+         <<< "$(grep -A60 -F -x -- "$seed_mount" "$DOCKER_RUNS_LOG" | sed '/--end-of-run--/q')"
   then ok "the seed run gets a built-in scene, never the user's"
   else fail "the seed run was given the user's scene or no built-in one"; fi
-  if [ -e "$dir/.seeded" ]; then ok "the seeded cache is marked"; else fail "no seed mark in $dir"; fi
+  if [ -e "$dir/.seeded" ]; then ok "the seeded cache is marked"
+  else fail "no seed mark in $dir"; fi
   if [ "$(runs_matching "$window_mount" "--entrypoint")" -ge 1 ]
   then ok "the window mounts the cache read-only"
   else fail "the window does not mount the seeded cache read-only at /optix-seed"; fi
@@ -120,9 +122,10 @@ optix_cache_is_seeded_read_only() {
   window_run "$TMP/newimage.args" "" DOCKER_IMAGE_ID=bbbbbbbb > "$TMP/newimage.out"
   rm -f "$X_SOCKET_DIR/X77"
   if [ -e "$MENGER_RENDER_CACHE_DIR/optix-bbbbbbbb/.seeded" ] &&
-     [ "$(runs_matching "type=bind,source=$MENGER_RENDER_CACHE_DIR/optix-bbbbbbbb,target=/optix-cache")" -eq 1 ]
+     [ "$(runs_matching \
+       "type=bind,source=$MENGER_RENDER_CACHE_DIR/optix-bbbbbbbb,target=/optix-cache")" -eq 1 ]
   then ok "a new image id gets a cache of its own, seeded again"
-  else fail "a new image id did not get a fresh seeded cache: $(head -c 300 "$TMP/newimage.out")"; fi
+  else fail "a new image id got no fresh seeded cache: $(head -c 300 "$TMP/newimage.out")"; fi
 }
 
 # output_streams_while_capped: what the container prints reaches the caller while it still runs.
@@ -154,10 +157,10 @@ window_output_is_capped() {
   rm -f "$X_SOCKET_DIR/X77"
   if [ ${#out} -le $((OUTPUT_LIMIT + 200)) ] && [[ "$out" == *truncated* ]]
   then ok "run-render-window.sh caps stdout and marks the cut"
-  else fail "run-render-window.sh passed back ${#out} bytes of stdout (cap $OUTPUT_LIMIT, marker?)"; fi
+  else fail "run-render-window.sh passed back ${#out} bytes of stdout (cap $OUTPUT_LIMIT)"; fi
   if [ ${#err} -le $((OUTPUT_LIMIT + 200)) ] && [[ "$err" == *truncated* ]]
   then ok "run-render-window.sh caps stderr and marks the cut"
-  else fail "run-render-window.sh passed back ${#err} bytes of stderr (cap $OUTPUT_LIMIT, marker?)"; fi
+  else fail "run-render-window.sh passed back ${#err} bytes of stderr (cap $OUTPUT_LIMIT)"; fi
 }
 
 # refuses_render_args <label> <window wrapper arguments...>: the tagged `refused` result, exit 2,
@@ -189,7 +192,8 @@ render_caps() {
   if [[ "$scala" == *"Uhd8kWidth = $RENDER_UHD_8K_WIDTH"* &&
         "$scala" == *"Uhd8kHeight = $RENDER_UHD_8K_HEIGHT"* &&
         "$scala" == *"renderMaxFrames = $RENDER_MAX_FRAMES"* &&
-        "$scala" == *"renderMaxWidth = Uhd8kWidth"* && "$scala" == *"renderMaxHeight = Uhd8kWidth"* ]]
+        "$scala" == *"renderMaxWidth = Uhd8kWidth"* &&
+        "$scala" == *"renderMaxHeight = Uhd8kWidth"* ]]
   then ok "render-caps.sh holds the caps of ResourceLimits"
   else fail "render-caps.sh and ResourceLimits.scala disagree on the render caps: $scala"; fi
   refuses_render_args "a width above 7680" --width 7681 --height 100
@@ -202,6 +206,12 @@ render_caps() {
   refuses_render_args "an over-long width (no arithmetic overflow)" --width 99999999999999999999
   refuses_render_args "a width given as --width=N" --width=7681
   refuses_render_args "more than 36,000 frames" --frames 36001
+  refuses_render_args "a width given as -w N" -w 7681
+  refuses_render_args "a height given as -h N" -h 7681
+  refuses_render_args "--animate frames=N parts above 36,000 together" \
+    --animate frames=20000:rot-y=0-90 frames=16001:rot-y=0-90
+  refuses_render_args "--animate=frames=N above 36,000" --animate=frames=36001:rot-y=0-90
+  refuses_render_args "an --animate frames value that is no number" --animate frames=2x:rot-y=0-90
   rm -f "$TMP/Xvfb.args" "$TMP/caps.args"
   DOCKER_ARGS_FILE="$TMP/caps.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
     "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
@@ -210,6 +220,14 @@ render_caps() {
   if [ -e "$TMP/caps.args" ] && grep -qx -- "7680x4320x24" "$TMP/Xvfb.args"
   then ok "run-render-window.sh accepts 7680 x 4320 and 36,000 frames"
   else fail "run-render-window.sh refuses 8K UHD at the frame cap"; fi
+  rm -f "$TMP/Xvfb.args" "$TMP/caps.args"
+  DOCKER_ARGS_FILE="$TMP/caps.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
+    -w 7680 -h 4320 --animate frames=18000:rot-y=0-90 frames=18000:rot-y=0-90 >/dev/null 2>&1
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ -e "$TMP/caps.args" ] && grep -qx -- "7680x4320x24" "$TMP/Xvfb.args"
+  then ok "run-render-window.sh accepts -w, -h and 36,000 --animate frames in total"
+  else fail "run-render-window.sh refuses -w 7680 -h 4320 and --animate at the frame cap"; fi
 }
 
 # window_run <args file> <lock path or ""> [env...]: a window (not headless) run through the fake
@@ -230,7 +248,7 @@ window_run() {
 render_lock_is_host_side() {
   mkdir -p "$TMP/run"; chmod 700 "$TMP/run"
   local custom="$TMP/custom.lock" default
-  default="$TMP/run/menger-render-window-$(id -u).lock"
+  default="$TMP/run/menger-render-$(id -un).lock"
   window_run "$TMP/lock.args" "$custom" >/dev/null
   rm -f "$X_SOCKET_DIR/X77"
   if grep -qF -- "$custom" "$TMP/lock.args" || grep -qx -- "--render-lock-path" "$TMP/lock.args" ||
@@ -243,7 +261,9 @@ render_lock_is_host_side() {
 
   window_run "$TMP/first.args" "" DOCKER_SLEEP=4 >/dev/null &
   local first=$! waited=0
-  while [ ! -e "$TMP/first.args" ] && [ "$waited" -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done
+  while [ ! -e "$TMP/first.args" ] && [ "$waited" -lt 50 ]; do
+    sleep 0.1; waited=$((waited + 1))
+  done
   local out status
   rm -f "$TMP/second.args"
   out="$(window_run "$TMP/second.args" "")"; status=$?
@@ -259,8 +279,84 @@ render_lock_is_host_side() {
   rm -f "$TMP/third.args"
   window_run "$TMP/third.args" "" >/dev/null
   rm -f "$X_SOCKET_DIR/X77"
-  if [ -e "$TMP/third.args" ]; then ok "run-render-window.sh runs again once the first window has ended"
+  if [ -e "$TMP/third.args" ]; then ok "run-render-window.sh runs again once the first ended"
   else fail "the lock stayed held after the window ended"; fi
+}
+
+# render_lock_follows_the_app: the wrapper holds the render lock exactly when the app would
+# (Main.shouldLock): a window, not a headless run, not the frame export of an animated scene
+# (--frames without --preview). A preview and a single image (--t, --save-name) are windows to
+# the app, and the wrapper cannot tell a static scene from an animated one, so it locks for them.
+render_lock_follows_the_app() {
+  lock_taken "a window" yes
+  lock_taken "a headless run" no --headless
+  lock_taken "a frame export" no --frames 10
+  lock_taken "a headless frame export" no --headless --frames 10
+  lock_taken "a preview" yes --preview
+  lock_taken "a looping preview" yes --preview --loop
+  lock_taken "a preview of frames" yes --preview --frames 10
+  lock_taken "a headless preview" no --headless --preview
+  lock_taken "a frozen t" yes --t 0.5
+  lock_taken "a single saved image" yes --save-name out.png
+  if grep -qF 's"menger-render-$user.lock"' \
+       "$HERE/../../menger-app/src/main/scala/menger/cli/MengerCLIOptions.scala"
+  then ok "the app's default lock is menger-render-<user>.lock, as the wrapper's"
+  else fail "MengerCLIOptions no longer names its default lock menger-render-<user>.lock"; fi
+}
+
+# lock_taken <label> <yes|no> <wrapper arguments...>
+lock_taken() {
+  local label="$1" expected="$2"; shift 2
+  local lock="$TMP/run/menger-render-$(id -un).lock" taken=no
+  rm -f "$lock"
+  env DOCKER_ARGS_FILE="$TMP/rule.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+    XDG_RUNTIME_DIR="$TMP/run" "$HERE/run-render-window.sh" \
+    --scene "$TMP/session/window/current.scala" --display :42 "$@" >/dev/null 2>&1
+  rm -f "$X_SOCKET_DIR/X77"
+  [ ! -e "$lock" ] || taken=yes
+  if [ "$taken" = "$expected" ]; then ok "the render lock is taken for $label: $taken"
+  else fail "the render lock for $label: expected $expected, was $taken"; fi
+}
+
+# nothing_started_before_a_bad_path: ',' and '=' in a path cannot be passed to --mount; the refusal
+# comes before any container (the seed run would have run for minutes first) or directory.
+nothing_started_before_a_bad_path() {
+  local bad="$TMP/with,comma" out status
+  rm -f "$DOCKER_RUNS_LOG"
+  out="$(MENGER_RENDER_CACHE_DIR="$bad" DOCKER_ARGS_FILE="$TMP/comma.args" PATH="$TMP/bin:$PATH" \
+    DISPLAY=:42 XDG_RUNTIME_DIR="$TMP/run" "$HERE/run-render-window.sh" --headless \
+    --scene "$TMP/session/window/current.scala" 2>/dev/null)"
+  status=$?
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ "$status" -eq 2 ] && [[ "$out" == *'"tag": "refused"'* ]]
+  then ok "run-render-window.sh refuses a ',' in MENGER_RENDER_CACHE_DIR"
+  else fail "a ',' in MENGER_RENDER_CACHE_DIR was not refused (exit $status: $out)"; fi
+  if [ ! -e "$DOCKER_RUNS_LOG" ] && [ ! -e "$bad" ] && [ ! -e "$bad.lock" ]
+  then ok "no seed run and no cache directory for a refused path"
+  else fail "a refused cache path still started the seed or created $bad"; fi
+}
+
+# image_id_is_resolved_once: the tag is looked up once and both runs use the id it gave, so an
+# image retagged in between cannot be seeded under one id and run as another (the cache is keyed
+# by the id, and trusted because of it). The seed's directories are private to the user.
+image_id_is_resolved_once() {
+  local cache="$TMP/deep/er" id=cccccccc image="${MENGER_RENDER_IMAGE:-menger-render-window:latest}"
+  rm -f "$DOCKER_RUNS_LOG" "$TMP/inspects.log"
+  (umask 022
+   window_run "$TMP/id.args" "" MENGER_RENDER_CACHE_DIR="$cache" DOCKER_IMAGE_ID=$id \
+     DOCKER_INSPECT_LOG="$TMP/inspects.log" >/dev/null)
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ "$(wc -l < "$TMP/inspects.log")" -eq 1 ]
+  then ok "run-render-window.sh looks the image up once"
+  else fail "run-render-window.sh looked the image up $(wc -l < "$TMP/inspects.log") times"; fi
+  if [ "$(grep -cxF "sha256:$id" "$DOCKER_RUNS_LOG")" -eq 2 ] &&
+     ! grep -qxF -- "$image" "$DOCKER_RUNS_LOG"
+  then ok "the seed run and the window run both use the resolved image id"
+  else fail "a run used the tag $image, not the id sha256:$id"; fi
+  local modes
+  modes="$(stat -c %a "$TMP/deep" "$cache" "$cache/optix-$id" 2>/dev/null | tr '\n' ' ')"
+  if [ "$modes" = "700 700 700 " ]; then ok "the cache directory and its new parents are mode 0700"
+  else fail "cache directory modes (parents, cache, image): $modes"; fi
 }
 
 flags() {
@@ -270,7 +366,8 @@ flags() {
   cat > "$TMP/bin/docker" <<'EOF'
 #!/bin/sh
 case "$1" in
-  image) echo "sha256:${DOCKER_IMAGE_ID:-aaaaaaaa}" ;;
+  image) echo inspect >> "${DOCKER_INSPECT_LOG:-/dev/null}"
+    echo "sha256:${DOCKER_IMAGE_ID:-aaaaaaaa}" ;;
   run) shift; printf '%s\n' "$@" > "$DOCKER_ARGS_FILE"
     # Every run, for tests that look at more than the last one.
     { printf '%s\n' "$@"; echo --end-of-run--; } >> "${DOCKER_RUNS_LOG:-/dev/null}"
@@ -375,6 +472,9 @@ EOF
     render_caps
     render_lock_is_host_side
     optix_cache_is_seeded_read_only
+    image_id_is_resolved_once
+    nothing_started_before_a_bad_path
+    render_lock_follows_the_app
     window_output_is_capped
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
@@ -435,11 +535,12 @@ flood_is_capped() {
   status=$?
   err_size="$(stat -c %s "$TMP/flood.err")"; out_size="$(stat -c %s "$TMP/flood.out")"
   if [ "$err_size" -le $((limit + 200)) ] && [ "$out_size" -le $((limit + 200)) ]
-  then ok "validator: a flooding scene's output is capped (stderr $err_size, stdout $out_size bytes)"
-  else fail "validator: a flooding scene got $err_size bytes of stderr and $out_size of stdout through"; fi
+  then ok "validator: a flooding scene's output is capped (stderr $err_size, stdout $out_size)"
+  else fail "validator: a flooding scene got $err_size of stderr, $out_size of stdout through"; fi
   if grep -q "output truncated" "$TMP/flood.err"; then ok "validator: the cut is marked"
   else fail "validator: no truncation marker for a flooding scene (exit $status)"; fi
-  if [ $((SECONDS - started)) -le 60 ]; then ok "validator: a flooding scene ends within the time limit"
+  if [ $((SECONDS - started)) -le 60 ]
+  then ok "validator: a flooding scene ends within the time limit"
   else fail "validator: a flooding scene ran $((SECONDS - started)) s"; fi
 }
 
@@ -454,7 +555,8 @@ no_gpu_in_validator() {
     -c 'ls -d /dev/nvidia* 2>/dev/null; echo "NVIDIA_VISIBLE_DEVICES=$NVIDIA_VISIBLE_DEVICES"')"
   if [[ "$devices" != */dev/nvidia* ]]; then ok "validator: no /dev/nvidia* in the container"
   else fail "validator: GPU devices in the container: $devices"; fi
-  if [[ "$devices" == *NVIDIA_VISIBLE_DEVICES=void* ]]; then ok "validator: NVIDIA_VISIBLE_DEVICES=void"
+  if [[ "$devices" == *NVIDIA_VISIBLE_DEVICES=void* ]]
+  then ok "validator: NVIDIA_VISIBLE_DEVICES=void"
   else fail "validator: $devices"; fi
 }
 
@@ -478,8 +580,10 @@ second_window_does_not_recompile() {
   first="$(cat "$TMP/window-first.seconds")"; second="$(cat "$TMP/window-second.seconds")"
   line="$(grep -m1 "Creating InteractiveEngine" "$TMP/window-second.err" | cut -c1-120)"
   if ! grep -q "compiling the OptiX shaders" "$TMP/window-second.err" && [ -n "$line" ]
-  then ok "render window: the second start does not recompile (first start $first s with the seed, second $second s; '$line')"
-  else fail "render window: the second start recompiled or never started ($second s): $(tail -3 "$TMP/window-second.err")"; fi
+  then ok "render window: the second start does not recompile" \
+    "(first start $first s with the seed, second $second s; '$line')"
+  else fail "render window: the second start recompiled or never started ($second s):" \
+    "$(tail -3 "$TMP/window-second.err")"; fi
 }
 
 # window_draws_a_frame <scene>: the window, under --ipc none, shows a rendered frame. The nested
@@ -487,7 +591,7 @@ second_window_does_not_recompile() {
 window_draws_a_frame() {
   local scene="$1" window colors
   if ! command -v xdotool >/dev/null || ! command -v import >/dev/null; then
-    echo "NOT CHECKED - render window: xdotool and ImageMagick's import are needed for the screenshot"
+    echo "NOT CHECKED - render window: the screenshot needs xdotool and ImageMagick's import"
     return
   fi
   MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" timeout --signal=TERM 60 \
@@ -498,7 +602,8 @@ window_draws_a_frame() {
   window="$(xdotool search --class Xephyr 2>/dev/null | tail -1)"
   if [ -n "$window" ] && import -window "$window" "$TMP/shot.png" 2>/dev/null; then
     colors="$(identify -format '%k' "$TMP/shot.png")"
-    if [ "$colors" -gt 20 ]; then ok "render window: draws a frame under --ipc none ($colors colours in the screenshot)"
+    if [ "$colors" -gt 20 ]
+    then ok "render window: draws a frame under --ipc none ($colors colours in the screenshot)"
     else fail "render window: the screenshot is flat ($colors colours)"; fi
   else fail "render window: no Xephyr window to take a screenshot of"; fi
   wait "$runner" || true
@@ -525,7 +630,9 @@ live() {
     # an earlier image's is never reused here); its probes are those of the first start.
     second_window_does_not_recompile "$TMP/session/window/current.scala"
     check_probes "render window" "$TMP/window-first.err"
-    printf 'import menger.dsl._\nobject Sphere1:\n  val scene: Scene = Scene(\n    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),\n    objects = List(Sphere()), lights = List(Directional((1f, -1f, -1f))))\n' \
+    printf '%s\n' 'import menger.dsl._' 'object Sphere1:' '  val scene: Scene = Scene(' \
+      '    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),' \
+      '    objects = List(Sphere()), lights = List(Directional((1f, -1f, -1f))))' \
       > "$TMP/session/window/sphere.scala"
     window_draws_a_frame "$TMP/session/window/sphere.scala"
   else

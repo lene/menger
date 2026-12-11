@@ -1,5 +1,6 @@
-// A scene whose initializer prints without end, to standard output and to standard error (menger#140:
-// `while true do println("x" * 1_000_000)` filled the Docker data root through the default log
+// A scene whose initializer prints without end, to standard output and to standard error
+// (menger#140: `while true do println("x" * 1_000_000)` filled the Docker data root through the
+// default log
 // driver, and the caller's memory through the pipe, for the whole time limit). test-containment.sh
 // live runs it through run-sandboxed.sh with a short time limit and requires what the wrapper
 // passes back to stay within the output cap, with its marker.

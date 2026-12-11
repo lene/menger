@@ -24,12 +24,31 @@ check_render_value() {
     refuse "render window: $option must be a whole number from 1 to $max, got '$value'"
 }
 
-# check_render_caps <width> <height> <frames or empty>
+# animate_frames_total <spec>...: the frames of all --animate specs ("frames=N:rot-y=0-90"), added
+# up as CliValidation does, in ANIMATE_FRAMES. A spec without frames=N counts as none (the app
+# refuses it); a frames value that is no number is refused here, before any arithmetic on it.
+animate_frames_total() {
+  local spec part
+  ANIMATE_FRAMES=0
+  for spec in "$@"; do
+    for part in ${spec//:/ }; do
+      [[ "$part" == frames=* ]] || continue
+      check_render_value "--animate frames" "${part#frames=}" "$RENDER_MAX_FRAMES"
+      ANIMATE_FRAMES=$((ANIMATE_FRAMES + 10#${part#frames=}))
+    done
+  done
+}
+
+# check_render_caps <width> <height> <frames or empty> <--animate spec>...
 check_render_caps() {
-  local width="$1" height="$2" frames="$3"
+  local width="$1" height="$2" frames="$3"; shift 3
   check_render_value --width "$width" "$RENDER_MAX_WIDTH"
   check_render_value --height "$height" "$RENDER_MAX_HEIGHT"
-  [ "$((10#$width * 10#$height))" -le "$RENDER_MAX_PIXELS" ] || refuse \
-    "render window: --width x --height may be at most $RENDER_MAX_PIXELS pixels (8K UHD, $RENDER_UHD_8K_WIDTH x $RENDER_UHD_8K_HEIGHT), got $width x $height"
+  local message="render window: --width x --height may be at most $RENDER_MAX_PIXELS pixels"
+  message+=" (8K UHD, $RENDER_UHD_8K_WIDTH x $RENDER_UHD_8K_HEIGHT), got $width x $height"
+  [ "$((10#$width * 10#$height))" -le "$RENDER_MAX_PIXELS" ] || refuse "$message"
   [ -z "$frames" ] || check_render_value --frames "$frames" "$RENDER_MAX_FRAMES"
+  animate_frames_total "$@"
+  message="render window: --animate's frames=N parts may be at most $RENDER_MAX_FRAMES together,"
+  [ "$ANIMATE_FRAMES" -le "$RENDER_MAX_FRAMES" ] || refuse "$message got $ANIMATE_FRAMES"
 }

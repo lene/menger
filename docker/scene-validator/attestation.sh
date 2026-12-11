@@ -15,7 +15,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/refused-result.sh"   # refuse, json_string
 
 CONTAINMENT_OPEN_FILES=4096         # RLIMIT_NOFILE: a JVM with its jars and a GPU driver need many
-CONTAINMENT_STOP_TIMEOUT_SECONDS=10 # grace between SIGTERM and SIGKILL when the container is stopped
+CONTAINMENT_STOP_TIMEOUT_SECONDS=10 # grace between SIGTERM and SIGKILL on stopping the container
 
 # containment_flags <memory> <cpus> <pids-limit> <tmpfs-options>: sets CONTAINMENT, the isolation
 # flags of every `docker run` of a launcher. The one place they are spelled.

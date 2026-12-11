@@ -61,8 +61,10 @@
   open-files limit. The validator also gets `--ipc none`, a process limit, and a deadline inside
   the container (a wrapper killed with SIGKILL no longer leaves a container running its whole
   budget), and its image no longer says `NVIDIA_VISIBLE_DEVICES=all`.
-  The render window's lock is a `flock` on the host (`$XDG_RUNTIME_DIR`, mode 0600), no longer a
-  directory mounted read-write into the container, and now contends between windows. Its OptiX
+  The render window's lock is a `flock` on the host, no longer a directory mounted read-write
+  into the container, and now contends between windows. It is the app's own default lock file,
+  which is now `$XDG_RUNTIME_DIR/menger-render-<user>.lock` when `XDG_RUNTIME_DIR` is set (else
+  the temp directory, as before), and the launcher takes it exactly when the app does. Its OptiX
   cache is no longer a directory in the session that code in the container can plant entries in:
   the image's own app fills a host cache directory once per image id (a trusted run with a
   built-in scene, never the user's), the window mounts it read-only and works on a copy of it in
