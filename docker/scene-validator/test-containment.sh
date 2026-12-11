@@ -76,6 +76,55 @@ validator_output_is_capped() {
   else fail "run-sandboxed.sh passed back ${#err} bytes of stderr (cap $OUTPUT_LIMIT, marker?)"; fi
 }
 
+# runs_matching <pattern>...: how many `docker run`s in $DOCKER_RUNS_LOG have a line equal to each
+# of the patterns (fixed strings).
+runs_matching() {
+  local count=0 run="" line pattern all
+  while IFS= read -r line; do
+    if [ "$line" = --end-of-run-- ]; then
+      all=1
+      for pattern in "$@"; do
+        grep -qxF -- "$pattern" <<< "$run" || { all=0; break; }
+      done
+      count=$((count + all)); run=""
+    else run+="$line"$'\n'; fi
+  done < "$DOCKER_RUNS_LOG"
+  echo "$count"
+}
+
+# optix_cache_is_seeded_read_only: the OptiX shader cache is filled once per image id by a trusted
+# run that never sees the user's scene, and the window gets it read-only (menger#140: a directory
+# the container can write to lets generated code plant entries for the next window).
+optix_cache_is_seeded_read_only() {
+  local id=aaaaaaaa dir
+  dir="$MENGER_RENDER_CACHE_DIR/optix-$id"
+  local seed_mount="type=bind,source=$dir,target=/optix-cache"
+  local window_mount="type=bind,source=$dir,target=/optix-seed,readonly"
+  if [ "$(runs_matching "$seed_mount")" -eq 1 ]
+  then ok "the OptiX cache is seeded once, however many windows started"
+  else fail "the OptiX cache was seeded $(runs_matching "$seed_mount") times"; fi
+  if [ "$(runs_matching "$seed_mount" "--scene")" -eq 0 ] &&
+     [ "$(runs_matching "$seed_mount" "--objects")" -eq 1 ] &&
+     ! grep -qF -- "$TMP/session" <<< "$(grep -A60 -F -x -- "$seed_mount" "$DOCKER_RUNS_LOG" | sed '/--end-of-run--/q')"
+  then ok "the seed run gets a built-in scene, never the user's"
+  else fail "the seed run was given the user's scene or no built-in one"; fi
+  if [ -e "$dir/.seeded" ]; then ok "the seeded cache is marked"; else fail "no seed mark in $dir"; fi
+  if [ "$(runs_matching "$window_mount" "--entrypoint")" -ge 1 ]
+  then ok "the window mounts the cache read-only"
+  else fail "the window does not mount the seeded cache read-only at /optix-seed"; fi
+  if [ "$(runs_matching "$window_mount" "$seed_mount")" -eq 0 ] &&
+     ! grep -qxF -- "$seed_mount,readonly" "$DOCKER_RUNS_LOG"
+  then ok "the window has no writable mount of the cache"
+  else fail "the window mounts the cache writable"; fi
+  # A new image id gets a new, empty cache, seeded again.
+  window_run "$TMP/newimage.args" "" DOCKER_IMAGE_ID=bbbbbbbb > "$TMP/newimage.out"
+  rm -f "$X_SOCKET_DIR/X77"
+  if [ -e "$MENGER_RENDER_CACHE_DIR/optix-bbbbbbbb/.seeded" ] &&
+     [ "$(runs_matching "type=bind,source=$MENGER_RENDER_CACHE_DIR/optix-bbbbbbbb,target=/optix-cache")" -eq 1 ]
+  then ok "a new image id gets a cache of its own, seeded again"
+  else fail "a new image id did not get a fresh seeded cache: $(head -c 300 "$TMP/newimage.out")"; fi
+}
+
 # output_streams_while_capped: what the container prints reaches the caller while it still runs.
 # `head -c N` alone holds everything back until its input ends (coreutils buffers its output), which
 # is invisible to a fake container that exits at once and fatal to a window that runs for hours.
@@ -216,11 +265,15 @@ render_lock_is_host_side() {
 
 flags() {
   mkdir -p "$TMP/bin" "$TMP/session/window"
+  export MENGER_RENDER_CACHE_DIR="$TMP/cache" DOCKER_RUNS_LOG="$TMP/runs.log"
   REAL_TMP="$(cd "$TMP" && pwd -P)"
   cat > "$TMP/bin/docker" <<'EOF'
 #!/bin/sh
 case "$1" in
+  image) echo "sha256:${DOCKER_IMAGE_ID:-aaaaaaaa}" ;;
   run) shift; printf '%s\n' "$@" > "$DOCKER_ARGS_FILE"
+    # Every run, for tests that look at more than the last one.
+    { printf '%s\n' "$@"; echo --end-of-run--; } >> "${DOCKER_RUNS_LOG:-/dev/null}"
     # A hostile container's output: DOCKER_FLOOD_BYTES x's on stdout and y's on stderr.
     [ -z "${DOCKER_FLOOD_BYTES:-}" ] || {
       head -c "$DOCKER_FLOOD_BYTES" /dev/zero | tr '\0' x
@@ -321,6 +374,7 @@ EOF
     else fail "run-render-window.sh does not mount and pass the resolved scene directory"; fi
     render_caps
     render_lock_is_host_side
+    optix_cache_is_seeded_read_only
     window_output_is_capped
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
@@ -404,6 +458,52 @@ no_gpu_in_validator() {
   else fail "validator: $devices"; fi
 }
 
+# window_start <label> <timeout> <scene>: a window run of <scene> that closes itself after 3 s
+# (`--timeout`), with its stderr in $TMP/<label>.err and its time in $TMP/<label>.seconds.
+window_start() {
+  local label="$1" limit="$2" scene="$3" started=$SECONDS
+  ANTHROPIC_API_KEY=sk-containment-test MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" \
+    timeout --signal=TERM "$limit" "$HERE/run-render-window.sh" --scene "$scene" --timeout 3 \
+    > "$TMP/$label.out" 2> "$TMP/$label.err"
+  echo $((SECONDS - started)) > "$TMP/$label.seconds"
+}
+
+# second_window_does_not_recompile: the first start seeds the OptiX cache (a trusted run, minutes
+# when the GPU is busy); the second finds the shaders in it. The read-only seed has to be enough:
+# the compile notice of OptiXWarmUp is absent from the second start and its time is a fraction.
+second_window_does_not_recompile() {
+  local scene="$1" first second line
+  window_start window-first 600 "$scene"
+  window_start window-second 120 "$scene"
+  first="$(cat "$TMP/window-first.seconds")"; second="$(cat "$TMP/window-second.seconds")"
+  line="$(grep -m1 "Creating InteractiveEngine" "$TMP/window-second.err" | cut -c1-120)"
+  if ! grep -q "compiling the OptiX shaders" "$TMP/window-second.err" && [ -n "$line" ]
+  then ok "render window: the second start does not recompile (first start $first s with the seed, second $second s; '$line')"
+  else fail "render window: the second start recompiled or never started ($second s): $(tail -3 "$TMP/window-second.err")"; fi
+}
+
+# window_draws_a_frame <scene>: the window, under --ipc none, shows a rendered frame. The nested
+# display's Xephyr window on the user's display is captured and must hold more than a flat colour.
+window_draws_a_frame() {
+  local scene="$1" window colors
+  if ! command -v xdotool >/dev/null || ! command -v import >/dev/null; then
+    echo "NOT CHECKED - render window: xdotool and ImageMagick's import are needed for the screenshot"
+    return
+  fi
+  MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" timeout --signal=TERM 60 \
+    "$HERE/run-render-window.sh" --scene "$scene" --width 320 --height 240 \
+    > /dev/null 2> "$TMP/shot.err" &
+  local runner=$!
+  sleep 25
+  window="$(xdotool search --class Xephyr 2>/dev/null | tail -1)"
+  if [ -n "$window" ] && import -window "$window" "$TMP/shot.png" 2>/dev/null; then
+    colors="$(identify -format '%k' "$TMP/shot.png")"
+    if [ "$colors" -gt 20 ]; then ok "render window: draws a frame under --ipc none ($colors colours in the screenshot)"
+    else fail "render window: the screenshot is flat ($colors colours)"; fi
+  else fail "render window: no Xephyr window to take a screenshot of"; fi
+  wait "$runner" || true
+}
+
 live() {
   mkdir -p "$TMP/session/window"
   echo "session secret" > "$TMP/session/history.jsonl"
@@ -421,10 +521,13 @@ live() {
   local display_number="${DISPLAY:-}"; display_number="${display_number#*:}"
   display_number="${display_number%%.*}"
   if [ -n "${DISPLAY:-}" ] && [ -S "/tmp/.X11-unix/X$display_number" ]; then
-    ANTHROPIC_API_KEY=sk-containment-test timeout --signal=TERM 60 \
-      "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" \
-      > "$TMP/window.out" 2> "$TMP/window.err"
-    check_probes "render window" "$TMP/window.err"
+    # The first window start also seeds the OptiX cache (in a cache directory of its own, so that
+    # an earlier image's is never reused here); its probes are those of the first start.
+    second_window_does_not_recompile "$TMP/session/window/current.scala"
+    check_probes "render window" "$TMP/window-first.err"
+    printf 'import menger.dsl._\nobject Sphere1:\n  val scene: Scene = Scene(\n    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),\n    objects = List(Sphere()), lights = List(Directional((1f, -1f, -1f))))\n' \
+      > "$TMP/session/window/sphere.scala"
+    window_draws_a_frame "$TMP/session/window/sphere.scala"
   else
     echo "NOT CHECKED - render window: no X display reachable (DISPLAY='${DISPLAY:-}')"
   fi

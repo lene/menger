@@ -63,8 +63,10 @@
   budget), and its image no longer says `NVIDIA_VISIBLE_DEVICES=all`.
   The render window's lock is a `flock` on the host (`$XDG_RUNTIME_DIR`, mode 0600), no longer a
   directory mounted read-write into the container, and now contends between windows. Its OptiX
-  cache is per run (on the container's tmpfs), no longer a directory in the session that code in
-  the container can plant entries in: every window pays the first-frame shader compile again.
+  cache is no longer a directory in the session that code in the container can plant entries in:
+  the image's own app fills a host cache directory once per image id (a trusted run with a
+  built-in scene, never the user's), the window mounts it read-only and works on a copy of it in
+  its tmpfs. The first start of a new image seeds it (minutes); later windows skip the compile.
   The build context has a `.dockerignore`.
 
 - `--preview --loop` (lene/menger#71, usability finding F95; name decided by user 2026-12-09:

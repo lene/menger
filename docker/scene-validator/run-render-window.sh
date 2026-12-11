@@ -18,6 +18,8 @@
 #   MENGER_OUTPUT_LIMIT_BYTES          what is passed on of each of the window's stdout and stderr
 #                                      (16 MiB; output-cap.sh)
 #   XDG_RUNTIME_DIR                    where the render lock lives (default /run/user/<uid>)
+#   MENGER_RENDER_CACHE_DIR            parent of the OptiX shader caches, one per image id (default
+#                                      $XDG_CACHE_HOME/menger-render-window); see optix-seed.sh
 #
 # Refuses (tagged `refused` result, exit 2, nothing started) a --width/--height/--frames beyond the
 # caps of menger.dsl.ResourceLimits (render-caps.sh): the X server below is sized from them.
@@ -52,6 +54,8 @@ PIDS="${MENGER_RENDER_PIDS_LIMIT:-1024}"
 . "$(dirname "$(readlink -f "$0")")/output-cap.sh"       # OUTPUT_LIMIT_BYTES, run_capped
 # shellcheck source=render-caps.sh
 . "$(dirname "$(readlink -f "$0")")/render-caps.sh"      # check_render_caps
+# shellcheck source=optix-seed.sh
+. "$(dirname "$(readlink -f "$0")")/optix-seed.sh"       # optix_cache_dir, seed_optix_cache
 
 # /tmp is exec: LWJGL and optix-jni extract their native libraries there.
 containment_flags "$MEMORY" "$CPUS" "$PIDS" rw,exec,nosuid,size=2g
@@ -87,8 +91,9 @@ done
 check_render_caps "$width" "$height" "$frames"
 
 # hold_render_lock <file or "">: the exclusive, non-blocking flock of SA-AD-16 ("a second request
-# is refused, never queued"), on file descriptor 9 until this launcher and everything it started
-# has ended (the descriptor is inherited: a window whose launcher was killed keeps the GPU).
+# is refused, never queued"), on file descriptor 9 until this launcher ends. Nothing it starts
+# inherits the descriptor (`9>&-`): a helper that outlives the launcher by a second must not make
+# the next window start look like a second window.
 hold_render_lock() {
   local file="$1"
   [ -n "$file" ] || file="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/menger-render-window-$(id -u).lock"
@@ -138,6 +143,7 @@ xserver_pid="" title_pid=""
 cleanup() {
   docker kill "$name" >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
+  docker kill "$name-seed" >/dev/null 2>&1 || true
   [ -z "$title_pid" ] || kill "$title_pid" 2>/dev/null || true
   [ -z "$xserver_pid" ] || kill "$xserver_pid" 2>/dev/null || true
   rm -rf "$work"
@@ -160,7 +166,7 @@ else
   server_args=(-screen "${width}x${height}" -no-host-grab -title "$xephyr_title")
 fi
 DISPLAY="$display" "$xserver" -displayfd 3 -auth "$work/xserver.auth" -extension XTEST \
-  -nolisten tcp "${server_args[@]}" 3> "$work/display" 2> "$work/xserver.log" &
+  -nolisten tcp "${server_args[@]}" 3> "$work/display" 2> "$work/xserver.log" 9>&- &
 xserver_pid=$!
 for _ in $(seq 100); do [ -s "$work/display" ] && break; sleep 0.1; done
 nested="$(tr -d '[:space:]' < "$work/display")"
@@ -191,20 +197,26 @@ if [ -z "$headless" ] && command -v xdotool >/dev/null; then
       [ -n "$title" ] && [ "$title" != "$shown" ] || continue
       DISPLAY="$display" xdotool set_window --name "$title" "$outer" && shown="$title"
     done
-  ) &
+  ) 9>&- &
   title_pid=$!
 fi
 
+cache_dir="$(optix_cache_dir "$IMAGE")" || refuse "render window: image $IMAGE not found (build it: menger/docker/scene-validator/build.sh)"
+seed_optix_cache "$cache_dir" "$name-seed" "$work/seed" "$IMAGE" "$socket" "$cookie" "$nested"
+
 mounts=(
   --mount "type=bind,source=$scene_dir,target=$scene_dir"
+  --mount "type=bind,source=$cache_dir,target=$OPTIX_SEED_TARGET,readonly"
   --mount "type=bind,source=$socket,target=$socket,readonly"
   --mount "type=bind,source=$cookie,target=/xauth/cookie,readonly"
 )
 [ -z "${MENGER_TEXTURE_DIR:-}" ] \
   || mounts+=(--mount "type=bind,source=$MENGER_TEXTURE_DIR,target=$MENGER_TEXTURE_DIR,readonly")
-case "$scene_dir${MENGER_TEXTURE_DIR:-}" in
+case "$scene_dir${MENGER_TEXTURE_DIR:-}$cache_dir" in
   *,*|*=*) refuse "render window: paths may not contain ',' or '='" ;;
 esac
+
+window_entry "${container_args[@]}"   # WINDOW_ENTRY: the app, started after the cache is copied
 
 # Containment: as run-sandboxed.sh (no network, no capabilities, immutable root, bounded
 # resources, never pull; CONTAINMENT, attestation.sh), plus the GPU and the display the window
@@ -217,15 +229,13 @@ run_capped "$work" - docker run --rm --name "$name" \
   --user "$(id -u):$(id -g)" \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
-  `# OptiX compiles its shaders on the first frame, ~35 s, and caches them on disk. The cache is` \
-  `# per run, on the container's own tmpfs: code that runs in the container can write entries` \
-  `# into whatever cache directory it is given, and a directory that outlives the run (it was` \
-  `# the scene directory, menger#133) carries them into the next window. The price is the` \
-  `# compile in every window (menger#140).` \
-  -e MENGER_OPTIX_CACHE=/tmp/optix-cache \
+  `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was filled` \
+  `# by a trusted run (optix-seed.sh) and is mounted read-only; the window works on a copy of it in` \
+  `# its tmpfs, so code in this container cannot plant entries for a later window (menger#140).` \
+  -e MENGER_OPTIX_CACHE="$OPTIX_CACHE_TARGET" \
   `# hybrid laptops: GLX on the NVIDIA GPU when the X server runs on the integrated one` \
   ${__NV_PRIME_RENDER_OFFLOAD:+-e __NV_PRIME_RENDER_OFFLOAD="$__NV_PRIME_RENDER_OFFLOAD"} \
   ${__GLX_VENDOR_LIBRARY_NAME:+-e __GLX_VENDOR_LIBRARY_NAME="$__GLX_VENDOR_LIBRARY_NAME"} \
   "${mounts[@]}" \
-  "$IMAGE" "${container_args[@]}" &
+  --entrypoint /bin/sh "$IMAGE" "${WINDOW_ENTRY[@]}" 9>&- &
 wait $!
