@@ -126,14 +126,22 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
     Files.writeString(file.toPath, source)
     file
 
+  // A scene cannot sleep (the validator rejects Thread.sleep, menger#135), so the slow scenes
+  // below compute: a sum of sines over allowed code, about 15 to 20 ms per call once compiled.
+  private val BurnIterations = 500000
+  private val BurnSource =
+    s"  def burn(): Float =\n" +
+      s"    (1 to $BurnIterations).foldLeft(0f)((a, i) => a + math.sin(i).toFloat)"
+
   "The real worker" should "report the cost phase of a scene that is slow in it" in:
     val file = sceneFile(
-      """import menger.dsl._
+      s"""import menger.dsl._
         |object SlowInCost:
+        |$BurnSource
         |  val scene: Scene = Scene(
         |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
         |    objects = List(ParametricSurface(
-        |      f = (u, v) => { Thread.sleep(20); Vec3(u, v, u * v) },
+        |      f = (u, v) => Vec3(u, v, u * v + burn() * 0f),
         |      uSteps = 20, vSteps = 20
         |    )),
         |    lights  = List()
@@ -158,15 +166,16 @@ class ValidationPhaseSuite extends AnyFlatSpec with Matchers:
     ValidationSupervisor.validate(file.getAbsolutePath) shouldBe SceneValidator.validate(file)
 
   it should "give each camera sample its own limit, not the whole camera path one" in:
-    // 401 samples of 15 ms each take about 6 s, against a snapshot limit of 3 s
+    // 401 samples of about 15 ms each take about 6 s, against a snapshot limit of 3 s
     val file = sceneFile(
-      """import menger.dsl._
+      s"""import menger.dsl._
         |object SlowCameraPath:
         |  val durationSeconds: Float = 20f
+        |$BurnSource
         |  def scene(t: Float): Scene =
-        |    Thread.sleep(15)
         |    Scene(
-        |      camera = Camera(position = (0f, 0f, 3f + t * 0.01f), lookAt = (0f, 0f, 0f)),
+        |      camera = Camera(
+        |        position = (0f, 0f, 3f + t * 0.01f + burn() * 0f), lookAt = (0f, 0f, 0f)),
         |      objects = List(Sphere()),
         |      lights  = List()
         |    )

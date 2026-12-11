@@ -26,14 +26,30 @@ object ScenePolicy:
     "scala.collection.convert"
   )
 
-  /** A member name that is denied on any owner (it is `Any`'s, and so everything's). */
-  private val DeniedMember = "getClass"
+  /** Member names that are denied on any owner: `getClass` is `Any`'s, and so everything's;
+    * `runtimeClass` is the way from a `ClassTag` to a `java.lang.Class`. */
+  private val DeniedMembers = List("getClass", "runtimeClass")
 
-  /** What the compiler or the language needs from the JDK, to the exclusion of the rest of
-    * `java.*`: a `String` is a `java.lang.String` and its methods (`length`, `trim`, ...) are the
-    * ones a scene calls on a string literal or an interpolated string; every class's constructor
-    * calls `java.lang.Object.<init>`. */
-  private val Exempt: List[String] = List("java.lang.String", "java.lang.Object.<init>")
+  /** The `Throwable`s a scene may construct: the ones `scala.package` has an alias for, whose
+    * `java` classes' constructors are then let through (and nothing else of them). */
+  private val ExceptionAliases = List(
+    "Throwable", "Exception", "RuntimeException", "IllegalArgumentException",
+    "UnsupportedOperationException", "IndexOutOfBoundsException", "NullPointerException",
+    "ClassCastException", "NumberFormatException", "ArithmeticException",
+    "ArrayIndexOutOfBoundsException", "StringIndexOutOfBoundsException"
+  )
+
+  /** What the compiler or the language needs from the JDK and `scala.reflect`, to the exclusion
+    * of the rest: a `String` is a `java.lang.String` and its methods (`length`, `trim`, ...) are
+    * the ones a scene calls on a string literal or an interpolated string; every class's
+    * constructor calls `java.lang.Object.<init>`; an `Array` operation or `String.split` takes
+    * an implicit `ClassTag`, which a scene may name and have summoned (its `runtimeClass` is
+    * denied above, and so is anything that returns a `java.lang.Class`); and the constructors of
+    * the exceptions above (`throw` itself is `<special-ops>.throw`). */
+  private val Exempt: List[String] =
+    List("java.lang.String", "java.lang.Object.<init>", "scala.reflect.ClassTag",
+      "java.util.NoSuchElementException.<init>", "<special-ops>.throw") ++
+      ExceptionAliases.map(name => s"java.lang.$name.<init>")
 
   private val ObjectMembers = List(
     "==", "!=", "##", "equals", "hashCode", "toString", "isInstanceOf", "asInstanceOf", "eq", "ne"
@@ -46,9 +62,10 @@ object ScenePolicy:
     * does not travel on the scene's output, menger#137), while `scala.Console` itself, which
     * can read the input, stays denied. */
   private val Language: List[String] =
-    List("List", "Nil", "Seq", "IndexedSeq", "Vector", "Iterable", "::", "Either", "Left", "Right",
-      "Range", "Serializable").map("scala.package." + _) ++
-      List("Map", "Set", "String", "ArrowAssoc", "->", "identity", "require", "assert",
+    (List("List", "Nil", "Seq", "IndexedSeq", "Vector", "Iterable", "Iterator", "::", "Either",
+      "Left", "Right", "Range", "Serializable", "BigInt", "BigDecimal", "NoSuchElementException") ++
+      ExceptionAliases).map("scala.package." + _) ++
+      List("Map", "Set", "String", "ArrowAssoc", "->", "identity", "require", "assert", "???",
         "augmentString", "wrapString", "$conforms", "println", "print").map("scala.Predef." + _) ++
       List("intWrapper", "floatWrapper", "doubleWrapper", "genericWrapArray")
         .map("scala.LowPriorityImplicits." + _)
@@ -59,13 +76,21 @@ object ScenePolicy:
       "scala.None", "scala.Conversion", "scala.ValueOf", "scala.StringContext", "scala.Product",
       "scala.Equals", "scala.Unit", "scala.Any", "scala.AnyVal", "scala.Nothing", "scala.Boolean",
       "scala.Char", "scala.Byte", "scala.Short", "scala.Int", "scala.Long", "scala.Float",
-      "scala.Double", "scala.Array", "scala.PartialFunction", "scala.runtime.RichInt",
-      "scala.runtime.RichFloat",
-      "scala.runtime.RichDouble", "scala.runtime.RichLong", "scala.runtime.RichChar",
-      "scala.runtime.RichBoolean", "scala.runtime.RichShort", "scala.runtime.RichByte"
+      "scala.Double", "scala.Array", "scala.PartialFunction", "scala.util.Try",
+      "scala.util.Success", "scala.util.Failure", "scala.util.Random"
     ) ++ Language
 
-  private val AllowedPatterns: List[Regex] = List("""scala\.(Tuple|Function)\d+(\..*)?""".r)
+  /** The exception classes themselves, as a type or a name to construct, without their members:
+    * `getMessage` and the rest of `java.lang.Throwable` stay out. */
+  private val ExactNames: Set[String] =
+    (ExceptionAliases.map("java.lang." + _) :+ "java.util.NoSuchElementException").toSet
+
+  private val AllowedPatterns: List[Regex] = List(
+    """scala\.runtime\.Arrays(\..*)?""".r,
+    """scala\.(Predef|LowPriorityImplicits)\.(\w+ArrayOps|wrap\w*Array)""".r,
+    """scala\.(Tuple|Function)\d+(\..*)?""".r,
+    """scala\.runtime\.Rich[A-Za-z]+(\..*)?""".r
+  )
 
   private def isUnder(fullName: String, prefix: String): Boolean =
     fullName == prefix || fullName.startsWith(prefix + ".")
@@ -78,8 +103,8 @@ object ScenePolicy:
       "immutable collections only."
 
   def isAllowed(fullName: String): Boolean =
-    if Exempt.exists(isUnder(fullName, _)) then true
-    else if fullName.endsWith(s".$DeniedMember") then false
+    if DeniedMembers.exists(member => fullName.endsWith(s".$member")) then false
+    else if Exempt.exists(isUnder(fullName, _)) || ExactNames.contains(fullName) then true
     else if Denied.exists(isUnder(fullName, _)) then false
     else
       memberOf(fullName, AnyOwners, ObjectMembers) ||

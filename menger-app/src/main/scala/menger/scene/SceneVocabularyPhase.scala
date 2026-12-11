@@ -32,7 +32,11 @@ object SceneVocabularyPhase:
   val Name = "sceneVocabulary"
 
   final case class Violation(symbolName: String, position: SourcePosition):
-    def message: String = s"$symbolName is not allowed in a scene. ${ScenePolicy.Description}"
+    def message: String = s"${readable(symbolName)} is not allowed in a scene. " +
+      ScenePolicy.Description
+
+  /** The compiler's own `<special-ops>.throw` is a `throw`. */
+  private def readable(symbolName: String): String = symbolName.stripPrefix("<special-ops>.")
 
   /** Each distinct symbol once per line, in source order. */
   def violations(tree: tpd.Tree)(using Context): List[Violation] =
@@ -52,9 +56,24 @@ object SceneVocabularyPhase:
             foldOver(found ++ own, tree)
           else found ++ own
         case ident: tpd.Ident => found ++ violationOf(ident.symbol, ident)
+        case inlined: tpd.Inlined => apply(foldOver(found, tree), inlined.call)
+        case call: tpd.Apply if call.fun.symbol.exists
+            && nameOf(call.fun.symbol) == ClassTagFactory =>
+          call.args.foldLeft(apply(found, call.fun))(classTagArgument)
         case literal: tpd.Literal if literal.const.tag == ClazzTag =>
           found :+ Violation(ClassOf, literal.sourcePos)
         case _ => foldOver(found, tree)
+
+    /** An implicit `ClassTag` is summoned as `ClassTag(classOf[T])`: the `classOf` is the
+      * compiler's, and only the class it names has to be one a scene may use. */
+    private def classTagArgument(found: Vector[Violation], argument: tpd.Tree)(
+      using Context
+    ): Vector[Violation] =
+      argument match
+        case literal: tpd.Literal if literal.const.tag == ClazzTag =>
+          val named = nameOf(literal.const.typeValue.classSymbol)
+          found ++ Option.when(!ScenePolicy.isAllowed(named))(Violation(named, literal.sourcePos))
+        case other => apply(found, other)
 
     private def isStablePath(qualifier: tpd.Tree)(using Context): Boolean =
       qualifier.symbol.is(Flags.Package) || qualifier.symbol.is(Flags.Module)
@@ -85,3 +104,4 @@ object SceneVocabularyPhase:
       symbol.fullName.toString.replace("$.", ".").stripSuffix("$")
 
     private val ClassOf = "scala.Predef.classOf"
+    private val ClassTagFactory = "scala.reflect.ClassTag.apply"

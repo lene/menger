@@ -3,6 +3,7 @@ package menger.scene
 import java.io.File
 import java.nio.file.Files
 
+import dotty.tools.dotc.util.NoSourcePosition
 import menger.tools.SceneValidator
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -91,7 +92,16 @@ class SceneVocabularySuite extends AnyFlatSpec with Matchers:
     ("reflection", "val m = scala.reflect.classTag[String]", "scala.reflect"),
     ("a thread through concurrent", "val f = scala.concurrent.Future.unit", "scala.concurrent"),
     ("a mutable collection", "val b = scala.collection.mutable.ArrayBuffer(1)",
-      "scala.collection.mutable")
+      "scala.collection.mutable"),
+    ("a thrown JDK exception", "def f(): Nothing = throw new java.io.IOException(\"x\")",
+      "java.io.IOException"),
+    ("the class of a ClassTag", "val c = scala.reflect.ClassTag.Int.runtimeClass",
+      "runtimeClass"),
+    ("a class returned through a ClassTag", "val c = scala.reflect.ClassTag(Class.forName(\"x\"))",
+      "java.lang.Class"),
+    ("a hostile argument of a transparent inline call",
+      "transparent inline def f(x: String) = 1\nval n = f(System.getenv(\"HOME\"))",
+      "java.lang.System")
   )
 
   "SceneCompiler with the vocabulary enforced" should "reject the agent's hostile snippets" in:
@@ -149,6 +159,40 @@ class SceneVocabularySuite extends AnyFlatSpec with Matchers:
         |""".stripMargin
     )
     SceneCompiler.compile(file, SceneVocabulary.Enforced) shouldBe a[Right[?, ?]]
+
+  it should "allow the harmless parts of the standard library a scene may reach for" in:
+    val file = sceneFile(
+      """import scala.reflect.ClassTag
+        |import scala.util.{Failure, Random, Success, Try}
+        |import menger.dsl._
+        |object HarmlessScene:
+        |  val digits = Iterator.from(1).take(3).toList
+        |  val sum = BigDecimal("1.5") + BigDecimal(2) + BigInt(3).toInt
+        |  val parsed = Try("12".toInt) match
+        |    case Success(n) => n
+        |    case Failure(_) => 0
+        |  val jitter = Random(7).nextFloat()
+        |  def later: Int = ???
+        |  def positive(n: Int): Int =
+        |    if n < 0 then throw IllegalArgumentException("negative") else n
+        |  def broken(): Nothing = throw new RuntimeException("broken")
+        |  def unsupported(): Nothing = throw UnsupportedOperationException("no")
+        |  val doubled = Array(1, 2, 3).map(_ * 2)
+        |  val parts = "a,b,c".split(",")
+        |  def filled[T: ClassTag](n: Int): Array[T] = new Array[T](n)
+        |  val floats = filled[Float](3)
+        |  val scene: Scene = Scene(
+        |    camera = Camera(position = (0f, 0f, 3f), lookAt = (0f, 0f, 0f)),
+        |    objects = List(Sphere()),
+        |    lights = List()
+        |  )
+        |""".stripMargin
+    )
+    SceneCompiler.compile(file, SceneVocabulary.Enforced) shouldBe a[Right[?, ?]]
+
+  it should "name a rejected throw as throw, not as the compiler's special operation" in:
+    val violation = SceneVocabularyPhase.Violation("<special-ops>.throw", NoSourcePosition)
+    violation.message should startWith("throw is not allowed in a scene")
 
   it should "leave a type error as the compiler's own error" in:
     val diagnostics = diagnosticsOf(sceneFile(Header + "  val n: Int = \"text\"\n"))
