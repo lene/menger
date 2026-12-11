@@ -85,8 +85,10 @@ final class WindowEvents(
     val _ = Try(if toStdout then writeMarked(json) else append(json))
   }
 
+  // A newline first: a scene's `print("x")` without one would glue its text to the marker, and the
+  // launcher would lose the event. The cost is a blank line in the window's stdout.
   private def writeMarked(json: String): Unit =
-    out.print(WindowEvents.markedLine(json) + "\n")
+    out.print("\n" + WindowEvents.markedLine(json) + "\n")
     out.flush()
 
   private def append(json: String): Unit =

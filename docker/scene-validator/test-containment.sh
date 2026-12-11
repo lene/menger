@@ -188,6 +188,14 @@ window_events_are_split() {
   then ok "window events: reach their file and the log while the window still runs"
   else fail "window events: held back until the window ends (seen after 1.5 s: '$seen')"; fi
   wait "$runner"
+  # What the window prints after a scene's `print("x")` without a newline: the newline it puts
+  # before every event ends the scene's line, and the event is kept.
+  printf 'x\n%s{"kind":"after_unterminated"}\n' "$m" \
+    | ( . "$HERE/output-cap.sh"; split_window_events "$dir/glued.jsonl" ) > "$dir/glued.out"
+  if [ "$(cat "$dir/glued.jsonl")" = '{"kind":"after_unterminated"}' ] &&
+     [ "$(cat "$dir/glued.out")" = x ]
+  then ok "window events: an event after the scene's output without a newline is kept"
+  else fail "window events: lost after unterminated output: '$(cat "$dir/glued.jsonl")'"; fi
   if [ "$(cat "$dir/events.jsonl")" = '{"kind":"up"}
 {"kind":"first_frame"}' ]
   then ok "window events: the file holds the marked lines, stripped, whole ones only"
@@ -1153,7 +1161,7 @@ window_killed_launcher_leaves_nothing() {
   sleep 3
   if [ "$elapsed" -le "$latest" ] && [ -z "$(ls -A "$dir")" ] &&
      [ -z "$(find "$TMP/session/window" -newer "$pidfile" ! -path "$dir" ! -name '*.err' \
-       ! -name '*.scala' ! -name '*.window-state.json' 2>/dev/null)" ] &&
+       ! -name '*.scala' ! -name '*.window-state.json' ! -name '*.events.jsonl' 2>/dev/null)" ] &&
      ! pgrep -f "run-render-window.sh --scene $TMP" > /dev/null
   then ok "render window: launcher killed ($mode): the container ended by itself after $elapsed s" \
     "(at most $latest s), no helper is left and nothing was written outside export/"

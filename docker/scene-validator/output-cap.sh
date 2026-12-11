@@ -54,7 +54,11 @@ WINDOW_EVENT_MARKER="menger-window-event "
 # for hours and the scene agent polls the file), except that a line with the marker is written,
 # without it, to the end of <events-file> instead. What reaches it has passed capped_copy, so the
 # events file is bounded by the stdout cap with everything else the window prints. A marked line
-# that does not end in `}` is one the cap cut off: dropped, so the file holds whole JSON lines only.
+# that does not end in `}` is most likely one the cap cut off: dropped. That is a heuristic, not a
+# guarantee of whole JSON lines (a scene's own output can print a line that has the marker and ends
+# in `}`), so a reader of the file parses line by line and skips what is not JSON.
+# The window prints a newline before each marked line (WindowEvents.writeMarked), so that a scene's
+# output without a final newline cannot glue its text to the front of an event.
 # GNU sed's -u flushes each line and each `w` (mawk, the usual awk, holds a pipe's input back).
 split_window_events() {
   sed -u -n \

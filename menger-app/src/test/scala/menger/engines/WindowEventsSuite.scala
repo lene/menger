@@ -67,11 +67,20 @@ class WindowEventsSuite extends AnyFlatSpec with Matchers:
     events.emit(WindowEvents.Kind.Reloaded, "1 object(s)", sceneSha256 = "abc")
     events.emit(WindowEvents.Kind.FirstFrame)
 
-    val lines = captured.toString(StandardCharsets.UTF_8).linesIterator.toList
+    val lines = captured.toString(StandardCharsets.UTF_8).linesIterator.filter(_.nonEmpty).toList
     (lines.map(_.startsWith(WindowEvents.Marker)),
       lines.map(l => parsed(l.stripPrefix(WindowEvents.Marker))("kind").str),
       Files.exists(WindowEvents.pathFor(scene).toPath)) shouldBe
         ((List(true, true), List("reloaded", "first_frame"), false))
+
+  it should "start each event on a line of its own, whatever the scene printed before" in:
+    val captured = java.io.ByteArrayOutputStream()
+    val events = WindowEvents(
+      File("/no/such/scene.scala"), toStdout = true, java.io.PrintStream(captured, true))
+
+    events.emit(WindowEvents.Kind.Up)
+
+    captured.toString(StandardCharsets.UTF_8) should startWith("\n" + WindowEvents.Marker)
 
   "WindowEvents without it" should "write the file and print nothing" in:
     val scene = File.createTempFile("window", ".scala")

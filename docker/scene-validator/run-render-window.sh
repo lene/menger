@@ -43,10 +43,10 @@
 # `menger-window-event ` before the JSON. The launcher splits its stdout (split_window_events,
 # output-cap.sh): marked lines, stripped of the marker, go to `<scene file>.events.jsonl` on the
 # host, written by this launcher, every other line is passed on as before. The file is created
-# empty (or emptied) at launch, as the window used to, and written line by line while the window
-# runs. It is bounded by the stdout cap (MENGER_OUTPUT_LIMIT_BYTES, 16 MiB), shared with
-# everything else the window prints: past it no more events arrive, and a line the cap cut is
-# dropped. The container still writes nothing to the host but that stream and the export copy.
+# empty (or emptied) at launch, as the window used to (not for --headless, which has no window),
+# and written line by line while the window runs. It is bounded by the stdout cap
+# (MENGER_OUTPUT_LIMIT_BYTES, 16 MiB), shared with everything else the window prints: past it no
+# more events arrive, and a line the cap cut is dropped. The container still writes nothing to the host but that stream and the export copy.
 #
 # The render lock (SA-AD-16, one interactive session) is held here, on the host: a flock on
 # `$XDG_RUNTIME_DIR/menger-render-<user>.lock` (mode 0600), the app's own default lock file
@@ -283,9 +283,15 @@ mounts=(
 
 # The events file, created or emptied here before the window can write to it. Refused when it is a
 # link: the launcher writes it, and a link in the (agent-writable) directory could point anywhere.
+# A headless run (an export) has no window to report on: its events go nowhere (/dev/null), and no
+# file appears next to the scene.
 events_file="$scene_real.events.jsonl"
-[ ! -L "$events_file" ] || refuse "render window: the events file may not be a symlink: $events_file"
-: > "$events_file" 2>/dev/null || refuse "render window: cannot create the events file $events_file"
+if [ -n "$headless" ]; then
+  events_file=/dev/null
+else
+  [ ! -L "$events_file" ] || refuse "render window: the events file may not be a symlink: $events_file"
+  : > "$events_file" 2>/dev/null || refuse "render window: cannot create the events file $events_file"
+fi
 mkfifo "$work/events"
 split_window_events "$events_file" < "$work/events" 9>&- &
 splitter_pid=$!
