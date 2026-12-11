@@ -5,8 +5,12 @@ import java.net.URLClassLoader
 import java.nio.file.Files
 
 import com.typesafe.scalalogging.LazyLogging
+import dotty.tools.dotc.Compiler
 import dotty.tools.dotc.Driver
+import dotty.tools.dotc.core.Contexts.Context
+import dotty.tools.dotc.core.Phases.Phase
 import dotty.tools.dotc.reporting.Diagnostic.Error
+import dotty.tools.dotc.typer.TyperPhase
 import menger.dsl.RemovedTypes
 
 object SceneCompiler extends LazyLogging:
@@ -18,7 +22,9 @@ object SceneCompiler extends LazyLogging:
    *  JVM would otherwise expose to a compiled scene file. See `RestrictedClasspath` for what
    *  is included/excluded and why.
    */
-  def compile(sourceFile: File): Either[LoadError, ClassLoader] =
+  def compile(
+    sourceFile: File, vocabulary: SceneVocabulary = SceneVocabulary.Unchecked
+  ): Either[LoadError, ClassLoader] =
     val outputDir = Files.createTempDirectory("menger-scene-").toFile
     val cp        = RestrictedClasspath.build()
     logger.debug(s"Compiling ${sourceFile.getAbsolutePath} → ${outputDir.getAbsolutePath}")
@@ -29,7 +35,7 @@ object SceneCompiler extends LazyLogging:
       sourceFile.getAbsolutePath
     )
 
-    val reporter = new Driver().process(args)
+    val reporter = vocabularyDriver(vocabulary).process(args)
 
     if reporter.hasErrors then
       Left(LoadError.CompileFailed(sourceFile.getName, diagnosticsOf(reporter.allErrors)))
@@ -38,6 +44,12 @@ object SceneCompiler extends LazyLogging:
         Array(outputDir.toURI.toURL),
         SceneClassLoader(Thread.currentThread.getContextClassLoader)
       ))
+
+  private def vocabularyDriver(vocabulary: SceneVocabulary): Driver = vocabulary match
+    case SceneVocabulary.Unchecked => new Driver()
+    case SceneVocabulary.Enforced =>
+      new Driver:
+        override protected def newCompiler(using Context): Compiler = new VocabularyCompiler
 
   /** The Dotty reporter's own buffered diagnostics (`Reporter.allErrors` -- populated by the
     * base `Reporter` class regardless of which concrete reporter ran the compile, so this needs
@@ -69,3 +81,27 @@ object SceneClassLoader:
 
   def isVisible(className: String): Boolean =
     PlatformPrefixes.exists(className.startsWith) || RestrictedClasspath.isSceneClass(className)
+
+/** Whether a scene's references are held to [[ScenePolicy]] while it compiles. The validator's
+  * compile enforces it, so the agent's repair loop sees a clear error; the window's does not
+  * (see `SceneLoader.load`). */
+enum SceneVocabulary:
+  case Unchecked, Enforced
+
+object SceneVocabulary:
+  /** Set to `off` by the operator of a validator that must run scenes which are not meant to
+    * pass, the hostile ones the sandbox's own tests feed it (`docker/scene-validator/hostile`).
+    * A scene cannot set it: the validator's environment is not the scene's to choose. */
+  val SwitchVariable = "MENGER_SCENE_VOCABULARY"
+  private val Off = "off"
+
+  def fromEnvironment(environment: Map[String, String] = sys.env): SceneVocabulary =
+    if environment.get(SwitchVariable).contains(Off) then Unchecked else Enforced
+
+/** The compiler with [[SceneVocabularyPhase]] inserted right after the typer. */
+private final class VocabularyCompiler extends Compiler:
+  override protected def frontendPhases: List[List[Phase]] =
+    val standard = super.frontendPhases
+    val typerGroup = standard.indexWhere(_.exists(_.phaseName == TyperPhase.name))
+    val (upToTyper, rest) = standard.splitAt(typerGroup + 1)
+    upToTyper ::: List(new SceneVocabularyPhase) :: rest

@@ -124,13 +124,16 @@ class CorpusExporterSuite extends AnyFlatSpec with Matchers:
   // menger#149: the agent is shown every corpus example in every prompt and imitates it, so each
   // must compile by itself through the same restricted classpath a generated scene gets.
   // CausticsMeshValidation used to need CausticsCanonical from another file ("Not found").
+  // menger#135: and each stays inside the scene vocabulary, which the validator enforces on the
+  // typed tree: the corpus is what the agent imitates.
   it should "carry only scenes that compile on their own through SceneCompiler" in:
     val corpus = corpusFor(freshTempPath())
     val dir = Files.createTempDirectory("corpus-standalone")
     val failures = corpus.scenes.flatMap: scene =>
       val file = dir.resolve(scene.name + ".scala")
       Files.writeString(file, scene.source)
-      menger.scene.SceneCompiler.compile(file.toFile).left.toOption.map(err => s"${scene.name}: $err")
+      menger.scene.SceneCompiler.compile(file.toFile, menger.scene.SceneVocabulary.Enforced)
+        .left.toOption.map(err => s"${scene.name}: $err")
     failures shouldBe empty
 
   private def corpusFor(outputPath: String): CorpusExporter.CorpusManifest =

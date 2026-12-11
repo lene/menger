@@ -23,6 +23,7 @@ import menger.objects.higher_d.PolytopeInvariants
 import menger.scene.LoadError
 import menger.scene.RestrictedClasspath
 import menger.scene.SceneLoader
+import menger.scene.SceneVocabulary
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
 import upickle.default.ReadWriter
@@ -189,7 +190,8 @@ object SceneValidator extends LazyLogging:
   def validate(
     file: File,
     preflightCheck: () => Option[String] = RestrictedClasspath.preflight,
-    phase: ValidationPhase.Reporter = ValidationPhase.NoReport
+    phase: ValidationPhase.Reporter = ValidationPhase.NoReport,
+    vocabulary: SceneVocabulary = SceneVocabulary.fromEnvironment()
   ): ValidationResult =
     preflightCheck() match
       case Some(reason) =>
@@ -212,7 +214,7 @@ object SceneValidator extends LazyLogging:
         EnvMapSuns.configure(".", strict = false)
         try
           phase(ValidationPhase.Load)
-          (SceneLoader.load(scenePath) match
+          (SceneLoader.load(scenePath, vocabulary) match
             case Left(err)     => classifyLoadFailure(err)
             case Right(loaded) => checkInvariants(loaded, phase)
           ).copy(scene = Some(scenePath))
