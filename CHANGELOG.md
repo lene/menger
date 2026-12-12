@@ -372,6 +372,15 @@
 
 ### Changed
 
+- `scripts/perf-baseline.json` keeps one entry per GPU model (lene/menger#218): the scene /
+  calibration ratio depends on the GPU (menger4d-L2 read 3.34x on the RTX A1000 laptop and 1.90x
+  on the RTX 4060 for the same build), so a single baseline judged one runner wrongly. `benchmark.sh`
+  reads and, with `--update-baseline` and `--ratchet`, writes only the entry of the GPU it runs on
+  (`nvidia-smi`'s name); a GPU without an entry is a visible unjudged SKIP (exit 2) that prints the
+  measured ratios and the command to record them. The old values are kept under `"legacy"`, which
+  no GPU is judged against. Baselines for both CI GPUs are recorded after the occlusion early exit
+  lands.
+
 - The dimension ladder's camera sweeps over the cycle (lene/menger#209, decided by user
   2026-12-11: "a simple, slow steady sweep by 30 degrees over the entire duration of the
   animation, staying centered on the object on the plinth" and, at the seam, "Eased sweep there and

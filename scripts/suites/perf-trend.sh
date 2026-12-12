@@ -3,7 +3,7 @@
 # stored baseline, ratcheting a scene's baseline down when it conclusively improved.
 # benchmark.sh brackets every scene render with calibration renders and judges each scene with
 # a confidence interval (same concept as the in-process perf gates): exit 0 pass, 1 fail,
-# 2 inconclusive -> SKIP, never a failure. Depends on package.sh having already unpacked
+# 2 inconclusive, or no baseline for this GPU -> SKIP, never a failure. Depends on package.sh having already unpacked
 # menger-app-<version>/, same as integration.sh.
 set -u
 . ./standards/hooks/lib.sh

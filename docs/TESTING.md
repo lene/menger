@@ -138,7 +138,8 @@ menger-toplevel's `shared/standards/test-scala/`; edit it there, then `./bootstr
   named, never FAIL; the log line `PERF-INCONCLUSIVE ...` shows the measurement.
 - The cross-commit trend check against `scripts/perf-baseline.json` is the release-tier
   `perf-trend` suite (`scripts/benchmark.sh`, same concept: each scene bracketed by calibration
-  renders, baseline stored as machine-independent ratios).
+  renders, baseline stored as ratios, one entry per GPU model: a GPU without an entry is a SKIP that
+  prints the ratios and the `--update-baseline` command; `scripts/test-benchmark-baseline.sh`).
 
 ---
 

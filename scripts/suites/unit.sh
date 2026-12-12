@@ -36,6 +36,11 @@ if ! scripts/test-check-shadow-tint.sh; then
   exit 1
 fi
 
+if ! scripts/test-benchmark-baseline.sh; then
+  suite_fail unit 1 "test-benchmark-baseline.sh"
+  exit 1
+fi
+
 if ! scripts/test-qa-selection.sh; then
   suite_fail unit 1 "test-qa-selection.sh"
   exit 1
