@@ -155,7 +155,8 @@ jobs:
     name: Test (full suite, GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    timeout-minutes: 30
+    # +15 min for the validator image built from the checkout (menger#78 E2E)
+    timeout-minutes: 45
     env:
       HAS_SCALA: "1"
       HAS_NATIVE: "1"
@@ -269,7 +270,8 @@ jobs:
     # and is dropped here to match, not preserved as a second, hook-inconsistent gate.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    timeout-minutes: 30
+    # +15 min for the validator image built from the checkout (menger#78 E2E)
+    timeout-minutes: 45
     env:
       HAS_SCALA: "1"
       # Tags unique to this run and job: both GPU jobs may share one runner's Docker daemon.
