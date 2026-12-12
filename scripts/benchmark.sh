@@ -51,7 +51,12 @@ if [ ! -x "$BINARY" ]; then
   exit 1
 fi
 
-GPU_NAME=${MENGER_BENCH_GPU_NAME:-$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n 1 || true)}
+# One name per GPU; a multi-GPU machine is judged by its first GPU (single-GPU assumption).
+first_gpu_name() {
+  nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null |
+    awk 'NR == 1 { gsub(/^[ \t]+|[ \t]+$/, ""); print; exit }' || true
+}
+GPU_NAME=${MENGER_BENCH_GPU_NAME:-$(first_gpu_name)}
 if [ -z "$GPU_NAME" ]; then
   echo "ERROR: cannot determine the GPU model (nvidia-smi gave no name); baselines are per GPU" >&2
   exit 1
@@ -127,7 +132,7 @@ done
 echo ""
 
 python3 - "$RAW" "$BASELINE_FILE" "$MODE" "$GPU_NAME" "$BINARY" "$THRESHOLD" "$RATCHET_THRESHOLD" "$MAX_SPREAD" << 'PYEOF'
-import json, sys
+import json, os, sys, tempfile
 from collections import defaultdict
 from math import comb
 
@@ -172,9 +177,11 @@ def load_baselines():
 def save_gpu_baseline(baselines, scene_ratios):
     """Replaces only this GPU's entry; every other key stays as it is."""
     baselines[gpu] = scene_ratios
-    with open(baseline_file, "w") as f:
+    directory = os.path.dirname(os.path.abspath(baseline_file))
+    with tempfile.NamedTemporaryFile("w", dir=directory, delete=False) as f:
         json.dump(baselines, f, indent=2)
         f.write("\n")
+    os.replace(f.name, baseline_file)
 
 def budget_ceiling(label):
     return CEILING_P2 if label in P2_SCENES else CEILING_P1
@@ -192,7 +199,7 @@ if mode == "--update-baseline":
     sys.exit(0)
 
 gpu_baseline = baselines.get(gpu)
-if not isinstance(gpu_baseline, dict):
+if not isinstance(gpu_baseline, dict) or not gpu_baseline:
     print(f"=== No baseline for GPU '{gpu}' in {baseline_file}: scenes not judged ===")
     print("Measured scene / calibration ratios (median over the rounds):")
     print(json.dumps(measured, indent=2))

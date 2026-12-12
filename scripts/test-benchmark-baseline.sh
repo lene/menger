@@ -9,6 +9,8 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/benchmark.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 FAILURES=0
+REAL_BASELINE="$(dirname "$SCRIPT")/perf-baseline.json"
+REAL_BASELINE_BEFORE=$(sha256sum "$REAL_BASELINE")
 
 mkdir "$WORK/bin"
 cat > "$WORK/bin/xvfb-run" << 'EOF'
@@ -43,6 +45,7 @@ write_baseline() {
 {
   "GPU A": { "glass-sphere": 3.0 },
   "GPU B": { "glass-sphere": 1.0 },
+  "GPU E": {},
   "legacy": { "glass-sphere": 9.0 }
 }
 EOF
@@ -117,9 +120,30 @@ FAKE_NVIDIA_SMI_NAME="GPU A" run; status=$?
 expect_exit "without the override, the name comes from nvidia-smi" 0 $status
 grep -q "glass-sphere: 1.00x baseline" <<< "$OUT"; check "nvidia-smi's name selects A's entry" $?
 
+FAKE_NVIDIA_SMI_NAME=$'  GPU A  \nGPU B' run; status=$?
+expect_exit "a multi-line nvidia-smi output selects the first GPU, whitespace trimmed" 0 $status
+grep -q "glass-sphere: 1.00x baseline" <<< "$OUT"; check "the first GPU's entry (A) was used, not B's" $?
+
+MENGER_BENCH_GPU_NAME="GPU E" run; status=$?
+expect_exit "an empty GPU entry is a missing baseline (exit 2), not a pass" 2 $status
+grep -q "No baseline for GPU 'GPU E'" <<< "$OUT"; check "the empty entry gets the missing-baseline message" $?
+
+rm -f "$MENGER_BENCH_BASELINE"
+MENGER_BENCH_GPU_NAME="GPU A" run; status=$?
+expect_exit "a missing baseline file is a missing baseline (exit 2)" 2 $status
+[ ! -e "$MENGER_BENCH_BASELINE" ]; check "the missing-baseline run does not create the file" $?
+MENGER_BENCH_GPU_NAME="GPU A" run --update-baseline; status=$?
+expect_exit "--update-baseline creates the missing baseline file" 0 $status
+[ "$(baseline_value '' | python3 -c 'import json,sys; print(list(json.load(sys.stdin)))')" = "['GPU A']" ]
+check "the new file holds only the running GPU" $?
+[ "$(find "$WORK" -mindepth 1 -maxdepth 1 -name 'tmp*' | wc -l)" -eq 0 ]; check "no temp file is left next to the baseline" $?
+
 unset FAKE_NVIDIA_SMI_NAME
 run; status=$?
 expect_exit "a GPU name that cannot be determined is an error, not a skip" 1 $status
+
+[ "$(sha256sum "$REAL_BASELINE")" = "$REAL_BASELINE_BEFORE" ]
+check "the tests never touched the real perf-baseline.json" $?
 
 if (( FAILURES > 0 )); then echo "$FAILURES failure(s)"; exit 1; fi
 echo "all passed"

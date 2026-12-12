@@ -14,9 +14,17 @@ gpu_preflight_or_skip perf-trend --skip-in-ci || { [ $? -eq 2 ] && exit 0; exit 
 VERSION=$(grep 'version :=' menger-app/build.sbt | cut -d '"' -f 2)
 BINARY="./menger-app-${VERSION}/bin/menger-app"
 echo "=== Running perf trend benchmark ==="
-./scripts/benchmark.sh "$BINARY" --ratchet
-case $? in
+BENCH_LOG=$(mktemp)
+trap 'rm -f "$BENCH_LOG"' EXIT
+./scripts/benchmark.sh "$BINARY" --ratchet > "$BENCH_LOG" 2>&1
+status=$?
+cat "$BENCH_LOG"
+case $status in
   0) suite_pass perf-trend ;;
-  2) suite_skip_unjudged perf-trend "inconclusive: measurements too noisy to judge some scenes" || exit 1 ;;
+  2) if grep -q '^=== No baseline for GPU' "$BENCH_LOG"; then
+       suite_skip_unjudged perf-trend "no baseline for this GPU: record one with benchmark.sh --update-baseline" || exit 1
+     else
+       suite_skip_unjudged perf-trend "inconclusive: measurements too noisy to judge some scenes" || exit 1
+     fi ;;
   *) suite_fail perf-trend 1 "regression-or-budget"; exit 1 ;;
 esac
