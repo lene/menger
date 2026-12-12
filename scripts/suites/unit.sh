@@ -60,7 +60,10 @@ fi
 
 LOG=$(mktemp)
 echo "=== Tests ==="
-{ __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a sbt test --warn 2>&1; echo "SBT_TEST_RC=$?"; } | tee "$LOG"
+# --warn drops ScalaTest's failure lines (it reports them at info level), which the parser below
+# reads. The stderr reporter prints just the failures and the summary, and sbt shows stderr at --warn.
+SCALATEST_FAILURES_ONLY='set mengerApp / Test / testOptions += Tests.Argument(TestFrameworks.ScalaTest, "-eNCXEHLOPQRM")'
+{ __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a sbt "$SCALATEST_FAILURES_ONLY" test --warn 2>&1; echo "SBT_TEST_RC=$?"; } | tee "$LOG"
 
 # sbt's last write before exiting is often a bare ANSI erase-to-end-of-line sequence with no
 # trailing newline (e.g. \x1b[0J), which then glues onto the front of the marker echo on the

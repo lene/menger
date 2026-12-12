@@ -159,14 +159,26 @@ jobs:
     env:
       HAS_SCALA: "1"
       HAS_NATIVE: "1"
+      # Tags unique to this run and job: both GPU jobs may share one runner's Docker daemon.
+      MENGER_SCENE_VALIDATOR_IMAGE: menger-scene-validator:ci-${{ github.run_id }}-${{ github.run_attempt }}-unit
+      RENDER_IMAGE_TAG: menger-render-window:ci-${{ github.run_id }}-${{ github.run_attempt }}-unit
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - name: nvidia-smi (fail fast if GPU absent)
         run: nvidia-smi
+      # SceneValidatorContainerE2ESuite runs the sandbox image, and the image on a shared runner
+      # is whatever an earlier build left (menger#78: an older one failed 7 of 12 cases on venus).
+      # Build it from this checkout, under tags of this run and job only (the daemon is shared,
+      # so `:latest` is never touched), and remove them afterwards.
+      - name: Build the scene-validator image from this checkout
+        run: ./docker/scene-validator/build.sh "$MENGER_SCENE_VALIDATOR_IMAGE"
       - name: Run full test suite (scripts/suites/unit.sh)
         run: ./scripts/suites/unit.sh
+      - name: Remove this run's validator and render-window images
+        if: always()
+        run: docker rmi --force "$MENGER_SCENE_VALIDATOR_IMAGE" "$RENDER_IMAGE_TAG" || true
       - name: Publish test report
         if: always()
         uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
@@ -260,12 +272,24 @@ jobs:
     timeout-minutes: 30
     env:
       HAS_SCALA: "1"
+      # Tags unique to this run and job: both GPU jobs may share one runner's Docker daemon.
+      MENGER_SCENE_VALIDATOR_IMAGE: menger-scene-validator:ci-${{ github.run_id }}-${{ github.run_attempt }}-coverage
+      RENDER_IMAGE_TAG: menger-render-window:ci-${{ github.run_id }}-${{ github.run_attempt }}-coverage
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
+      # SceneValidatorContainerE2ESuite runs the sandbox image, and the image on a shared runner
+      # is whatever an earlier build left (menger#78: an older one failed 7 of 12 cases on venus).
+      # Build it from this checkout, under tags of this run and job only (the daemon is shared,
+      # so `:latest` is never touched), and remove them afterwards.
+      - name: Build the scene-validator image from this checkout
+        run: ./docker/scene-validator/build.sh "$MENGER_SCENE_VALIDATOR_IMAGE"
       - name: Run coverage + ratchet check (scripts/suites/coverage.sh)
         run: ./scripts/suites/coverage.sh
+      - name: Remove this run's validator and render-window images
+        if: always()
+        run: docker rmi --force "$MENGER_SCENE_VALIDATOR_IMAGE" "$RENDER_IMAGE_TAG" || true
       - name: Upload scoverage report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
