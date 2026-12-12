@@ -380,6 +380,15 @@
   measured ratios and the command to record them. The old values are kept under `"legacy"`, which
   no GPU is judged against. Baselines for both CI GPUs are recorded after the occlusion early exit
   lands.
+- The 4D intersection programs of `menger4d`, `sierpinski4d` and `hexadecachoron4d` stop their
+  cell walk at the first hit of a ray that carries `OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT`
+  (lene/menger#217, with lene/optix-jni#145, which sets the flag on ambient-occlusion rays when
+  every visible instance is opaque). Ambient occlusion no longer walks the whole fractal per
+  ray. Rays without the flag (primary rays, shadow rays, scenes with a transparent occluder) still
+  get the nearest hit, and the images are unchanged. Without optix-jni#145 (optix-jni 0.5.11 and
+  before) no ray carries the flag and the change does nothing. With it, `menger4d` level 2 at
+  `occlusion:16` renders in 191 ms instead of 319 ms (median of 9, RTX A1000 Laptop), `sierpinski4d`
+  level 2 in 117 ms instead of 122 ms; the images are byte-identical.
 
 - The dimension ladder's camera sweeps over the cycle (lene/menger#209, decided by user
   2026-12-11: "a simple, slow steady sweep by 30 degrees over the entire duration of the
