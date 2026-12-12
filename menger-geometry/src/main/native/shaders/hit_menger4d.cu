@@ -200,11 +200,15 @@ __device__ inline bool ray_aabb_test(
 // so best_t < ray_tmax means a hit is in hand and the rest of the cell walk can be skipped.
 // Primary and transparent-occluder rays lack the flag and keep walking to the nearest hit.
 // Any-hit interplay: the IS reports one hit per call, so an any-hit that ignores it already
-// ends this call's candidates; stopping early adds no such loss. A positive hit_bias only
-// pushes the reported t further out, so a rejected report could not be rescued by a farther
-// candidate either.
-__device__ inline bool first_hit_ray_can_stop(float best_t, float ray_tmax) {
-    return best_t < ray_tmax && (optixGetRayFlags() & OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT);
+// ends this call's candidates; stopping early adds no such loss.
+// hit_bias: the reported t is best_t + hit_bias. A first-found t in (tmax - bias, tmax) is
+// rejected after the bias, where the nearer candidate the walk would still find is accepted. So
+// only a program that reports without a bias (hit_bias == 0) may stop early. Today a bias is set
+// only for translucent instances, which never meet a flagged ray, but that invariant lives in
+// optix-jni and MengerRenderer, not here.
+__device__ inline bool first_hit_ray_can_stop(float best_t, float ray_tmax, float hit_bias) {
+    return hit_bias == 0.f && best_t < ray_tmax
+        && (optixGetRayFlags() & OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT);
 }
 
 // Möller–Trumbore ray-triangle intersection.
@@ -276,7 +280,7 @@ extern "C" __global__ void __intersection__menger4d() {
     float3 best_normal = make_float3(0.f, 1.f, 0.f);
 
     while (top > 0) {
-        if (first_hit_ray_can_stop(best_t, ray_tmax)) break;  // menger#217, optix-jni#145
+        if (first_hit_ray_can_stop(best_t, ray_tmax, 0.f)) break;
         M4DEntry e = stack[--top];
 
         float3 bmin, bmax;

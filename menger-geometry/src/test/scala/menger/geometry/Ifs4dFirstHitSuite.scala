@@ -20,10 +20,17 @@ object GPURequired extends Tag("menger.tags.GPURequired")
   * all-opaque scene). Every other ray, the primary rays above all, must still get the nearest hit.
   *
   * The nearest hit does not depend on the order in which the cell stack is walked, a first hit
-  * does. The three fractals are symmetric under a half turn about the x axis, which carries the
-  * camera from one side of the fractal to the other, upside down: the two pictures must be the
-  * same. The walk meets the cells near one camera first and those near the other last, so a
-  * program that stopped early on primary rays would find different hits in the two views. */
+  * does. The three fractals are symmetric under a half turn about the z axis, which also commutes
+  * with a rotation in the ZW plane. It carries a camera on the x axis from one side of the fractal
+  * to the other, upside down: the two pictures must be the same. The walk meets the cells near one
+  * camera first and those near the other last, so a program that stopped early on primary rays
+  * would find different hits in the two views. Always stopping early fails this for menger4d and
+  * sierpinski4d (15-31% of the values differ, against none without). It does not for
+  * hexadecachoron4d, whose rays hit the first leaf cell they meet at any level tried (4 and 6),
+  * so for it the occlusion test below is the only discriminator.
+  *
+  * The occlusion test needs optix-jni 0.5.12 or later (optix-jni#145): without it no ray carries
+  * the flag, both scenes take the nearest-hit path, and the test says nothing. */
 class Ifs4dFirstHitSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEach:
 
   private val Size = ImageSize(192, 144)
@@ -38,6 +45,7 @@ class Ifs4dFirstHitSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
   private val CameraDistance = 4.0f
   private val FieldOfView = 16.0f
   private val NoRotation = 0.0f
+  private val RotZW = 35.0f
   private val Scale = 1.0f
   private val MinimumForegroundShare = 0.1
   private val LightDistance = 3.0f
@@ -85,15 +93,15 @@ class Ifs4dFirstHitSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
     "menger4d" -> (r => {
       val _ = r.addMenger4DInstance(
         MengerLevel, DistanceThreshold, Origin, Scale, EyeW, ScreenW,
-        NoRotation, NoRotation, NoRotation, Opaque)
+        NoRotation, NoRotation, RotZW, Opaque)
     }),
     "sierpinski4d" -> (r => {
       val _ = r.addSierpinski4DInstance(
-        SierpinskiLevel, Origin, Scale, EyeW, ScreenW, NoRotation, NoRotation, NoRotation, Opaque)
+        SierpinskiLevel, Origin, Scale, EyeW, ScreenW, NoRotation, NoRotation, RotZW, Opaque)
     }),
     "hexadecachoron4d" -> (r => {
       val _ = r.addHexadecachoron4DInstance(
-        HexadecachoronLevel, Origin, Scale, EyeW, ScreenW, NoRotation, NoRotation, NoRotation, Opaque)
+        HexadecachoronLevel, Origin, Scale, EyeW, ScreenW, NoRotation, NoRotation, RotZW, Opaque)
     })
   )
 
@@ -101,7 +109,7 @@ class Ifs4dFirstHitSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
 
   private def lookFrom(side: Float): Unit =
     renderer.setCamera(
-      Vector[3](0f, 0f, side * CameraDistance), Origin, Vector[3](0f, side, 0f), FieldOfView)
+      Vector[3](side * CameraDistance, 0f, 0f), Origin, Vector[3](0f, side, 0f), FieldOfView)
 
   private def differingShare(a: Array[Byte], b: Array[Byte]): Double =
     val differing = a.indices.count(i => math.abs((a(i) & 0xff) - (b(i) & 0xff)) > DifferingLevel)
@@ -122,8 +130,8 @@ class Ifs4dFirstHitSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
       // fall-off makes the shade depend on the depth of the hit, which a light along the view
       // direction would not
       renderer.setLights(Array(
-        CommonLight.Point(Vector[3](0f, 0f, LightDistance), White, LightIntensity),
-        CommonLight.Point(Vector[3](0f, 0f, -LightDistance), White, LightIntensity)))
+        CommonLight.Point(Vector[3](LightDistance, 0f, 0f), White, LightIntensity),
+        CommonLight.Point(Vector[3](-LightDistance, 0f, 0f), White, LightIntensity)))
       renderer.setAmbient(AmbientModel.Constant)
       add(renderer)
       lookFrom(side = 1f)
@@ -144,8 +152,8 @@ class Ifs4dFirstHitSuite extends AnyFlatSpec with Matchers with BeforeAndAfterEa
     add(renderer)
     renderer.setCamera(Vector[3](0f, 1f, CameraDistance), Origin, Vector[3](0f, 1f, 0f), FieldOfView)
 
-  // Needs optix-jni#145 to say anything about the early exit: on a release without it, no ray
-  // carries the flag and both scenes take the nearest-hit path. A translucent instance nothing
+  // Needs optix-jni 0.5.12 or later (optix-jni#145) to say anything about the early exit: before
+  // it no ray carries the flag and both scenes take the nearest-hit path. A translucent instance nothing
   // can see still turns every occlusion ray of the scene to the nearest hit (optix-jni#145), so
   // the second scene is the reference the first (all opaque, first hit) must equal.
   fractals.foreach: (name, add) =>

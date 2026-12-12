@@ -144,7 +144,7 @@ extern "C" __global__ void __intersection__sierpinski4d() {
     float3 best_normal = make_float3(0.f, 1.f, 0.f);
 
     while (top > 0) {
-        if (first_hit_ray_can_stop(best_t, ray_tmax)) break;  // menger#217, optix-jni#145
+        if (first_hit_ray_can_stop(best_t, ray_tmax, s.hit_bias)) break;
         S4DEntry e = stack[--top];
 
         float3 bmin, bmax;
