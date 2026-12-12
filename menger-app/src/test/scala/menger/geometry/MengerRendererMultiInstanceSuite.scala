@@ -6,6 +6,7 @@ import menger.common.Color
 import menger.common.ImageSize
 import menger.common.Material
 import menger.common.Vector
+import menger.engines.scene.GPURequired
 import org.scalatest.BeforeAndAfterEach
 import org.scalatest.Outcome
 import org.scalatest.flatspec.AnyFlatSpec
@@ -105,3 +106,9 @@ class MengerRendererMultiInstanceSuite extends AnyFlatSpec
     logger.info(s"two sierpinski4d instances: leftHalf=$leftHalf rightHalf=$rightHalf")
     leftHalf shouldBe true
     rightHalf shouldBe true
+
+  // menger#146: the window's warm-up registers the types through this call and logs, not raises,
+  // a failure. A missing PTX or a module that does not compile must fail here, not silently
+  // leave the compile to the window's first frame.
+  it should "register all three 4D types on a real renderer" taggedAs GPURequired in:
+    noException should be thrownBy renderer.registerAllGeometryTypes()

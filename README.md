@@ -80,8 +80,8 @@ Step-by-step: [Installation from Scratch](docs/INSTALLATION_FROM_SCRATCH.md).
 From a release (download `menger-<version>.zip` from the GitHub releases page and unzip it):
 
 ```bash
-./menger-app-0.9.0/bin/menger-app --objects type=sponge-volume:level=2:material=gold \
-    --plane y:-2 --shadows
+./menger-app-0.9.0/bin/menger-app --objects type=sponge:level=2:material=gold \
+    --plane y:-2
 ```
 
 From source:
@@ -112,14 +112,14 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
 - `--objects <spec>` (repeatable) — `type=TYPE[:key=value...]`
   - 3D types: `sphere`, `cube`, `cone`, `plane`, `tetrahedron`, `octahedron`, `dodecahedron`,
     `icosahedron`, `parametric`, `curve`, `lsystem`
-  - Sponges: `sponge-surface`, `sponge-volume`, `sponge-recursive-ias` (and `cube-sponge`, deprecated)
+  - Sponges: `sponge`, `sponge-recursive-ias`
   - 4D: `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`,
-    `tesseract-sponge-volume`, `tesseract-sponge-surface`, `menger4d`, `sierpinski4d`,
+    `tesseract-sponge`, `menger4d`, `sierpinski4d`,
     `hexadecachoron4d`
   - Common keys: `pos=x,y,z`, `size=S`, `color=#RRGGBB[AA]`, `material=PRESET`, `texture=FILE`,
     `emission=E`, `film-thickness=NM`; materials: `ior=I`, `roughness=R`, `metallic=M`, `specular=S`
   - Sponges: `level=L` (fractional values allowed; required for 4D sponges)
-  - 4D projection: `rot-xw=A`, `rot-yw=B`, `rot-zw=C`, `eye-w=W`, `screen-w=W`
+  - 4D projection: `rot-xw=A`, `rot-yw=B`, `rot-zw=C`, `eye-w=W`, `screen-w=W` (in units of `size`)
   - 4D edges: `edge-radius=R`, `edge-material=PRESET`, `edge-color=#RGB`, `edge-emission=E`
 - `--scene <name|class|file.scala>` — load a DSL scene (mutually exclusive with `--objects`)
 
@@ -150,7 +150,6 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
       the direction the light travels)
     - `--light point:0,5,0:2.0:ffffff` - Bright white point light above
     - `--light directional:0,-1,0::ff0000` - Red light shining down (omit intensity with `::`)
-- `--shadows` - Enable shadow rays for realistic shadows
 
 #### Scene
 
@@ -170,6 +169,7 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
 - `--aa-threshold <float>` - AA edge detection threshold (0.0-1.0, default: 0.1)
 - `--max-ray-depth <int>` - Maximum bounce depth (1-5, default: 5)
 - `--accumulation-frames <n>` - Average N frames to reduce noise
+- `--ambient <spec>` - Ambient fill: `constant` or `occlusion[:samples[:radius]]`
 - `--denoise` / `--no-denoise` - OptiX AI denoiser on the final frame
 
 #### Caustics (Progressive Photon Mapping)
@@ -179,6 +179,7 @@ The [User Guide](docs/USER_GUIDE.md) has the full reference; this is the short v
 - `--caustics-iterations <int>` - Number of PPM iterations (default: 10)
 - `--caustics-radius <float>` - Initial photon gather radius (default: derived from scene geometry)
 - `--caustics-alpha <float>` - PPM radius reduction factor (0.0-1.0, default: 0.7)
+- `--caustics-intensity <float>` - Factor the caustic radiance is multiplied by before tone mapping (above 0 up to 100, default: 1.0)
 
 #### Animation
 
@@ -213,7 +214,7 @@ Material system with physically-based rendering properties:
 - `specular` - Specular reflection intensity (0.0-1.0, default: 0.5)
 
 **Texture support:**
-- UV-mapped textures on cube and sponge-surface objects
+- UV-mapped textures on cube and sponge objects
 - Supports PNG and JPEG formats
 - Automatic UV coordinate generation
 
@@ -228,17 +229,17 @@ Material system with physically-based rendering properties:
 # Multiple objects with different materials
 --objects "type=sphere:material=diamond:pos=0,0,0" \
 --objects "type=cube:material=gold:pos=2,0,0" \
---objects "type=sponge-surface:level=2:material=chrome:pos=-2,0,0"
+--objects "type=sponge:level=2:material=chrome:pos=-2,0,0"
 ```
 
 #### Examples
 
 ```bash
 # Level 3 Menger sponge from above-left
-sbt "run --objects type=sponge-surface:level=3 --camera-pos -2,1.5,-2"
+sbt "run --objects type=sponge:level=3 --camera-pos -2,1.5,-2"
 
 # Same using cube instancing (IAS - faster for high levels)
-sbt "run --objects type=sponge-volume:level=3 --camera-pos -2,1.5,-2"
+sbt "run --objects type=sponge:level=3 --camera-pos -2,1.5,-2"
 
 # Glass sphere with refraction
 sbt "run --objects type=sphere:size=1.5:material=glass"
@@ -246,8 +247,8 @@ sbt "run --objects type=sphere:size=1.5:material=glass"
 # Opaque cube
 sbt "run --objects type=cube:size=1:material=matte:color=#808080"
 
-# Sphere with shadows and custom lighting
-sbt "run --objects type=sphere:material=glass --shadows \
+# Sphere with custom lighting
+sbt "run --objects type=sphere:material=glass \
   --light directional:1,-1,1:1.5 \
   --light point:2,3,2:0.8:ffd700"
 
@@ -256,7 +257,7 @@ sbt "run --objects type=sphere:material=glass --caustics \
   --caustics-photons 50000 --caustics-iterations 20"
 
 # High-quality sponge render with antialiasing
-sbt "run --objects type=sponge-surface:level=2:material=glass --antialiasing \
+sbt "run --objects type=sponge:level=2:material=glass --antialiasing \
   --plane y:-2 --plane-color ffffff:808080"
 
 # Rotated tesseract with glowing film edges

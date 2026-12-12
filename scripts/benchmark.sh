@@ -9,15 +9,27 @@
 # confidence interval decide: PASS if the whole interval is within THRESHOLD, FAIL if the whole
 # interval is beyond it, INCONCLUSIVE otherwise or if the interval is too wide to trust.
 #
+# The scene / calibration ratio depends on the GPU (menger4d-L2 read 3.34x on an RTX A1000 laptop
+# and 1.90x on an RTX 4060 for the same build), so perf-baseline.json keeps one entry per GPU
+# model, keyed by the name `nvidia-smi --query-gpu=name --format=csv,noheader` prints (first GPU):
+#   { "<gpu name>": { "<scene>": <median ratio>, ... }, ..., "legacy": { ... } }
+# "legacy" holds ratios recorded before baselines were per GPU; no GPU is judged against it, and
+# it is not a fallback. A GPU without an entry is not judged: the run prints the measured ratios
+# and the command that records them, and exits 2 (a visible SKIP in the perf-trend suite).
+#
 # Usage:
 #   ./scripts/benchmark.sh <menger-app-binary> [--update-baseline | --ratchet]
 #
-#   --update-baseline  store this run's median ratios as the new baseline
-#   --ratchet          also lower a scene's baseline when it conclusively improved
+#   --update-baseline  store this run's median ratios as this GPU's baseline (other GPUs' entries
+#                      stay as they are)
+#   --ratchet          also lower a scene's baseline for this GPU when it conclusively improved
 #
 # Exit 0: every scene passed (or the baseline was updated).
 # Exit 1: a scene conclusively regressed, or is conclusively over its absolute budget.
-# Exit 2: nothing failed, but at least one scene was inconclusive.
+# Exit 2: nothing failed, but at least one scene was inconclusive, or this GPU has no baseline.
+#
+# Environment, for tests only: MENGER_BENCH_GPU_NAME replaces nvidia-smi's GPU name,
+# MENGER_BENCH_BASELINE replaces the baseline file (scripts/test-benchmark-baseline.sh).
 #
 # Absolute budgets (arc42 §10 P1/P2) are kept as budget guards, not regression gates:
 #   P1 — single-frame interactive scenes render in < 5000 ms.
@@ -28,7 +40,7 @@ set -euo pipefail
 BINARY=${1:?"Usage: $0 <menger-app-binary> [--update-baseline | --ratchet]"}
 MODE=${2:-}
 SCRIPT_DIR="$(cd "$(dirname "$0")" ; pwd)"
-BASELINE_FILE="$SCRIPT_DIR/perf-baseline.json"
+BASELINE_FILE=${MENGER_BENCH_BASELINE:-"$SCRIPT_DIR/perf-baseline.json"}
 ROUNDS=${BENCHMARK_ROUNDS:-9}   # 9 rounds: the sign-test interval is (2nd smallest, 2nd largest) at 96.1%, so one outlier round per side no longer makes a scene inconclusive (with 7 it was (min, max) and one did)
 THRESHOLD=1.30                  # max slowdown vs baseline
 RATCHET_THRESHOLD=0.90          # conclusive improvement needed to lower the baseline
@@ -36,6 +48,17 @@ MAX_SPREAD=2.0                  # interval wider than this: environment unstable
 
 if [ ! -x "$BINARY" ]; then
   echo "ERROR: binary not found or not executable: $BINARY" >&2
+  exit 1
+fi
+
+# One name per GPU; a multi-GPU machine is judged by its first GPU (single-GPU assumption).
+first_gpu_name() {
+  nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null |
+    awk 'NR == 1 { gsub(/^[ \t]+|[ \t]+$/, ""); print; exit }' || true
+}
+GPU_NAME=${MENGER_BENCH_GPU_NAME:-$(first_gpu_name)}
+if [ -z "$GPU_NAME" ]; then
+  echo "ERROR: cannot determine the GPU model (nvidia-smi gave no name); baselines are per GPU" >&2
   exit 1
 fi
 
@@ -62,7 +85,7 @@ SCENES=(
   # (arc42 §10.4 says so), and the realistic-caustics parametric scenes take over a minute.
   "level-mix-1:--objects type=tesseract-sponge:level=1.5:material=glass:size=1.6 --plane y:-2"
   "level-mix-2:--objects type=tesseract-sponge:level=1.5:material=glass:pos=-1.2,0,0:size=0.8 --objects type=tesseract-sponge:level=2.5:material=glass:pos=1.2,0,0:size=0.8 --plane y:-2"
-  "sponge-volume-glass-L1.5:--objects type=sponge-volume:level=1.5:material=glass:size=0.8 --plane y:-2"
+  "sponge-glass-L1.5:--objects type=sponge:level=1.5:material=glass:size=0.8 --plane y:-2"
   "recursive-ias-L3-glass:--objects type=sponge-recursive-ias:level=3:size=0.5:material=glass --plane y:-2"
   "edge-tubes-600cell:--objects type=600-cell:size=0.8:material=film:edge-material=gold:edge-radius=0.01"
 )
@@ -88,6 +111,7 @@ render_ms() {
 
 echo "=== Menger Performance Benchmark ==="
 echo "Binary: $BINARY"
+echo "GPU: $GPU_NAME"
 echo "Rounds: $ROUNDS (each scene bracketed by calibration renders)"
 echo ""
 
@@ -107,13 +131,13 @@ for round in $(seq 1 "$ROUNDS"); do
 done
 echo ""
 
-python3 - "$RAW" "$BASELINE_FILE" "$MODE" "$THRESHOLD" "$RATCHET_THRESHOLD" "$MAX_SPREAD" << 'PYEOF'
-import json, sys
+python3 - "$RAW" "$BASELINE_FILE" "$MODE" "$GPU_NAME" "$BINARY" "$THRESHOLD" "$RATCHET_THRESHOLD" "$MAX_SPREAD" << 'PYEOF'
+import json, os, sys, tempfile
 from collections import defaultdict
 from math import comb
 
-raw_file, baseline_file, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-threshold, ratchet_threshold, max_spread = map(float, sys.argv[4:7])
+raw_file, baseline_file, mode, gpu, binary = sys.argv[1:6]
+threshold, ratchet_threshold, max_spread = map(float, sys.argv[6:9])
 CONFIDENCE = 0.95
 CEILING_P1 = 5000.0   # ms, every scene
 CEILING_P2 = 500.0    # ms, the fast scenes below
@@ -137,31 +161,66 @@ def interval(values):
     k = ks[-1] if ks else 1
     return s[k - 1], s[n - k]
 
-if mode == "--update-baseline":
-    baseline = {label: round(median(r), 4) for label, r in ratios.items()}
-    with open(baseline_file, "w") as f:
-        json.dump(baseline, f, indent=2)
+def load_baselines():
+    """All GPUs' entries ({} if the file does not exist yet); strings (comments) are kept."""
+    try:
+        with open(baseline_file) as f:
+            baselines = json.load(f)
+    except FileNotFoundError:
+        return {}
+    if any(isinstance(v, (int, float)) for v in baselines.values()):
+        sys.exit("ERROR: perf-baseline.json is in the old format (one baseline for every GPU); "
+                 "wrap its scenes in an entry named after the GPU they were recorded on, or "
+                 '"legacy" if unknown, or regenerate it with --update-baseline')
+    return baselines
+
+def save_gpu_baseline(baselines, scene_ratios):
+    """Replaces only this GPU's entry; every other key stays as it is."""
+    baselines[gpu] = scene_ratios
+    directory = os.path.dirname(os.path.abspath(baseline_file))
+    with tempfile.NamedTemporaryFile("w", dir=directory, delete=False) as f:
+        json.dump(baselines, f, indent=2)
         f.write("\n")
-    print(f"Baseline updated at {baseline_file} (scene / calibration render time):")
-    print(json.dumps(baseline, indent=2))
+    os.replace(f.name, baseline_file)
+
+def budget_ceiling(label):
+    return CEILING_P2 if label in P2_SCENES else CEILING_P1
+
+def over_budget(label):
+    return min(frame_ms[label]) > budget_ceiling(label)
+
+measured = {label: round(median(r), 4) for label, r in ratios.items()}
+baselines = load_baselines()
+
+if mode == "--update-baseline":
+    save_gpu_baseline(baselines, measured)
+    print(f"Baseline for '{gpu}' updated at {baseline_file} (scene / calibration render time):")
+    print(json.dumps(measured, indent=2))
     sys.exit(0)
 
-with open(baseline_file) as f:
-    baseline = json.load(f)
-if "_calibration" in baseline:
-    sys.exit("ERROR: perf-baseline.json holds milliseconds (old format); regenerate it with "
-             "--update-baseline, which stores machine-independent ratios")
+gpu_baseline = baselines.get(gpu)
+if not isinstance(gpu_baseline, dict) or not gpu_baseline:
+    print(f"=== No baseline for GPU '{gpu}' in {baseline_file}: scenes not judged ===")
+    print("Measured scene / calibration ratios (median over the rounds):")
+    print(json.dumps(measured, indent=2))
+    print("To record them as this GPU's baseline:")
+    print(f"  ./scripts/benchmark.sh {binary} --update-baseline")
+    print()
+    over = [f"{label} (over {budget_ceiling(label):.0f} ms budget)"
+            for label in ratios if over_budget(label)]
+    if over:
+        print(f"OVER BUDGET: {', '.join(over)}")
+        sys.exit(1)
+    sys.exit(2)
 
-print(f"=== Regression check (limit {threshold}x baseline) ===")
+print(f"=== Regression check against '{gpu}' (limit {threshold}x baseline) ===")
 failed, inconclusive, improved = [], [], {}
 for label, scene_ratios in ratios.items():
-    if label not in baseline:
+    if label not in gpu_baseline:
         print(f"  {label}: no baseline entry, skipping")
         continue
-    relative = [r / baseline[label] for r in scene_ratios]
+    relative = [r / gpu_baseline[label] for r in scene_ratios]
     med, low, high = median(relative), *interval(relative)
-    ceiling = CEILING_P2 if label in P2_SCENES else CEILING_P1
-    fastest_ms = min(frame_ms[label])
     if high / low > max_spread:
         verdict = f"INCONCLUSIVE (too noisy: interval spans {high / low:.2f}x)"
         inconclusive.append(label)
@@ -173,20 +232,19 @@ for label, scene_ratios in ratios.items():
     else:
         verdict = "INCONCLUSIVE (interval straddles the limit)"
         inconclusive.append(label)
-    if fastest_ms > ceiling:
-        verdict += f", OVER BUDGET ({fastest_ms:.0f} ms > {ceiling:.0f} ms)"
+    if over_budget(label):
+        ceiling = budget_ceiling(label)
+        verdict += f", OVER BUDGET ({min(frame_ms[label]):.0f} ms > {ceiling:.0f} ms)"
         failed.append(f"{label} (over {ceiling:.0f} ms budget)")
     if mode == "--ratchet" and high < ratchet_threshold:
-        improved[label] = round(median(scene_ratios), 4)
+        improved[label] = measured[label]
     print(f"  {label}: {med:.2f}x baseline, CI [{low:.2f}, {high:.2f}] -> {verdict}")
 
 if improved:
     for label, value in improved.items():
-        print(f"perf ratchet: {label} improved conclusively, baseline {baseline[label]} -> {value}")
-    baseline.update(improved)
-    with open(baseline_file, "w") as f:
-        json.dump(baseline, f, indent=2)
-        f.write("\n")
+        print(f"perf ratchet: {label} improved conclusively, baseline "
+              f"{gpu_baseline[label]} -> {value}")
+    save_gpu_baseline(baselines, {**gpu_baseline, **improved})
 
 print()
 if failed:

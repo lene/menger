@@ -4,6 +4,8 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
 import menger.common.Material
+import menger.dsl.Scale
+import menger.dsl.Tesseract
 import menger.spec.ObjectSpec
 import menger.spec.Projection4DSpec
 import org.scalatest.flatspec.AnyFlatSpec
@@ -41,20 +43,20 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
         spec.size shouldBe 3.0f
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
-  it should "parse sponge-volume with level" in:
-    val result = ObjectSpecParser.parse("type=sponge-volume:level=3:size=2.0")
+  it should "parse sponge with level" in:
+    val result = ObjectSpecParser.parse("type=sponge:level=3:size=2.0")
     result match
       case Right(spec) =>
-        spec.objectType shouldBe "sponge-volume"
+        spec.objectType shouldBe "sponge"
         spec.level shouldBe Some(3.0f)
         spec.size shouldBe 2.0f
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
-  it should "parse sponge-surface with fractional level" in:
-    val result = ObjectSpecParser.parse("type=sponge-surface:level=2.5:pos=0,1,0:color=#00FF00")
+  it should "parse sponge with fractional level" in:
+    val result = ObjectSpecParser.parse("type=sponge:level=2.5:pos=0,1,0:color=#00FF00")
     result match
       case Right(spec) =>
-        spec.objectType shouldBe "sponge-surface"
+        spec.objectType shouldBe "sponge"
         spec.level shouldBe Some(2.5f)
         spec.x shouldBe 0.0f
         spec.y shouldBe 1.0f
@@ -98,37 +100,33 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     result.left.map(_ should include("Invalid position format"))
 
   it should "fail when sponge is missing level" in:
-    val result = ObjectSpecParser.parse("type=sponge-volume:size=2.0")
+    val result = ObjectSpecParser.parse("type=sponge:size=2.0")
     result shouldBe a[Left[?, ?]]
     result.left.map(_ should include("requires 'level' field"))
 
-  it should "accept sponge-volume type (case insensitive)" in:
-    val result = ObjectSpecParser.parse("type=SPONGE-VOLUME:level=2")
+  it should "accept sponge type (case insensitive)" in:
+    val result = ObjectSpecParser.parse("type=SPONGE:level=2")
     result match
-      case Right(spec) => spec.objectType shouldBe "sponge-volume"
+      case Right(spec) => spec.objectType shouldBe "sponge"
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   // Usability review 2026-09 (T1#3): the CLI path had no upper bound on sponge/lsystem level
   // at all -- only InteractiveEngine's own require() did, and only for the CLI object-spec
   // path at initial startup, not for e.g. a DSL scene reload.
   it should "reject a sponge level above the hard maximum" in:
-    val max = menger.dsl.ResourceLimits.volumeSpongeLevel.max
-    val result = ObjectSpecParser.parse(s"type=sponge-volume:level=${max + 1}")
+    val max = menger.dsl.ResourceLimits.spongeLevel.max
+    val result = ObjectSpecParser.parse(s"type=sponge:level=${max + 1}")
     result shouldBe a[Left[?, ?]]
     result.left.map(_ should include("exceeds hard maximum"))
 
   it should "accept a sponge level at the hard maximum" in:
-    val max = menger.dsl.ResourceLimits.volumeSpongeLevel.max
-    ObjectSpecParser.parse(s"type=sponge-volume:level=$max") shouldBe a[Right[?, ?]]
+    val max = menger.dsl.ResourceLimits.spongeLevel.max
+    ObjectSpecParser.parse(s"type=sponge:level=$max") shouldBe a[Right[?, ?]]
 
-  // Usability review 2026-10, session 4 (F86): the 3D sponge types got a limit each, and
-  // cube-sponge (deprecated, menger#76) got one at all.
+  // Usability review 2026-10, session 4 (F86): the 3D sponge types got a limit each.
   it should "apply each 3D sponge type's own level maximum" in:
-    ObjectSpecParser.parse("type=sponge-volume:level=5") shouldBe a[Right[?, ?]]
-    ObjectSpecParser.parse("type=sponge-volume:level=5.5") shouldBe a[Left[?, ?]]
-    ObjectSpecParser.parse("type=sponge-surface:level=5") shouldBe a[Right[?, ?]]
-    ObjectSpecParser.parse("type=cube-sponge:level=3") shouldBe a[Right[?, ?]]
-    ObjectSpecParser.parse("type=cube-sponge:level=3.5") shouldBe a[Left[?, ?]]
+    ObjectSpecParser.parse("type=sponge:level=5") shouldBe a[Right[?, ?]]
+    ObjectSpecParser.parse("type=sponge:level=5.5") shouldBe a[Left[?, ?]]
 
   it should "reject an lsystem level (iterations) above the hard maximum" in:
     val max = menger.dsl.ResourceLimits.lsystemMaxIterations
@@ -144,7 +142,7 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     val specs = List(
       "type=sphere:pos=0,0,0:size=1.0",
       "type=cube:pos=2,0,0:size=1.5",
-      "type=sponge-volume:pos=-2,0,0:level=2:size=2.0"
+      "type=sponge:pos=-2,0,0:level=2:size=2.0"
     )
     val result = ObjectSpecParser.parseAll(specs)
     result match
@@ -152,7 +150,7 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
         objects.length shouldBe 3
         objects(0).objectType shouldBe "sphere"
         objects(1).objectType shouldBe "cube"
-        objects(2).objectType shouldBe "sponge-volume"
+        objects(2).objectType shouldBe "sponge"
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   it should "fail if any spec is invalid" in:
@@ -183,11 +181,11 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
       case Left(error) => fail(s"Expected Right but got Left: $error")
 
   it should "support sponge with color and ior" in:
-    val spec = "type=sponge-surface:level=1.5:pos=0,0,0:size=2.0:color=#FF00FF:ior=1.5"
+    val spec = "type=sponge:level=1.5:pos=0,0,0:size=2.0:color=#FF00FF:ior=1.5"
     val result = ObjectSpecParser.parse(spec)
     result match
       case Right(obj) =>
-        obj.objectType shouldBe "sponge-surface"
+        obj.objectType shouldBe "sponge"
         obj.level shouldBe Some(1.5f)
         obj.color.isDefined shouldBe true
         obj.ior shouldBe 1.5f
@@ -409,7 +407,7 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
   it should "have None projection4D for non-hypercube types" in:
     val sphereResult = ObjectSpecParser.parse("type=sphere:pos=0,0,0")
     val cubeResult = ObjectSpecParser.parse("type=cube:pos=0,0,0")
-    val spongeResult = ObjectSpecParser.parse("type=sponge-volume:level=2")
+    val spongeResult = ObjectSpecParser.parse("type=sponge:level=2")
 
     sphereResult.map(_.projection4D) shouldBe Right(None)
     cubeResult.map(_.projection4D) shouldBe Right(None)
@@ -458,6 +456,39 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
     val result = ObjectSpecParser.parse("type=tesseract:rot-xw=notanumber")
     result shouldBe a[Left[?, ?]]
     result.left.map(_ should include("Invalid rot-xw"))
+
+  // menger#164: the per-axis scale replaced w-scale.
+  it should "read the scale keyword like the DSL's Scale[4]" in:
+    val parsed = ObjectSpecParser.parse("type=tesseract:scale=1,1,1,0.5")
+    parsed.map(_.scale) shouldBe Right(Some(IndexedSeq(1f, 1f, 1f, 0.5f)))
+    parsed.map(_.scale) shouldBe
+      Right(Tesseract(scale = Some(Scale[4](1f, 1f, 1f, 0.5f))).toObjectSpec.scale)
+
+  it should "read no scale, or an identity scale, as no scale" in:
+    ObjectSpecParser.parse("type=tesseract").map(_.scale) shouldBe Right(None)
+    ObjectSpecParser.parse("type=tesseract:scale=1,1,1,1").map(_.scale) shouldBe Right(None)
+
+  it should "take a scale on the 4D polytopes and sponges" in:
+    ObjectSpecParser.parse("type=24-cell:scale=1,1,1,0").map(_.scale) shouldBe
+      Right(Some(IndexedSeq(1f, 1f, 1f, 0f)))
+    ObjectSpecParser.parse("type=tesseract-sponge:level=1:scale=2,1,1,1").isRight shouldBe true
+
+  it should "reject the removed w-scale key, naming scale=" in:
+    val result = ObjectSpecParser.parse("type=tesseract:w-scale=0.5")
+    result.left.toOption.get should (include("w-scale") and include("scale=1,1,1,0.5"))
+    ObjectSpecParser.parse("type=tesseract:w-scale=0.3").left.toOption.get should
+      include("scale=1,1,1,0.3")
+
+  it should "reject a scale that does not have four factors >= 0" in:
+    Seq("1,1,1", "1,1,1,1,1", "1,-1,1,1", "1,1,1,NaN", "1,1,1,Infinity", "a,b,c,d", "").foreach {
+      scale =>
+        val result = ObjectSpecParser.parse(s"type=tesseract:scale=$scale")
+        result.left.toOption.get should (include("4 comma-separated factors") and include(">= 0"))
+    }
+
+  it should "reject a scale on a type that has none" in:
+    ObjectSpecParser.parse("type=cube:scale=1,1,1,1").isLeft shouldBe true
+    ObjectSpecParser.parse("type=menger4d:level=1:scale=1,1,1,1").isLeft shouldBe true
 
   it should "combine 4D parameters with other attributes" in:
     val result = ObjectSpecParser.parse("type=tesseract:pos=1,2,3:size=2.5:color=#FF0000:rot-xw=45:eye-w=4.0:screen-w=1.0")
@@ -677,3 +708,171 @@ class ObjectSpecParserSuite extends AnyFlatSpec with Matchers:
       case Left(err) => err should include("normal-map")
       case Right(_)  => fail("Expected Left for empty normal-map")
       case Right(_) => fail("Expected Left for zero proc-scale")
+
+  // menger#156: the command-line cylinder takes the DSL's p0 / p1 / radius.
+  "ObjectSpecParser cylinder keys" should "parse p0, p1 and radius" in:
+    val spec = ObjectSpecParser.parse("type=cylinder:p0=0,-0.1,0:p1=0,0,0:radius=1.5")
+      .fold(e => fail(e), identity)
+    spec.objectType shouldBe "cylinder"
+    spec.p0 shouldBe Some((0f, -0.1f, 0f))
+    spec.p1 shouldBe Some((0f, 0f, 0f))
+    spec.cylinderRadius shouldBe Some(1.5f)
+
+  it should "build the same spec as the DSL cylinder" in:
+    val cli = ObjectSpecParser.parse(
+      "type=cylinder:pos=1,2,3:size=2:p0=0,-0.1,0:p1=0,0,0:radius=1.5:material=matte"
+    ).fold(e => fail(e), identity)
+    val dsl = menger.dsl.Cylinder(
+      pos = menger.dsl.Vec3(1f, 2f, 3f), size = 2f, material = Some(menger.dsl.Material.Matte),
+      p0 = Some(menger.dsl.Vec3(0f, -0.1f, 0f)), p1 = Some(menger.dsl.Vec3(0f, 0f, 0f)),
+      radius = Some(1.5f)
+    ).toObjectSpec
+    (cli.objectType, cli.x, cli.y, cli.z, cli.size, cli.cone, cli.cylinder, cli.material) shouldBe
+      (dsl.objectType, dsl.x, dsl.y, dsl.z, dsl.size, dsl.cone, dsl.cylinder, dsl.material)
+
+  it should "default to no end points and no radius" in:
+    val spec = ObjectSpecParser.parse("type=cylinder").fold(e => fail(e), identity)
+    (spec.p0, spec.p1, spec.cylinderRadius) shouldBe (None, None, None)
+
+  it should "reject a malformed end point, naming the key" in:
+    ObjectSpecParser.parse("type=cylinder:p0=0,1") match
+      case Left(err) => err should include("p0")
+      case Right(_)  => fail("Expected Left for a two-component p0")
+
+  private def rejectsCylinder(keys: String, expected: String): Unit =
+    ObjectSpecParser.parse(s"type=cylinder:$keys") match
+      case Left(err) => withClue(keys) { err should include(expected) }
+      case Right(_)  => fail(s"Expected Left for type=cylinder:$keys")
+
+  it should "reject a radius that is not positive and finite" in:
+    for radius <- List("0", "-1", "NaN", "Infinity") do
+      rejectsCylinder(s"radius=$radius", "radius must be positive and finite")
+
+  it should "reject a size of 0 or less" in:
+    for size <- List("0", "-1") do rejectsCylinder(s"size=$size", "size must be positive")
+
+  it should "reject a single end point" in:
+    rejectsCylinder("p0=0,0.5,0", "give both or neither")
+    rejectsCylinder("p1=0,-0.5,0", "give both or neither")
+
+  it should "reject non-finite end points" in:
+    rejectsCylinder("p0=0,NaN,0:p1=0,1,0", "must be finite")
+
+  it should "reject equal end points" in:
+    rejectsCylinder("p0=1,2,3:p1=1,2,3", "p0 and p1 must differ")
+
+  it should "leave a cone's radius to the cone" in:
+    val spec = ObjectSpecParser.parse("type=cone:radius=0.3").fold(e => fail(e), identity)
+    spec.radius shouldBe Some(0.3f)
+    spec.cylinderRadius shouldBe None
+
+/** The CLI refuses what the DSL's constructors refuse (menger#142): a number that is not finite
+  * (`NaN` makes every `>` guard false, so `level=NaN` slipped past the level caps and the scene
+  * cost) or that is outside the range the DSL's range table gives its field. */
+class ObjectSpecParserRangeSuite extends AnyFlatSpec with Matchers:
+
+  private val NonFinite = List("NaN", "Infinity", "-Infinity")
+
+  private def parseFails(spec: String): String =
+    ObjectSpecParser.parse(spec) match
+      case Left(err) => err
+      case Right(_)  => fail(s"Expected Left for $spec")
+
+  private def everyNonFiniteValueFails(type_ : String, key: String, build: String => String)
+      : Unit =
+    for value <- NonFinite do
+      withClue(s"type=$type_:$key=$value: ") {
+        parseFails(s"type=$type_:${build(value)}") should include(key)
+      }
+
+  "ObjectSpecParser.parse" should "refuse a level that is not a number, whatever the type" in:
+    for objectType <- List("sphere", "sponge", "tesseract-sponge", "lsystem", "menger4d") do
+      everyNonFiniteValueFails(objectType, "level", v => s"level=$v")
+
+  it should "refuse a non-finite position, size, ior and dispersion" in:
+    everyNonFiniteValueFails("sphere", "pos", v => s"pos=$v,0,0")
+    everyNonFiniteValueFails("sphere", "pos", v => s"pos=0,0,$v")
+    everyNonFiniteValueFails("sphere", "size", v => s"size=$v")
+    everyNonFiniteValueFails("sphere", "ior", v => s"ior=$v")
+    everyNonFiniteValueFails("sphere", "dispersion", v => s"dispersion=$v")
+
+  it should "refuse a non-finite rotation" in:
+    for key <- List("rot-x", "rot-y", "rot-z") do
+      everyNonFiniteValueFails("sphere", key, v => s"$key=$v")
+
+  it should "refuse a non-finite material override" in:
+    for key <- List("roughness", "metallic", "specular", "emission", "film-thickness") do
+      everyNonFiniteValueFails("sphere", key, v => s"material=glass:$key=$v")
+
+  it should "refuse a non-finite 4D projection parameter" in:
+    for key <- List("eye-w", "screen-w", "rot-xw", "rot-yw", "rot-zw") do
+      everyNonFiniteValueFails("tesseract", key, v => s"$key=$v")
+
+  it should "refuse a non-finite edge parameter" in:
+    for key <- List("edge-radius", "edge-emission") do
+      everyNonFiniteValueFails("tesseract", key, v => s"$key=$v")
+
+  it should "refuse a non-finite cone, plane or procedural parameter" in:
+    everyNonFiniteValueFails("cone", "apex", v => s"apex=0,$v,0")
+    everyNonFiniteValueFails("cone", "base", v => s"base=0,$v,0")
+    everyNonFiniteValueFails("cone", "radius", v => s"radius=$v")
+    everyNonFiniteValueFails("plane", "normal", v => s"normal=0,$v,0")
+    everyNonFiniteValueFails("plane", "distance", v => s"distance=$v")
+    everyNonFiniteValueFails("plane", "checker-size", v => s"checker-size=$v")
+    everyNonFiniteValueFails("sphere", "proc-scale", v => s"proc-scale=$v")
+    everyNonFiniteValueFails("sphere", "uv-scale", v => s"uv-scale=$v")
+
+  it should "refuse a non-finite l-system angle and curve control point or radius" in:
+    everyNonFiniteValueFails("lsystem", "angle", v => s"angle=$v")
+    everyNonFiniteValueFails("curve", "control-points", v => s"control-points=0,0,0,$v,1,1")
+    everyNonFiniteValueFails("curve", "radius", v => s"control-points=0,0,0,1,1,1:radius=$v")
+
+  it should "refuse a size that is not positive" in:
+    for size <- List("0", "-1") do parseFails(s"type=sphere:size=$size") should include("size")
+
+  it should "refuse a level above the cap of the 4D IFS types" in:
+    val max = menger.dsl.ResourceLimits.ifs4dMaxLevel
+    for objectType <- List("menger4d", "sierpinski4d", "hexadecachoron4d") do
+      ObjectSpecParser.parse(s"type=$objectType:level=$max") shouldBe a[Right[?, ?]]
+      parseFails(s"type=$objectType:level=${max + 1}") should include("exceeds hard maximum")
+
+  it should "refuse an l-system level that truncates under the cap" in:
+    val max = menger.dsl.ResourceLimits.lsystemMaxIterations
+    parseFails(s"type=lsystem:level=${max + 0.5}") should include("exceeds hard maximum")
+
+  it should "refuse the same angles and radii as the DSL" in:
+    for value <- List("0", "-5", "0.5", "90", "NaN", "Infinity", "-Infinity") do
+      val cli = ObjectSpecParser.parse(s"type=lsystem:level=1:angle=$value")
+      val dsl = scala.util.Try(menger.dsl.LSystem.preset("tree").copy(
+        angleDegrees = menger.spec.Degrees(value.toFloat)))
+      withClue(s"angle=$value: ") { cli.isRight shouldBe dsl.isSuccess }
+    for value <- List("0", "-1", "0.3", "NaN", "Infinity", "-Infinity") do
+      val coneCli = ObjectSpecParser.parse(s"type=cone:radius=$value")
+      val coneDsl = scala.util.Try(menger.dsl.Cone(radius = Some(value.toFloat)))
+      withClue(s"cone radius=$value: ") { coneCli.isRight shouldBe coneDsl.isSuccess }
+      val curveCli = ObjectSpecParser.parse(s"type=curve:control-points=0,0,0,1,1,1:radius=$value")
+      val curveDsl = scala.util.Try(menger.dsl.Curve(
+        points = List.fill(4)(menger.dsl.Vec3(0f, 0f, 0f)), radius = value.toFloat))
+      withClue(s"curve radius=$value: ") { curveCli.isRight shouldBe curveDsl.isSuccess }
+
+  // The CLI and the DSL take their ranges from one table: every value the DSL's Material
+  // refuses, the CLI refuses, and the other way round.
+  it should "accept and refuse the same material values as the DSL" in:
+    val cases = List(
+      ("ior", "-0.5"), ("ior", "1.5"), ("roughness", "1.5"), ("roughness", "-0.1"),
+      ("roughness", "1"), ("metallic", "2"), ("metallic", "0"), ("specular", "-1"),
+      ("emission", "-1"), ("emission", "20"), ("film-thickness", "-5"), ("dispersion", "-1")
+    )
+    for (key, value) <- cases do
+      val cli = ObjectSpecParser.parse(s"type=sphere:material=glass:$key=$value")
+      val dsl = scala.util.Try(dslMaterial(key, value.toFloat))
+      withClue(s"$key=$value: ") { cli.isRight shouldBe dsl.isSuccess }
+
+  private def dslMaterial(key: String, value: Float): menger.dsl.Material = key match
+    case "ior"            => menger.dsl.Material(ior = value)
+    case "roughness"      => menger.dsl.Material(roughness = value)
+    case "metallic"       => menger.dsl.Material(metallic = value)
+    case "specular"       => menger.dsl.Material(specular = value)
+    case "emission"       => menger.dsl.Material(emission = value)
+    case "film-thickness" => menger.dsl.Material(filmThickness = value)
+    case _                => menger.dsl.Material(dispersion = value)

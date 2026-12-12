@@ -46,7 +46,7 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
     knownProjected4D should contain allOf(
       "menger4d", "sierpinski4d", "hexadecachoron4d",
       "tesseract", "pentachoron", "16-cell", "24-cell", "120-cell", "600-cell",
-      "tesseract-sponge-volume", "tesseract-sponge-surface"
+      "tesseract-sponge"
     )
 
   // F7 (Sprint 35 Ph4): assert the fast path is actually TAKEN — not just that the
@@ -57,8 +57,8 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
     val proj1 = Projection4DSpec.default
     val proj2 = Projection4DSpec(eyeW = 3.0f, screenW = 2.0f, rotXW = Degrees.Zero, rotYW = Degrees.Zero, rotZW = Degrees.Zero)
     val baseSpec = ObjectSpec(objectType = "menger4d", x = 0, y = 0, z = 0, size = 1, level = Some(1))
-    val prevSpecs = List(baseSpec.copy(projection4D = Some(proj1)))
-    val newSpecs = List(baseSpec.copy(projection4D = Some(proj2)))
+    val prevSpecs = List(baseSpec.copy(projection = Some(proj1)))
+    val newSpecs = List(baseSpec.copy(projection = Some(proj2)))
     val ids = Vector(Vector(io.github.lene.optix.InstanceId(0)))
     val updateCalled = AtomicBoolean(false)
     val updater: RotationFastPath.ProjectionUpdater[InstanceId] =
@@ -81,7 +81,7 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
     (took, updates.get())
 
   it should "not take the fast path, nor update anything, when more than the projection changed" in:
-    val changed = base4D.copy(level = Some(2), projection4D = Some(Projection4DSpec.default))
+    val changed = base4D.copy(level = Some(2), projection = Some(Projection4DSpec.default))
     attempt(base4D, changed) shouldBe (false, 0)
 
   // Session 6 (menger#129): an unchanged frame (an animation's hold phase) was rebuilt; it now
@@ -90,5 +90,27 @@ class FastPathRegressionSuite extends AnyFlatSpec with Matchers with MockFactory
     attempt(base4D, base4D) shouldBe (true, 0)
 
   it should "not take the fast path when the id lists do not match the specs" in:
-    val turned = base4D.copy(projection4D = Some(Projection4DSpec.default.copy(rotXW = 10f)))
+    val turned = base4D.copy(projection = Some(Projection4DSpec.default.copy(rotXW = 10f)))
     attempt(base4D, turned, ids = Vector.empty) shouldBe (false, 0)
+
+  // menger#176: an object that reaches its eye is a clipped CPU mesh with no slot to update.
+  it should "not take the fast path to a frame whose eyeW the object reaches" in:
+    val tesseract = ObjectSpec(objectType = "tesseract", size = 2f)
+    val safe = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 3f)))
+    // the eye is in units of size (menger#66): 0.75 is 1.5 for a tesseract of size 2
+    val reaching = tesseract.copy(projection = Some(Projection4DSpec(eyeW = 0.75f, screenW = 0.25f)))
+    attempt(safe, safe.copy(projection = Some(Projection4DSpec(eyeW = 3f, rotXW = 20f)))) shouldBe
+      (true, 1)
+    attempt(safe, reaching) shouldBe (false, 0)
+    attempt(reaching, safe) shouldBe (false, 0)
+
+  // menger#192: a coloured mesh is CPU-projected and has no slot to update either.
+  it should "not take the fast path for a coloured object, nor update anything" in:
+    val coloured = ObjectSpec(
+      objectType = "tesseract",
+      colouring = Some(menger.spec.ColouringSpec.EyeDistances(_ => menger.common.Color(1f, 1f, 1f, 1f)))
+    )
+    val turned = coloured.copy(projection = Some(Projection4DSpec(rotXW = 20f)))
+    attempt(coloured, turned) shouldBe (false, 0)
+    val plain = ObjectSpec(objectType = "tesseract")
+    attempt(plain, plain.copy(projection = Some(Projection4DSpec(rotXW = 20f)))) shouldBe (true, 1)

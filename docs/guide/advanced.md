@@ -37,7 +37,7 @@ parameter for the given types is rejected at startup.
 |-----------|-----------|---------|
 | `rot-x`, `rot-y`, `rot-z` | all types | 3D rotation around X / Y / Z (degrees) |
 | `rot-x-w`, `rot-y-w`, `rot-z-w` | 4D types (tesseract, 4-polytopes, tesseract sponges) | Rotation in the XW / YW / ZW plane (degrees) |
-| `projection-screen-w`, `projection-eye-w` | 4D types | 4D projection screen / eye distance |
+| `projection-screen-w`, `projection-eye-w` | 4D types | 4D projection screen / eye distance, in units of the object's `size` |
 | `level` | sponges (3D and 4D) | Recursion level (fractional values allowed) |
 
 Note the spelling: inside `--animate` the 4D planes are written `rot-x-w`; inside
@@ -48,21 +48,21 @@ Note the spelling: inside `--animate` the 4D planes are written `rot-x-w`; insid
 **Simple Rotation:**
 ```bash
 # Rotate a level-2 sponge 360° around Y over 36 frames
-sbt "run --objects type=sponge-volume:level=2 --save-name frame%03d.png \
+sbt "run --objects type=sponge:level=2 --save-name frame%03d.png \
     --animate frames=36:rot-y=0-360"
 ```
 
 **Level Animation:**
 ```bash
 # Animate from level 0 to level 3 over 30 frames (fractional levels in between)
-sbt "run --objects type=sponge-surface:level=0 --save-name level%03d.png \
+sbt "run --objects type=sponge:level=0 --save-name level%03d.png \
     --animate frames=30:level=0-3"
 ```
 
 **Combined Parameters:**
 ```bash
 # Grow the level while rotating
-sbt "run --objects type=sponge-volume:level=0 --save-name combined%03d.png \
+sbt "run --objects type=sponge:level=0 --save-name combined%03d.png \
     --animate frames=20:level=0-2:rot-y=0-90"
 ```
 
@@ -213,10 +213,20 @@ Controls: **Left/Right** step `t` by one frame, **Shift+Left/Right** take larger
 **Space** plays/pauses, **Home/End** jump to the start/end of the range. `--frames`
 (default 100) sets the step size. `--preview` requires an animated scene.
 
+Add `--loop` and the preview starts playing and, after the last frame, restarts at `--start-t`
+instead of stopping. Every frame is still rendered (a slow frame slows the loop, it skips no
+frames). `--loop` needs `--preview` or `--playback every-frame`; the every-frame playback of a
+scene with `val durationSeconds` loops anyway. `--loop` needs at least 2 frames and `--end-t`
+after `--start-t`, and cannot be combined with `--headless`.
+
+A round ends on `--end-t`: that frame is shown, then the loop restarts at `--start-t`. For a
+periodic scene whose `--end-t` frame equals its `--start-t` frame, that frame is shown twice per
+round; set `--end-t` one frame step short (`(end - start) / (frames - 1)`) for a seamless loop.
+
 #### Included Animated Examples
 
 - **OrbitingSphere** — Chrome sphere orbiting the origin in the XZ plane. `t` maps to angle (radians); use `t` from 0 to 2π for a full orbit.
-- **PulsingSponge** — Gold volume-filling sponge with varying fractal level. `t` controls the level (clamped to 0–3).
+- **PulsingSponge** — Gold mesh sponge with varying fractal level. `t` controls the level (clamped to 0–3).
 
 #### Backward Compatibility
 
@@ -232,7 +242,7 @@ Opens the interactive window on an explicitly named X display instead of inherit
 from the environment:
 
 ```bash
-menger-app --display :1 --objects type=tesseract-sponge-volume:level=2
+menger-app --display :1 --objects type=tesseract-sponge:level=2
 ```
 
 A native windowing library reads `DISPLAY` only at initialisation, before anything in the JVM
@@ -261,9 +271,42 @@ several people share the machine and the temp directory is world-writable:
 menger-app --render-lock-path "$HOME/.menger/render.lock" --objects type=sphere
 ```
 
-Only the interactive window takes the lock. Headless, preview, video and animation renders are
-one-shot batch jobs and are not gated by it, so a batch render can still run alongside an
+The interactive window takes the lock, and so do the playing animation windows: the real-time
+and `--playback every-frame` windows of a scene with `val durationSeconds`, and `--preview
+--loop`. Headless, plain `--preview`, video and animation renders are one-shot batch jobs or
+user-driven scrubbing and are not gated by it, so a batch render can still run alongside an
 interactive session — sequence those yourself if they contend for GPU memory.
+
+When the window runs in the sandbox (`docker/scene-validator/run-render-window.sh`, which the
+scene agent uses), the lock is held by that launcher on the host, not by the app in the
+container: a `flock` on the app's own default lock file,
+`$XDG_RUNTIME_DIR/menger-render-<user>.lock` (`/tmp` when `XDG_RUNTIME_DIR` is unset; mode 0600),
+so a sandboxed window and one started with `menger-app` directly exclude each other, refused the
+same way while another window holds it. The launcher locks exactly when the app does. It does not
+mount the lock file or its directory into the container, and a `--render-lock-path <file>` given
+to it names the host lock file. The app's own lock, above, is for running `menger-app` directly.
+
+The sandboxed window can write to one directory only: `export/` next to the scene file (the scene
+agent's `/export` uses it). The scene's own directory is mounted read-only. `export/` is a
+memory-backed file system (a tmpfs) of `MENGER_RENDER_OUTPUT_LIMIT_MIB` MiB inside the container
+(1024, so 1 GiB), and that is a hard limit: a write that does not fit fails, however the scene
+makes it. Point `--save-name` and `--video` into `export/`; a path anywhere else is refused by the
+read-only file system. The size counts against the container's memory (`MENGER_RENDER_MEMORY`,
+12g): its 8 GiB heap, its 2 GiB `/tmp`, 1 GiB for native memory and the export size have to fit
+into it, and the launcher refuses to start otherwise, naming those numbers. For a longer export
+raise both variables. The scene's directory may not have a `:` in its path.
+
+What was written to `export/` appears in the host's `export/` when the window has been closed,
+not before; the launcher waits for the copy, which is also done when it is ended with TERM, INT
+or HUP (then it is done first, and the window is stopped after). It copies regular files and
+directories only, never links or device files, never more than the limit, and only into
+`export/`; each entry that is not copied is named on its standard error, and so is a copy that
+failed altogether (with docker's words, and the memory limit if that killed the container). If
+the launcher is killed with SIGKILL, its X server and so the window end with it, and the copy it
+started still takes place; if everything it started is killed, the exports are lost and the
+container ends by itself a minute after its window was closed. The window's state file
+(`<scene>.window-state.json`) is read from the container every second and written next to the
+scene by the launcher.
 
 ### Caustics (Light Focusing Effects)
 
@@ -278,6 +321,7 @@ Caustics are the patterns of light focused through transparent refractive object
 --caustics-iterations <int>       # PPM iterations (default: 10)
 --caustics-radius <float>         # Initial gather radius (default: 0.1)
 --caustics-alpha <float>          # Radius reduction factor (default: 0.7)
+--caustics-intensity <float>      # Caustic radiance factor before tone mapping, (0, 100] (default: 1.0)
 ```
 
 #### Caustics Examples
@@ -298,7 +342,7 @@ sbt "run --objects 'type=sphere:ior=1.5' \
 **Caustics with Complex Geometry:**
 ```bash
 # Menger sponge with caustics (computationally intensive!)
-sbt "run --objects 'type=sponge-surface:level=2:ior=1.5' \
+sbt "run --objects 'type=sponge:level=2:ior=1.5' \
     --caustics --caustics-photons 200000"
 ```
 
@@ -322,11 +366,16 @@ For more details, see [docs/caustics/CAUSTICS.md](../caustics/CAUSTICS.md).
 - **Single light source:** Photons are emitted from the first light only; multi-light caustics
   are not yet supported.
 - **Single plane deposition:** Caustic photons are deposited on the first ground plane only.
-- **Caustics imply transparent shadows:** `--caustics` (or `Caustics` in a DSL scene) turns
-  `--transparent-shadows` on: caustics are for the most realistic picture, and an opaque shadow
-  under glass contradicts it. The two are computed independently -- the caustic photons in a
-  separate PPM pass, the shadow by its own rays -- so light through glass is counted by both,
-  and against a physical renderer (pbrt-v4) the light under glass is not yet right.
+- **Caustics imply transparent shadows, except under refractive objects:** `--caustics` (or
+  `Caustics` in a DSL scene) turns `--transparent-shadows` on for what is not refractive (a tinted
+  film, IOR 1.05 or less). Under an object that refracts (IOR above 1.05) the first light's shadow
+  is opaque: the light the glass passes reaches the floor as the caustic photons, and letting the
+  direct light through as well counted it twice. A second light, ambient occlusion and
+  image-based light are not carried by photons and keep their transparent shadow. The caustic is
+  in the units of the direct light, so a flat pane of glass gives back what its surfaces let
+  through; against pbrt-v4 a level-2 glass sponge under a directional light returns 0.96 (inside
+  its shadow) and 0.94 (over the whole floor) of what pbrt returns, see
+  `scripts/caustics-validation/README.md`.
 - **Interactive mode:** In interactive (non-headless) mode, caustics quality improves progressively —
   each rendered frame adds one PPM iteration. Full convergence requires `--caustics-iterations`
   frames to elapse.
@@ -384,7 +433,7 @@ Render complex scenes with multiple objects by repeating `--objects`:
 
 **Basic Parameters (all types):**
 ```bash
-type=<type>                  # sphere, cube, sponge-volume, sponge-surface, sponge-recursive-ias, tesseract (cube-sponge: deprecated)
+type=<type>                  # sphere, cube, sponge, sponge-recursive-ias, tesseract
 pos=<x,y,z>                  # Position (default: 0,0,0)
 size=<float>                 # Size/scale factor (default: 1.0)
 color=#RRGGBB[AA]            # Color with optional alpha
@@ -404,8 +453,8 @@ level=<float>                # Fractal level (required for sponges)
 
 **Tesseract 4D Projection (tesseract type only):**
 ```bash
-eye-w=<float>                # 4D eye W-coordinate (default: 3.0)
-screen-w=<float>             # 4D screen W-coordinate (default: 1.5)
+eye-w=<float>                # 4D eye W-coordinate, in units of size (default: 3.0)
+screen-w=<float>             # 4D screen W-coordinate, in units of size (default: 1.5)
 rot-xw=<degrees>             # XW plane rotation (default: 15)
 rot-yw=<degrees>             # YW plane rotation (default: 10)
 rot-zw=<degrees>             # ZW plane rotation (default: 0)
@@ -432,7 +481,7 @@ sbt "run \
 **Mixed Geometry:**
 ```bash
 sbt "run \
-    --objects 'type=sponge-surface:level=2:pos=0,0,0:material=diamond' \
+    --objects 'type=sponge:level=2:pos=0,0,0:material=diamond' \
     --objects 'type=sphere:pos=3,0,0:size=0.5:color=#FF0000' \
     --objects 'type=cube:pos=-3,0,0:material=copper'"
 ```

@@ -3,6 +3,7 @@ package menger.engines
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
 import menger.engines.scene.InstanceId
+import menger.engines.scene.MeshFactory
 import menger.geometry.MengerRenderer
 import menger.spec.ObjectSpec
 import menger.spec.Projection4DSpec
@@ -26,6 +27,8 @@ object RotationFastPath:
   /** Updates the projection of every instance whose spec's projection changed, and returns true,
     * iff `newSpecs` differ from `prevSpecs` at most in their 4D projection and there is one id
     * list per spec. Otherwise changes nothing and returns false: the caller rebuilds the scene.
+    * An object that may reach its eye, before or after the change, is a clipped CPU mesh with no
+    * slot to update (menger#176), so it is rebuilt too, as is a coloured one (menger#192).
     *
     * @param prevIds  the instances (or mesh slots) each previous spec was built as
     */
@@ -37,12 +40,12 @@ object RotationFastPath:
     update: ProjectionUpdater[Id]
   ): Boolean =
     val eligible = prevIds.size == prevSpecs.size &&
+      !(prevSpecs ++ newSpecs).exists(MeshFactory.needsCpuMesh) &&
       WithAnimation.specsDifferAtMostIn4DProjection(prevSpecs, newSpecs)
     if eligible then
       prevSpecs.lazyZip(newSpecs).lazyZip(prevIds).foreach { (prevSpec, newSpec, ids) =>
         if prevSpec.projection4D != newSpec.projection4D then
-          val proj = newSpec.projection4D.getOrElse(Projection4DSpec.default)
-          ids.foreach(id => update(renderer, id, proj))
+          ids.foreach(id => update(renderer, id, newSpec.effectiveProjection4D))
       }
     eligible
 

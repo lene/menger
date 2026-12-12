@@ -21,8 +21,9 @@ object EnvMapVideoSponge:
   private val MaxT = 1.0f
   private val BaseLevel = 0.5f
   private val LevelSweep = 0.75f
-  // 2.0, not 2.4: chosen while F42 rendered every level >= 1 at unit size; at its real size
-  // 2.4 overflows the frame (reviewed 2026-09-29).
+  // 2.0, not 2.4: chosen while F42 rendered every level >= 1 at unit size; it is kept, as a
+  // size of 2.4 would not fit the frame. The eye is in units of size (menger#66), so the
+  // sponge is exactly twice its size-1 image, where before the perspective grew with it.
   private val SpongeSize = 2.0f
   private val XWRotationSweep = 120.0f
   private val YWRotationSweep = 45.0f
@@ -39,7 +40,6 @@ object EnvMapVideoSponge:
       ),
       objects = List(
         TesseractSponge(
-          spongeType = SurfaceSubdividing,
           level      = level,
           // Chrome, not Gold: Gold's blue component is 0, so it reflects the video's pure-blue
           // frame as black (usability review 2026-09, session 2, F54).

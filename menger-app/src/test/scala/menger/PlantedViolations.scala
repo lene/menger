@@ -42,3 +42,9 @@ package menger.failure.planted:
 package menger.planted.syserror:
   object PlantedSysError:
     def leak(): Nothing = sys.error("planted: a bare RuntimeException")
+
+// Not a layer: only CausticsSetup may set the renderer's caustics.
+package menger.planted.caustics:
+  object PlantedCaustics:
+    def leak(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+      renderer.setCausticsConfig(menger.common.CausticsConfig.Disabled)

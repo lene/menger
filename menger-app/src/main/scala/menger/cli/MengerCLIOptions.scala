@@ -5,6 +5,7 @@ import scala.jdk.OptionConverters._
 
 import com.typesafe.scalalogging.LazyLogging
 import menger.cli.converters.ConverterUtils
+import menger.cli.converters.ambientConverter
 import menger.cli.converters.animationSpecificationSequenceConverter
 import menger.cli.converters.fogSpecConverter
 import menger.cli.converters.lightSpecConverter
@@ -18,7 +19,10 @@ import menger.common.RenderConfig
 import menger.common.RenderLimits
 import menger.common.Vector
 import menger.config.AnimationSpecificationSequence
+import menger.config.CausticsSettings
 import menger.config.CrossConfig
+import menger.dsl.Ambient
+import menger.dsl.Caustics
 import menger.dsl.DenoiseMode
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
@@ -32,6 +36,9 @@ final class MengerExitException(val code: Int, message: String)
     extends RuntimeException(message)
 
 object MengerCLIOptions:
+  val RealtimePlayback = "realtime"
+  val EveryFramePlayback = "every-frame"
+
   /** Sane default under the system temp directory (never hardcoded to a project-relative
     * path, per the Consistency Conventions rule that injected paths must not be discovered
     * or assumed) -- always resolves to a directory that already exists, so a fresh/default
@@ -47,11 +54,18 @@ object MengerCLIOptions:
     *
     * Note this is still a predictable path in a world-writable directory; a symlink planted
     * before first use redirects the lock. `--render-lock-path` exists for anyone who needs to
-    * put it somewhere only they can write. */
+    * put it somewhere only they can write.
+    *
+    * `XDG_RUNTIME_DIR` (private to the user, mode 0700) is used when it is set, as by the
+    * sandboxed window's launcher (`run-render-window.sh`, menger#140): both lock the same file,
+    * so a window in the sandbox and one run directly still exclude each other (SA-AD-16). */
   def defaultRenderLockPath: String =
     val user = Option(System.getProperty("user.name")).filter(_.nonEmpty).getOrElse("unknown")
-    java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), s"menger-render-$user.lock")
-      .toString
+    renderLockPath(sys.env.get("XDG_RUNTIME_DIR"), System.getProperty("java.io.tmpdir"), user)
+
+  def renderLockPath(runtimeDir: Option[String], tmpDir: String, user: String): String =
+    val directory = runtimeDir.filter(_.nonEmpty).getOrElse(tmpDir)
+    java.nio.file.Paths.get(directory, s"menger-render-$user.lock").toString
 
 class MengerCLIOptions(arguments: Seq[String])
     extends ScallopConf(arguments)
@@ -253,11 +267,18 @@ class MengerCLIOptions(arguments: Seq[String])
   )
 
   val playback: ScallopOption[String] = opt[String](
-    name = "playback", required = false, default = Some("realtime"), group = tAnimationGroup,
-    validate = Set("realtime", "every-frame").contains,
+    name = "playback", required = false, default = Some(MengerCLIOptions.RealtimePlayback),
+    group = tAnimationGroup,
+    validate = Set(MengerCLIOptions.RealtimePlayback, MengerCLIOptions.EveryFramePlayback).contains,
     descr = "How a scene with val durationSeconds plays in the window: realtime (scene time " +
       "follows the clock and skips frames when rendering is slow) or every-frame (every frame " +
       "is rendered at 25 steps per second at most, slow frames slow the playback, loops)"
+  )
+  val loop: ScallopOption[Boolean] = opt[Boolean](
+    name = "loop", required = false, default = Some(false), group = tAnimationGroup,
+    descr = "With --preview: play the animation from the start and restart at --start-t after " +
+      "the last frame instead of stopping. With --playback every-frame, which always loops, " +
+      "it changes nothing"
   )
   val idlePauseSeconds: ScallopOption[Float] = opt[Float](
     name = "idle-pause-seconds", required = false, default = Some(600f), group = tAnimationGroup,
@@ -297,7 +318,8 @@ class MengerCLIOptions(arguments: Seq[String])
       "Common: pos=x,y,z, size=S, color=#RGB, ior=I, material=PRESET, texture=FILE, emission=E, film-thickness=NM. " +
       "3D sponge: level=L. " +
       "4D sponge: level=L (required). " +
-      "4D projection: rot-xw, rot-yw, rot-zw, eye-w, screen-w, w-scale. " +
+      "4D projection: rot-xw, rot-yw, rot-zw, eye-w, screen-w (eye-w and screen-w in units of size). " +
+      "4D scale: scale=A,B,C,D (four factors >= 0, after size). " +
       "4D edges: edge-radius=R, edge-material=PRESET, edge-color=#RGB, edge-emission=E"
   )(using objectSpecConverter)
 
@@ -320,15 +342,10 @@ class MengerCLIOptions(arguments: Seq[String])
     required = false, group = optixLightingGroup,
     descr = "Light source (repeatable, max 8). Types: directional:x,y,z[:intensity[:color]] (x,y,z is the direction the light travels, 0,-1,0 = straight down), point:x,y,z[:intensity[:color]], area:px,py,pz:nx,ny,nz:radius[:samples[:intensity[:color[:shape]]]] (disk emitter, soft shadows)"
   )(using lightSpecConverter)
-  val shadows: ScallopOption[Boolean] = opt[Boolean](
-    required = false, default = Some(true), group = optixLightingGroup,
-    descr = "Enable shadow rays for realistic shadows"
-  )
   val transparentShadows: ScallopOption[Boolean] = opt[Boolean](
     name = "transparent-shadows",
     required = false, default = Some(false), group = optixLightingGroup,
-    descr = "Enable colored light tinting through transparent/glass objects (requires --shadows; " +
-      "--caustics turns it on)"
+    descr = "Enable colored light tinting through transparent/glass objects (--caustics turns it on)"
   )
 
   // === OptiX Scene Options ===
@@ -410,6 +427,15 @@ class MengerCLIOptions(arguments: Seq[String])
       " >1 averages N frames for noise reduction.",
     validate = n => n >= 1 && n <= menger.dsl.ResourceLimits.renderAccumulationMax
   )
+  val ambient: ScallopOption[Ambient] = opt[Ambient](
+    name = "ambient", required = false, group = optixQualityGroup,
+    descr = "Ambient fill model: 'constant' or 'occlusion[:samples[:radius]]' (samples " +
+      s"1-${menger.dsl.ResourceLimits.ambientSamplesMax}, default 16; radius in world units >= " +
+      s"${menger.dsl.ResourceLimits.ambientRadiusMin} or 'inf' for unlimited, default inf). " +
+      "Overrides a scene's own choice. Without it a scene gets the renderer's default, " +
+      "occlusion:16:inf. A finite radius darkens only nearby occluders and is far less grainy " +
+      "than 'inf' without antialiasing or accumulation."
+  )(using ambientConverter)
   val allowUniformRender: ScallopOption[Boolean] = opt[Boolean](
     required = false, default = Some(false), group = optixQualityGroup,
     descr = "Allow renders where >=99% of pixels are the same colour (otherwise treated as a failure)"
@@ -439,6 +465,12 @@ class MengerCLIOptions(arguments: Seq[String])
     validate = a => a > 0.0f && a < 1.0f,
     descr = "PPM radius reduction factor (default: 0.7)"
   )
+  val causticsIntensity: ScallopOption[Float] = opt[Float](
+    required = false, default = Some(Caustics.DefaultIntensity), group = optixCausticsGroup,
+    descr = "Factor the caustic radiance is multiplied by before tone mapping, in " +
+      s"(0, ${Caustics.MaxIntensity.toInt}] " +
+      s"(default: ${Caustics.DefaultIntensity})"
+  )
 
   // Register validation rules from CliValidation trait
   registerValidationRules()
@@ -446,7 +478,6 @@ class MengerCLIOptions(arguments: Seq[String])
 
   // Config accessors
   def renderConfig: RenderConfig = RenderConfig(
-    shadows = shadows(),
     // --caustics implies --transparent-shadows (decided by user 2026-10-23), as in a DSL scene.
     transparentShadows = transparentShadows() || caustics(),
     antialiasing = antialiasing(),
@@ -457,7 +488,6 @@ class MengerCLIOptions(arguments: Seq[String])
 
   /** A scene's render settings with each render flag given on the command line in its place. */
   def renderConfigOver(scene: RenderConfig): RenderConfig = scene.copy(
-    shadows = if shadows.isSupplied then shadows() else scene.shadows,
     transparentShadows =
       if transparentShadows.isSupplied then transparentShadows() else scene.transparentShadows,
     antialiasing = if antialiasing.isSupplied then antialiasing() else scene.antialiasing,
@@ -471,6 +501,9 @@ class MengerCLIOptions(arguments: Seq[String])
     else if denoise() then DenoiseMode.Final
     else DenoiseMode.Off
 
+  /** The scene's ambient model, replaced by `--ambient` when that was given. */
+  def ambientOver(scene: Option[Ambient]): Option[Ambient] = ambient.toOption.orElse(scene)
+
   def denoiseModeSupplied: Boolean = denoise.isSupplied || noDenoise.isSupplied
 
   def causticsConfig: CausticsConfig = CausticsConfig(
@@ -480,6 +513,8 @@ class MengerCLIOptions(arguments: Seq[String])
     initialRadius = causticsRadius.toOption.getOrElse(CausticsConfig.AutoRadius),
     alpha = causticsAlpha()
   )
+
+  def causticsSettings: CausticsSettings = CausticsSettings(causticsConfig, causticsIntensity())
 
   def crossConfig: CrossConfig = CrossConfig(
     enabled = cross(),

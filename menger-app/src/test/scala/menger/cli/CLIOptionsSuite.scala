@@ -1,6 +1,7 @@
 package menger.cli
 
 import menger.config.AnimationSpecification
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import org.rogach.scallop.exceptions.ScallopException
 import org.scalatest.flatspec.AnyFlatSpec
@@ -37,6 +38,41 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
     options.denoiseModeSupplied shouldBe true
     options.denoise() shouldBe false
     options.denoiseMode shouldBe DenoiseMode.Off
+
+  "--ambient" should "be absent by default, leaving the renderer's own default" in:
+    val options = SafeMengerCLIOptions(Seq[String]())
+    options.ambient.isSupplied shouldBe false
+    options.ambient.toOption shouldBe None
+
+  it should "read constant" in:
+    SafeMengerCLIOptions(Seq("--ambient", "constant")).ambient() shouldBe Ambient.Constant
+
+  it should "read occlusion with its defaults" in:
+    SafeMengerCLIOptions(Seq("--ambient", "occlusion")).ambient() shouldBe Ambient.Occlusion()
+
+  it should "read occlusion with samples and radius" in:
+    SafeMengerCLIOptions(Seq("--ambient", "occlusion:64:0.5")).ambient() shouldBe
+      Ambient.Occlusion(64, 0.5f)
+
+  it should "read an unlimited radius as inf" in:
+    SafeMengerCLIOptions(Seq("--ambient", "occlusion:16:inf")).ambient() shouldBe
+      Ambient.Occlusion(16, Float.PositiveInfinity)
+
+  it should "be rejected at parse time for an unknown model, a sample count or a radius out of range" in:
+    for bad <- Seq("fog", "occlusion:0", "occlusion:65", "occlusion:16:0.001", "occlusion:x") do
+      withClue(bad) {
+        an [ScallopException] should be thrownBy SafeMengerCLIOptions(Seq("--ambient", bad))
+      }
+
+  it should "override the scene's model when supplied" in:
+    val sceneModel = Some(Ambient.Occlusion(8, 2f))
+    SafeMengerCLIOptions(Seq("--ambient", "constant")).ambientOver(sceneModel) shouldBe
+      Some(Ambient.Constant)
+
+  it should "leave the scene's model alone when not supplied" in:
+    val sceneModel = Some(Ambient.Occlusion(8, 2f))
+    SafeMengerCLIOptions(Seq[String]()).ambientOver(sceneModel) shouldBe sceneModel
+    SafeMengerCLIOptions(Seq[String]()).ambientOver(None) shouldBe None
 
   "rotation options" should "be valid if 0 <= x < 360" in:
     for opt <- Seq("--rot-x", "--rot-y", "--rot-z", "--rot-x-w", "--rot-y-w", "--rot-z-w") do
@@ -143,7 +179,7 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
     an[ScallopException] should be thrownBy
       SafeMengerCLIOptions(Seq("--animate", "frames=10:invalid=0-10"))
 
-  Seq("tesseract", "tesseract-sponge", "tesseract-sponge-2").foreach { obj =>
+  Seq("tesseract", "tesseract-sponge").foreach { obj =>
     it should s"succeed if a 4D parameter is specified for --objects type=$obj" in:
       SafeMengerCLIOptions(Seq(
         "--objects", s"type=$obj:level=2",
@@ -164,7 +200,7 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
         SafeMengerCLIOptions(Seq("--objects", s"type=$sponge", "--animate", "frames=10:level=0-1"))
   }
 
-  Seq("tesseract-sponge", "tesseract-sponge-2", "cube").foreach { sponge =>
+  Seq("tesseract-sponge", "cube").foreach { sponge =>
     it should s"succeed when level is specified for fractal sponge type $sponge" in:
       SafeMengerCLIOptions(Seq("--objects", s"type=$sponge:level=1", "--animate", "frames=10:level=0-1"))
   }
@@ -299,6 +335,11 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
     SafeMengerCLIOptions(Seq("--caustics")).renderConfig.transparentShadows shouldBe true
     SafeMengerCLIOptions(Seq[String]()).renderConfig.transparentShadows shouldBe false
 
+  // Decided by user 2026-11-20: shadows are always on, there is no switch for them (menger#196).
+  "--shadows" should "be an unknown option" in:
+    an[ScallopException] should be thrownBy SafeMengerCLIOptions(Seq("--shadows"))
+    an[ScallopException] should be thrownBy SafeMengerCLIOptions(Seq("--shadows=false"))
+
   // The DSL scene merge built a fresh RenderConfig and so lost the scene's maxRayDepth.
   "renderConfigOver" should "keep a scene's render settings where no flag is given" in:
     val scene = menger.common.RenderConfig(antialiasing = true, maxRayDepth = 3)
@@ -354,9 +395,12 @@ class CLIOptionsSuite extends AnyFlatSpec with Matchers:
   // Review round 2: the default was a single `menger-render.lock` shared by every user of the
   // machine, so a second user hit "Permission denied" on the first user's file and was told
   // "failed to acquire" rather than "already held". Scoped by user name now.
-  "--render-lock-path" should "default to a per-user path under the system temp directory" in:
+  "--render-lock-path" should "default to a per-user path under XDG_RUNTIME_DIR or the temp dir" in:
     val opts = SafeMengerCLIOptions(Seq[String]())
-    opts.renderLockPath() should include(System.getProperty("java.io.tmpdir"))
+    opts.renderLockPath() should include(
+      sys.env.get("XDG_RUNTIME_DIR").filter(_.nonEmpty)
+        .getOrElse(System.getProperty("java.io.tmpdir"))
+    )
     opts.renderLockPath() should endWith(".lock")
     opts.renderLockPath() should include("menger-render-")
     opts.renderLockPath() should include(System.getProperty("user.name"))

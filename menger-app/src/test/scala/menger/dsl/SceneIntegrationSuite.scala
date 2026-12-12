@@ -4,12 +4,13 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 
 /** Integration tests demonstrating end-to-end scene creation and rendering preparation. */
 class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
 
-  private val fallback = Caustics.Disabled.toCausticsConfig
+  private val fallback = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private def convert(scene: Scene) = SceneConverter.convert(scene, fallback)
 
 
@@ -73,7 +74,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     val scene = Scene(
       camera = Camera((0f, 0f, 4f), (0f, 0f, 0f)),
       objects = List(
-        Sponge(VolumeFilling, level = 2f, Material.Chrome, size = 2.0f)
+        Sponge(Mesh, level = 2f, Material.Chrome, size = 2.0f)
       ),
       lights = List(
         Directional((1f, -1f, -1f))
@@ -84,7 +85,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     val specs = sceneConfig.objectSpecs.get
 
     specs should have length 1
-    specs(0).objectType shouldBe "sponge-volume"
+    specs(0).objectType shouldBe "sponge"
     specs(0).level shouldBe Some(2f)
     specs(0).size shouldBe 2.0f
 
@@ -179,9 +180,9 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
         // Gold cube
         Cube((3f, 0f, 0f), Material.Gold, 1.2f),
         // Chrome Menger sponge
-        Sponge(Vec3(-3f, 0f, 0f), VolumeFilling, level = 2f, Material.Chrome, size = 1.5f),
-        // Copper surface-unfolding sponge
-        Sponge(Vec3(0f, 3f, 0f), SurfaceUnfolding, level = 2.5f, Material.Copper)
+        Sponge(Vec3(-3f, 0f, 0f), Mesh, level = 2f, Material.Chrome, size = 1.5f),
+        // Copper sponge at a fractional level
+        Sponge(Vec3(0f, 3f, 0f), Mesh, level = 2.5f, Material.Copper)
       ),
       lights = List(
         Directional((1f, -1f, -1f), 1.0f, Color.White),
@@ -214,7 +215,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     val objects = List(
       Sphere(Material.Glass),
       Cube(Material.Gold),
-      Sponge(VolumeFilling, level = 2f),
+      Sponge(Mesh, level = 2f),
       Sphere(color = Some(Color("#FF0000"))),
       Cube(texture = Some("wood.png"))
     )
@@ -238,20 +239,19 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     }
 
   "DSL render settings" should "flow through SceneConverter when set" in:
-    val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+    val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
     val scene = Scene(
       camera = Camera.Default,
       objects = List(Sphere(Material.Chrome)),
       lights = List(Directional((1f, -1f, -1f))),
-      render = Some(RenderSettings(shadows = true, antialiasing = true))
+      render = Some(RenderSettings(antialiasing = true))
     )
     val result = SceneConverter.convert(scene, fallbackCaustics)
     result.render shouldBe defined
-    result.render.get.shadows shouldBe true
     result.render.get.antialiasing shouldBe true
 
   it should "be None in SceneConfigs when not set" in:
-    val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+    val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
     val scene = Scene(
       camera = Camera.Default,
       objects = List(Sphere(Material.Chrome)),
@@ -261,7 +261,7 @@ class SceneIntegrationSuite extends AnyFlatSpec with Matchers:
     result.render shouldBe None
 
   it should "flow HighQuality preset through correctly" in:
-    val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+    val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
     val scene = Scene(
       camera = Camera.Default,
       objects = List(Sphere(Material.Chrome)),

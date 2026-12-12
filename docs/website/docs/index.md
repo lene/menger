@@ -4,7 +4,7 @@ GPU-accelerated ray tracer for 3D and 4D objects, built with NVIDIA OptiX and Sc
 
 ## Features
 
-- **3D Menger sponges** — cube sponges via surface or volume subdivision, fractional levels with alpha blending
+- **3D Menger sponges** — Menger sponges as one mesh or as instanced cubes, fractional levels with alpha blending
 - **4D objects** — tesseracts and tesseract sponges projected into 3D with real-time rotation
 - **Physically-based materials** — glass, metallic, thin-film interference, caustics
 - **Parametric surfaces** — torus, Klein bottle, Möbius strip, and user-defined surfaces
@@ -26,7 +26,7 @@ unzip menger-*.zip
 Render a Menger sponge:
 
 ```bash
-./menger-app-*/bin/menger-app --objects type=cube-sponge:level=3 --headless --save-name output.png
+./menger-app-*/bin/menger-app --objects type=sponge:level=3 --headless --save-name output.png
 ```
 
 ## Links

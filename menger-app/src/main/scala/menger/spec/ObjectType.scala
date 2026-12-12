@@ -2,9 +2,14 @@ package menger.spec
 
 object ObjectType:
 
+  val MeshSponge = "sponge"
+  val NSponge = "n-sponge"
+  val TesseractSponge = "tesseract-sponge"
+
   val VALID_TYPES: Set[String] = Set(
     "sphere",
     "cone",
+    "cylinder",
     "plane",
     "cube",
     "parametric",
@@ -12,18 +17,17 @@ object ObjectType:
     "octahedron",
     "dodecahedron",
     "icosahedron",
-    "sponge-volume",
-    "sponge-surface",
-    "cube-sponge",
+    "sponge",
     "sponge-recursive-ias",
     "tesseract",
+    "n-cube",
+    NSponge,
     "pentachoron",
     "16-cell",
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge-volume",
-    "tesseract-sponge-surface",
+    TesseractSponge,
     "menger4d",
     "sierpinski4d",
     "hexadecachoron4d",
@@ -40,9 +44,7 @@ object ObjectType:
   val HEXADECACHORON4D_TYPES: Set[String] = Set("hexadecachoron4d")
 
   val SPONGE_TYPES: Set[String] = Set(
-    "sponge-volume",
-    "sponge-surface",
-    "cube-sponge",
+    "sponge",
     "sponge-recursive-ias"
   )
 
@@ -53,33 +55,36 @@ object ObjectType:
     "24-cell",
     "120-cell",
     "600-cell",
-    "tesseract-sponge-volume",
-    "tesseract-sponge-surface"
+    TesseractSponge
   )
 
-  val ANALYTICAL_PRIMITIVE_TYPES: Set[String] = Set("sphere", "cone", "plane")
+  /** The n-cube for N = 4..8 (menger#163): a mesh seen through a `ProjectionSpec` on the CPU
+    * path, never on the 4D fast paths, which is why it is not one of the projected 4D types. */
+  val NCUBE_TYPES: Set[String] = Set("n-cube")
+
+  /** The nD Menger sponge for N = 4..8 (menger#166): rule A, generalised by k. CPU path only,
+    * like the n-cube; not edge-tubed. */
+  val NSPONGE_TYPES: Set[String] = Set(NSponge)
+
+  /** The types whose vertices go through a projection on the CPU, and so can take a colouring
+    * of their vertices' coordinates or eye distances (menger#192). */
+  val COLOURABLE_TYPES: Set[String] = PROJECTED_4D_TYPES ++ NCUBE_TYPES ++ NSPONGE_TYPES
+
+  val ANALYTICAL_PRIMITIVE_TYPES: Set[String] = Set("sphere", "cone", "cylinder", "plane")
+
+  /** Types optix-jni shades opaque whatever their material: transparency and refraction are
+    * not drawn on them (menger#156). */
+  val OPAQUE_ONLY_TYPES: Set[String] = Set("cylinder")
 
   val TRIANGLE_MESH_TYPES: Set[String] =
     Set("cube", "parametric", "tetrahedron", "octahedron", "dodecahedron", "icosahedron") ++
-    SPONGE_TYPES.filter(_ != "cube-sponge") ++
-    PROJECTED_4D_TYPES
+    SPONGE_TYPES ++
+    PROJECTED_4D_TYPES ++
+    NCUBE_TYPES ++
+    NSPONGE_TYPES
 
-  // Deprecated names map to new canonical names
-  private val DEPRECATED_ALIASES: Map[String, String] = Map(
-    "sponge" -> "sponge-volume",
-    "sponge-2" -> "sponge-surface",
-    "tesseract-sponge" -> "tesseract-sponge-volume",
-    "tesseract-sponge-2" -> "tesseract-sponge-surface"
-  )
-
-  /** Normalize a type name by mapping deprecated aliases to canonical names */
-  def normalize(objectType: String): String =
-    val lower = objectType.toLowerCase
-    DEPRECATED_ALIASES.getOrElse(lower, lower)
-
-  /** Check if a type name is deprecated */
-  def isDeprecated(objectType: String): Boolean =
-    DEPRECATED_ALIASES.contains(objectType.toLowerCase)
+  /** Type names are matched case-insensitively. */
+  def normalize(objectType: String): String = objectType.toLowerCase
 
   def isValid(objectType: String): Boolean =
     val normalized = normalize(objectType)
@@ -93,13 +98,27 @@ object ObjectType:
     val normalized = normalize(objectType)
     PROJECTED_4D_TYPES.contains(normalized)
 
+  def isNCube(objectType: String): Boolean =
+    NCUBE_TYPES.contains(normalize(objectType))
+
+  def isNdSponge(objectType: String): Boolean =
+    NSPONGE_TYPES.contains(normalize(objectType))
+
+  def isColourable(objectType: String): Boolean =
+    COLOURABLE_TYPES.contains(normalize(objectType))
+
+  /** Meshes drawn with edge tubes by `TesseractEdgeSceneBuilder`: the projected 4D types and
+    * the n-cube. */
+  def isEdgeTubeMesh(objectType: String): Boolean =
+    isProjected4D(objectType) || isNCube(objectType)
+
   def isSpongeOrCube(objectType: String): Boolean =
     val normalized = normalize(objectType)
     isSponge(objectType) || normalized == "cube"
 
   def is4DSponge(objectType: String): Boolean =
     val normalized = normalize(objectType)
-    normalized == "tesseract-sponge-volume" || normalized == "tesseract-sponge-surface" ||
+    normalized == TesseractSponge ||
     MENGER4D_TYPES.contains(normalized) || SIERPINSKI4D_TYPES.contains(normalized) ||
     HEXADECACHORON4D_TYPES.contains(normalized)
 
@@ -124,6 +143,9 @@ object ObjectType:
 
   def isAnalyticalPrimitive(objectType: String): Boolean =
     ANALYTICAL_PRIMITIVE_TYPES.contains(normalize(objectType))
+
+  def isOpaqueOnly(objectType: String): Boolean =
+    OPAQUE_ONLY_TYPES.contains(normalize(objectType))
 
   def isTriangleMesh(objectType: String): Boolean =
     TRIANGLE_MESH_TYPES.contains(normalize(objectType))

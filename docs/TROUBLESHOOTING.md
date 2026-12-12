@@ -198,6 +198,26 @@ sbt -J-Xmx4G compile        # limit sbt heap
 ```
 or add swap space.
 
+### Scripted keys (xdotool) do not reach the preview window
+
+Symptom: `xdotool key space` or `Home` does nothing in the playing preview window, although
+`xdotool getwindowfocus` named the Menger window a moment before. The window is not at fault
+(a key arrives at `PreviewKeyHandler` on the first press): under a focus-follows-mouse window
+manager (Cinnamon here) the keyboard focus moves to whichever window the pointer is over, so a
+`mousemove` outside the Menger window (e.g. for a Shift-drag) sends the next keys to *that*
+window, such as a terminal or browser. Park the pointer inside the window, activate it, and
+check the focus in the same step as the key:
+
+```bash
+w=$(xdotool search --class "Menger Sponges" | head -1)
+xdotool mousemove 900 600                  # inside the window (its geometry: getwindowgeometry)
+xdotool windowactivate --sync "$w"
+[ "$(xdotool getwindowfocus)" = "$w" ] && xdotool key space   # one press pauses; t holds
+```
+
+Close the window with `wmctrl -c 'Menger Sponges'`, not `xdotool windowclose` (that destroys the
+X window and leaves the JVM hanging).
+
 ## CI Issues (self-hosted GitHub Actions runners)
 
 CI runs on GitHub Actions; GPU jobs run bare on self-hosted runners labelled `nvidia` (see the
@@ -265,29 +285,32 @@ GitHub deletes runner registrations that stay disconnected too long. If the runn
 ### Optimizing Render Speed
 
 **1. Choose the Right Geometry Type**
-- For levels 0-4: Use surface subdivision (`sponge-surface`)
-- For levels 5+: Use volume subdivision (`sponge-volume` with IAS)
+- For levels 0-5: Use the mesh sponge (`sponge`; level 5 is 13M triangles)
 - For very deep levels (6+): `sponge-recursive-ias` (constant memory per level)
+- `sponge-surface` was removed in 0.10.0: it lacked part of the sponge's surface (AD-38); use
+  `sponge`
+- `cube-sponge` was removed in 0.10.0 (menger#210, AD-39): use `sponge`, or `sponge-recursive-ias`
+  for levels above 5
 
 **2. Reduce Quality for Previews**
 ```bash
-# Fast preview (no AA, no shadows)
-sbt "run --objects 'type=sponge-surface:level=2'"
+# Fast preview (no AA)
+sbt "run --objects 'type=sponge:level=2'"
 
 # Medium quality (AA only)
-sbt "run --objects 'type=sponge-surface:level=2' --antialiasing"
+sbt "run --objects 'type=sponge:level=2' --antialiasing"
 
-# Full quality (AA + shadows)
-sbt "run --objects 'type=sponge-surface:level=2' --antialiasing --shadows --plane y:-2"
+# Full quality (AA)
+sbt "run --objects 'type=sponge:level=2' --antialiasing --plane y:-2"
 ```
 
 **3. Explore Cheaply, Then Render**
 ```bash
 # Explore interactively at a low level with no extra passes
-sbt "run --objects 'type=sponge-surface:level=1'"
+sbt "run --objects 'type=sponge:level=1'"
 
 # Then render the final version headless with everything on
-sbt "run --objects 'type=sponge-surface:level=3' --antialiasing --shadows \
+sbt "run --objects 'type=sponge:level=3' --antialiasing \
     --plane y:-2 --headless --save-name final.png"
 ```
 
@@ -319,7 +342,7 @@ sbt "run --objects 'type=sphere:ior=1.5' --plane y:-2 \
 **6. Headless Rendering for Batch Jobs**
 ```bash
 export __GL_THREADED_OPTIMIZATIONS=0
-xvfb-run -a sbt "run --objects 'type=sponge-volume:level=3' --headless --save-name out.png"
+xvfb-run -a sbt "run --objects 'type=sponge:level=3' --headless --save-name out.png"
 ```
 
 ### Benchmarking
@@ -341,7 +364,7 @@ It triggers a pipeline rebuild on the next render — expect 5-20% frame-time im
 divergent scenes.
 
 ```bash
-MENGER_OPTIX_SER=1 menger-app --objects type=sponge-volume:level=4
+MENGER_OPTIX_SER=1 menger-app --objects type=sponge:level=4
 ```
 
 Disabled by default pending benchmarking. Use `scripts/benchmark.sh` to compare on/off timing on

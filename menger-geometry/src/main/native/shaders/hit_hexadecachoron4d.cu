@@ -90,8 +90,17 @@ struct H4DEntry {
     int   depth;
 };
 
-// DFS stack bound for 8-ary tree: b + (b-1)*(d-1) = 8 + 7*(14-1) = 99. Use 200 for safety.
-#define H4D_MAX_STACK 200
+#define H4D_GENERATOR_COUNT 8
+static_assert(sizeof(hexadecachoron4d_generators) / sizeof(hexadecachoron4d_generators[0])
+                  == H4D_GENERATOR_COUNT,
+              "H4D_GENERATOR_COUNT must match the generator table");
+
+// Holds the deepest depth-first walk at the level ceiling: no push is ever skipped.
+#define H4D_MAX_STACK IFS4D_STACK_CAPACITY(H4D_GENERATOR_COUNT)
+// The worst case spelled out apart from the macro: the root's entry, and per level all children
+// pushed for the one entry popped.
+static_assert(H4D_MAX_STACK >= 1 + IFS4D_MAX_LEVEL * H4D_GENERATOR_COUNT - IFS4D_MAX_LEVEL,
+              "the hexadecachoron4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 // Project vertex i (0-7) of 4D hexadecachoron cell at (ox,oy,oz,ow) into 3D world space.
 // Vertex i is at: center + G[i] * half  (in IFS / pre-scale space).
@@ -164,6 +173,7 @@ extern "C" __global__ void __intersection__hexadecachoron4d() {
     float3 best_normal = make_float3(0.f, 1.f, 0.f);
 
     while (top > 0) {
+        if (first_hit_ray_can_stop(best_t, ray_tmax, s.hit_bias)) break;
         H4DEntry e = stack[--top];
 
         float3 bmin, bmax;
@@ -207,24 +217,22 @@ extern "C" __global__ void __intersection__hexadecachoron4d() {
             }
         } else {
             // Push all 8 children (hexadecachoron: 8-ary branching)
-            if (top + 8 <= H4D_MAX_STACK) {
-                for (int g = 0; g < 8; g++) {
-                    float gx = hexadecachoron4d_generators[g][0];
-                    float gy = hexadecachoron4d_generators[g][1];
-                    float gz = hexadecachoron4d_generators[g][2];
-                    float gw = hexadecachoron4d_generators[g][3];
-                    float ch = e.half / 2.f;
-                    // child_center = parent_center + G[g] * child_half
-                    // G[g] already encodes the factor-2, so no extra multiplier.
-                    stack[top++] = {
-                        e.ox + gx * ch,
-                        e.oy + gy * ch,
-                        e.oz + gz * ch,
-                        e.ow + gw * ch,
-                        ch,
-                        e.depth + 1
-                    };
-                }
+            for (int g = 0; g < H4D_GENERATOR_COUNT; g++) {
+                float gx = hexadecachoron4d_generators[g][0];
+                float gy = hexadecachoron4d_generators[g][1];
+                float gz = hexadecachoron4d_generators[g][2];
+                float gw = hexadecachoron4d_generators[g][3];
+                float ch = e.half / 2.f;
+                // child_center = parent_center + G[g] * child_half
+                // G[g] already encodes the factor-2, so no extra multiplier.
+                stack[top++] = {
+                    e.ox + gx * ch,
+                    e.oy + gy * ch,
+                    e.oz + gz * ch,
+                    e.ow + gw * ch,
+                    ch,
+                    e.depth + 1
+                };
             }
         }
     }

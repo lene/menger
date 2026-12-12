@@ -23,9 +23,7 @@ import menger.spec.Projection4DSpec
   *                    => raw instance id; distanceThreshold is read only by menger4d
   * @param maxLevel    recursion-depth upper bound, [[menger.dsl.ResourceLimits.ifs4dMaxLevel]]
   *                    for all three types (usability review 2026-09, T1#3 -- sierpinski4d and
-  *                    hexadecachoron4d had none; each shader's own traversal stack guards
-  *                    against overflow, but silently prunes rather than rendering what was
-  *                    asked for). Lower bound is always 0.
+  *                    hexadecachoron4d had none). Lower bound is always 0.
   */
 case class IFS4DType(
   name: String,
@@ -72,7 +70,7 @@ class Instanced4DSceneBuilder(
       Left(s"All ${ifsType.name} objects require a level parameter")
     else if ifsType.maxLevel.exists(max => specs.exists(levelOutOfRange(_, max))) then
       Left(s"${ifsType.name} level must be in [0, ${ifsType.maxLevel.get}]")
-    else Right(())
+    else ProjectionSupport.rejectedByMeshlessBuilder(specs).toLeft(())
 
   /** A fractional level renders two instances (floor and floor+1), so the
     * effective maximum int level handed to the native layer is floor+1. */
@@ -87,7 +85,7 @@ class Instanced4DSceneBuilder(
     val mengerRenderer = MengerRenderer.of(renderer)
     specs.zipWithIndex.foreach { case (spec, specIdx) =>
       val threshold = spec.distanceThreshold.getOrElse(2)
-      val proj      = spec.projection4D.getOrElse(Projection4DSpec.default)
+      val proj      = spec.effectiveProjection4D
       val material  = MaterialExtractor.extract(spec)
       val position  = Vector[3](spec.x, spec.y, spec.z)
       val rawLevel  = spec.level.get
@@ -104,7 +102,7 @@ class Instanced4DSceneBuilder(
         // shrink, which only kept the two levels apart when they shared a render.
         val upper = addInstance(rawLevel.floor.toInt + 1, material, spec.size)
         val lower = addInstance(rawLevel.floor.toInt, material, spec.size)
-        LevelMixing.register(mengerRenderer, Seq(lower), Seq(upper), rawLevel)
+        LevelMixing.register(mengerRenderer, spec, plain = Nil, Seq(lower), Seq(upper))
       else if isFractional(rawLevel) then
         val frac      = rawLevel - rawLevel.floor
         val coarseMat = material.copy(color = material.color.copy(a = material.color.a * (1f - frac)))

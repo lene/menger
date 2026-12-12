@@ -22,6 +22,13 @@ name: CI
 # the real gate is the repo's "require approval for all external contributors" setting: before
 # approving a fork PR's run, check its changes to .github/, build.sbt, project/ and scripts/.
 #
+# ── GPU RUNNERS ──
+# A fork PR is kept off the self-hosted runners by the repository setting "Approve and run
+# workflows from outside collaborators: all external contributors" (already set), not by anything
+# in this file: a fork PR can edit the file. The `fork` guards above are a second line only.
+#
+# ── PERMISSIONS ──  Read-only by default (below); a job that needs more declares it itself.
+#
 # ── SECRETS ──  SONAR_TOKEN (sonar job), GITHUB token is automatic.
 # ── DROPPED vs GitLab (intentional) ──
 #   • PushToGithub / mirror — reversed: GitHub is origin now; mirror-to-gitlab.yml backs up GitLab.
@@ -39,6 +46,9 @@ on:
   schedule:
     - cron: '0 4 * * 1'   # weekly PerfCheck baseline (was GitLab scheduled pipeline)
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -66,7 +76,7 @@ jobs:
         !contains(github.event.pull_request.title, '#norelease') &&
         !contains(join(github.event.pull_request.labels.*.name), 'NORELEASE') )
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: build.sbt version/scala match the workflow env + USER_GUIDE; not yet released
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,7 +92,9 @@ jobs:
           [ "$s_sbt" = "$SCALA_VERSION" ]      || { echo "::error::scalaVersion mismatch build.sbt vs ci.yml"; exit 1; }
           # A published Release (not a mere tag) is the "already shipped" signal: the tag is
           # created by create-tag on merge, and a release can be pending after a tag exists.
-          if gh release view "$v_sbt" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          # The weekly schedule runs on main, which always carries the released version.
+          if [ "$GITHUB_EVENT_NAME" != schedule ] &&
+             gh release view "$v_sbt" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::release $v_sbt already published — bump version"; exit 1; fi
 
   changelog-updated:
@@ -94,7 +106,7 @@ jobs:
       !contains(github.event.pull_request.title, '#norelease') &&
       !contains(join(github.event.pull_request.labels.*.name), 'NORELEASE')
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -114,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Compute QA_RANGES and run policy suite
@@ -132,7 +144,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, nvidia]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - run: ./scripts/suites/lint.sh
@@ -143,21 +155,34 @@ jobs:
     name: Test (full suite, GPU)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    timeout-minutes: 30
+    # +15 min for the validator image built from the checkout (menger#78 E2E)
+    timeout-minutes: 45
     env:
       HAS_SCALA: "1"
       HAS_NATIVE: "1"
+      # Tags unique to this run and job: both GPU jobs may share one runner's Docker daemon.
+      MENGER_SCENE_VALIDATOR_IMAGE: menger-scene-validator:ci-${{ github.run_id }}-${{ github.run_attempt }}-unit
+      RENDER_IMAGE_TAG: menger-render-window:ci-${{ github.run_id }}-${{ github.run_attempt }}-unit
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - name: nvidia-smi (fail fast if GPU absent)
         run: nvidia-smi
+      # SceneValidatorContainerE2ESuite runs the sandbox image, and the image on a shared runner
+      # is whatever an earlier build left (menger#78: an older one failed 7 of 12 cases on venus).
+      # Build it from this checkout, under tags of this run and job only (the daemon is shared,
+      # so `:latest` is never touched), and remove them afterwards.
+      - name: Build the scene-validator image from this checkout
+        run: ./docker/scene-validator/build.sh "$MENGER_SCENE_VALIDATOR_IMAGE"
       - name: Run full test suite (scripts/suites/unit.sh)
         run: ./scripts/suites/unit.sh
+      - name: Remove this run's validator and render-window images
+        if: always()
+        run: docker rmi --force "$MENGER_SCENE_VALIDATOR_IMAGE" "$RENDER_IMAGE_TAG" || true
       - name: Publish test report
         if: always()
-        uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4
+        uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
         with:
           report_paths: 'menger-app/target/test-reports/**/TEST-*.xml'
 
@@ -170,7 +195,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, nvidia]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - run: sbt "testOnly menger.ArchitectureSpec menger.ArchitecturePhase2Spec"
@@ -183,7 +208,7 @@ jobs:
     env:
       HAS_INTEGRATION: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - run: nvidia-smi
@@ -195,7 +220,7 @@ jobs:
           ./scripts/suites/integration.sh
       - name: Upload diffs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: integration-test-diffs
           path: scripts/test-diffs/
@@ -213,7 +238,7 @@ jobs:
     env:
       HAS_NATIVE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - name: Build native (for clang-tidy's compile_commands.json)
@@ -230,7 +255,7 @@ jobs:
     env:
       HAS_NATIVE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - run: ./scripts/suites/memcheck.sh
@@ -245,18 +270,31 @@ jobs:
     # and is dropped here to match, not preserved as a second, hook-inconsistent gate.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, Linux, X64, nvidia]
-    timeout-minutes: 30
+    # +15 min for the validator image built from the checkout (menger#78 E2E)
+    timeout-minutes: 45
     env:
       HAS_SCALA: "1"
+      # Tags unique to this run and job: both GPU jobs may share one runner's Docker daemon.
+      MENGER_SCENE_VALIDATOR_IMAGE: menger-scene-validator:ci-${{ github.run_id }}-${{ github.run_attempt }}-coverage
+      RENDER_IMAGE_TAG: menger-render-window:ci-${{ github.run_id }}-${{ github.run_attempt }}-coverage
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
+      # SceneValidatorContainerE2ESuite runs the sandbox image, and the image on a shared runner
+      # is whatever an earlier build left (menger#78: an older one failed 7 of 12 cases on venus).
+      # Build it from this checkout, under tags of this run and job only (the daemon is shared,
+      # so `:latest` is never touched), and remove them afterwards.
+      - name: Build the scene-validator image from this checkout
+        run: ./docker/scene-validator/build.sh "$MENGER_SCENE_VALIDATOR_IMAGE"
       - name: Run coverage + ratchet check (scripts/suites/coverage.sh)
         run: ./scripts/suites/coverage.sh
+      - name: Remove this run's validator and render-window images
+        if: always()
+        run: docker rmi --force "$MENGER_SCENE_VALIDATOR_IMAGE" "$RENDER_IMAGE_TAG" || true
       - name: Upload scoverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scoverage-report
           path: menger-app/target/scala-${{ env.SCALA_VERSION }}/scoverage-report/
@@ -270,7 +308,7 @@ jobs:
     env:
       HAS_RENDERING: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - run: nvidia-smi
@@ -290,7 +328,7 @@ jobs:
       # 2.02 / 2.02 with all cores busy plus a 100% GPU burn; limit ~2x the highest.
       RUNTIME_BUDGET_MAX_RATIO: "4.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - run: nvidia-smi
@@ -309,8 +347,12 @@ jobs:
     name: Sonar ratchet (F2)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # check-sonar-ratchet.sh lists the head commit's check runs through the API.
+    permissions:
+      contents: read
+      checks: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: ./scripts/check-sonar-ratchet.sh "${{ github.event.pull_request.head.sha }}"
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -323,7 +365,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, nvidia]
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - name: Package
@@ -332,7 +374,7 @@ jobs:
           sbt "mengerApp / Universal / packageBin"
           mv "menger-app/target/universal/${DEPLOYABLE_BASE_NAME}-app-${DEPLOYABLE_VERSION}.zip" \
              "./${DEPLOYABLE_BASE_NAME}-${DEPLOYABLE_VERSION}.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: menger-deployable
           path: ${{ env.DEPLOYABLE_BASE_NAME }}-${{ env.DEPLOYABLE_VERSION }}.zip
@@ -344,7 +386,7 @@ jobs:
     timeout-minutes: 30
     needs: [test-full]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - name: Run performance gates (scripts/suites/perf.sh)
@@ -359,10 +401,10 @@ jobs:
     if: ${{ !github.event.pull_request.head.repo.fork && (github.event_name == 'pull_request' || github.event_name == 'schedule' || github.ref == 'refs/heads/main') }}
     needs: [build-deployable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: menger-deployable
       - name: Run benchmark trend check (scripts/suites/perf-trend.sh)
@@ -371,7 +413,7 @@ jobs:
           unzip -oq "menger-${DEPLOYABLE_VERSION}.zip"
           export LD_LIBRARY_PATH=/usr/local/cuda/lib64
           ./scripts/suites/perf-trend.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: perf-results
@@ -395,7 +437,7 @@ jobs:
     outputs:
       need_release: ${{ steps.tag.outputs.need_release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - id: tag
@@ -453,7 +495,7 @@ jobs:
     needs: [create-tag]
     if: ${{ !github.event.pull_request.head.repo.fork && (needs.create-tag.outputs.need_release == 'true') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
       - name: Build + install-smoke render
@@ -464,9 +506,9 @@ jobs:
              "./${DEPLOYABLE_BASE_NAME}-${DEPLOYABLE_VERSION}.zip"
           unzip -oq "menger-${DEPLOYABLE_VERSION}.zip"
           export LD_LIBRARY_PATH=/usr/local/cuda/lib64
-          xvfb-run -a "./menger-app-${DEPLOYABLE_VERSION}/bin/menger-app" --objects type=cube-sponge:level=1 --timeout 0.1
+          xvfb-run -a "./menger-app-${DEPLOYABLE_VERSION}/bin/menger-app" --objects type=sponge-recursive-ias:level=1 --timeout 0.1
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ env.DEPLOYABLE_VERSION }}
           name: ${{ env.DEPLOYABLE_VERSION }}

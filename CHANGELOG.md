@@ -1,5 +1,689 @@
 # Changelog
 
+## [Unreleased]
+
+### Breaking
+
+- The validator result's scene snapshots carry `caustics` and `render` as objects with one named
+  key per DSL field (`Caustics`: `enabled`, `photonsPerIteration`, `iterations`, `initialRadius`,
+  `radiusReduction`, `intensity`; `RenderSettings`: `transparentShadows`, `antialiasing`,
+  `aaMaxDepth`, `aaThreshold`, `maxRayDepth`, `accumulation`, `denoise`, `ambient`, the last
+  `{kind, samples, radius}`), not as the case classes' `toString` text (lene/menger#66). The text
+  had changed with `Caustics.intensity` without any version noticing. The validator result is
+  3.0.0; the manifest is unchanged. menger-scene-agent takes over the new schema.
+
+- The extrusion along the newest axis is part of the geometry now (Sprint 38 grid cell G8,
+  lene/menger#164): `Projection4DSpec.wScale` is replaced by `scale` (`Scale[4](1,1,1,s)`) on the
+  object, and the CLI `w-scale=s` by `scale=1,1,1,s`; `wScale` no longer compiles and `w-scale`
+  is rejected as an unknown key naming `scale=`. A scene that did not use it renders as before,
+  and `CubeToTesseract` (migrated) renders the same. The manifest is 3.0.0 and the validator
+  result 2.0.0: the snapshot's `projection` loses `wScale` and its objects carry `scale`.
+  menger-scene-agent must regenerate its manifest and corpus and take over the new schemas.
+
+- The surface-subdivision sponges are removed (lene/menger#202, AD-38; they lacked part of the
+  sponge's surface), and with them `TesseractSpongeType` and the `spongeType` argument of the DSL
+  `TesseractSponge` and `HypercubeSponge`. A scene or command line that uses one fails, naming the
+  type to use: see the Removed section. menger's next release is 0.10.0.
+
+- With only one kind of sponge left, the names lose "volume" (lene/menger#202, AD-38; decided by
+  user 2026-11-27: "sponge / tesseract-sponge / n-sponge, drop -volume" and `SpongeType.Mesh`):
+  - object types `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume` are `sponge`,
+    `tesseract-sponge` and `n-sponge`. The old names are not aliases: they fail with a message
+    naming the new name ("sponge-volume was renamed to sponge in 0.10.0 (AD-38)"). `sponge` and
+    `tesseract-sponge` were deprecated aliases of the `-volume` names; they are the canonical
+    names now, and `ObjectType.isDeprecated` is gone;
+  - `SpongeType.VolumeFilling` is `SpongeType.Mesh` (a scene file that still says
+    `VolumeFilling` fails to compile, the message naming `SpongeType.Mesh`);
+  - the stills `PenteractSpongeVolume1` and `HexeractSpongeVolume1` are `PenteractSponge1` and
+    `HexeractSponge1`;
+  - the manifest is 4.0.0: the `limitsBy` value `VolumeFilling` of `Sponge.level` is `Mesh`, and
+    the removed types and values of the Removed section are gone from it. menger-scene-agent must
+    regenerate its manifest and corpus.
+  - internal: `SpongeByVolume` is `SpongeMesh`, `NdSponge.volume` is `NdSponge.mesh`,
+    `ResourceLimits.volumeSpongeLevel` and `tesseractSpongeVolumeLevel` are `spongeLevel` and
+    `tesseractSpongeLevel`.
+  The meshes are unchanged: no rendered pixel differs; the integration references of the renamed
+  runs were renamed with them (`git mv`, same pixels).
+
+### Added
+
+- The manifest's `materials` carry each preset's `color` as `[r, g, b, a]`, read off the preset
+  (lene/menger-scene-agent#66). Every metal preset shares Gold's other values, so the agent named
+  `Material.metal(Color(0.75f, 0.76f, 0.78f))` "Gold"; a metal is told apart by its colour alone.
+  The manifest is 4.2.0 (additive). menger-scene-agent regenerates its manifest and names a metal
+  preset only when the colour matches too.
+- The window's events say what the scene agent had to guess (lene/menger-scene-agent#64): a new
+  event `first_frame`, once per window, when the first frame is on screen (a cold OptiX start can
+  take a minute, and `up` comes before it: the watcher starts at once), and `up` carries
+  `firstFrameFollows: true` so a reader can tell a window that will say it from an older one.
+  `reloaded`, `reload_failed` and `kind_changed` carry `sceneSha256`, the SHA-256 of the scene
+  source that reload compiled (nothing is reported for a file that changed while it was being
+  loaded; its own reload follows), so a reader knows which of its writes an event answers.
+  Additive to the window-event contract (version 1), in `contracts/process-result.json`.
+
+- The sandbox's resource bounds are tested with hostile scenes (lene/menger#78):
+  `test-containment.sh live`, and so the nightly "Scene Validator Sandbox" job, runs a scene that
+  spins and one that sleeps (the validator answers `phase-timeout:load`, exit 1), the wrapper's
+  limit (exit 124, no container left), a container whose wrapper was killed with SIGKILL (it ends
+  by its own deadline), a thread and a process bomb (stopped below `--pids-limit`, nothing left on
+  the host), a heap hog (`OutOfMemoryError` below `--memory`), a native memory hog (OOM-killed,
+  reported as `refused` with exit status 137) and a disk fill (stopped at the tmpfs size). The
+  render window gets the bombs, the memory and the disk; it has no time limit by design.
+
+- The sandboxed render window can no longer write to the scene's directory or fill the host's disk
+  through it (lene/menger#78; decided by user 2026-12-11: "Fix in this wave", then "Hard: sized
+  tmpfs, copy on close"). The scene's directory is mounted read-only. `export/` beside it is a
+  tmpfs inside the container of `MENGER_RENDER_OUTPUT_LIMIT_MIB` (default 1024) MiB: a hard limit,
+  whatever the scene does (a directory with mode 000 and a file unlinked while open included; a
+  host-side size check saw neither). Its pages count against the container's memory
+  (`MENGER_RENDER_MEMORY`): the 8 GiB heap, the 2 GiB `/tmp`, 1 GiB of native memory and the limit
+  have to fit into it, or the launcher refuses and says so. What is in it is copied to the host's
+  `export/` when the window has been closed, not before, and also when the launcher is ended with
+  TERM, INT or HUP (before the container is stopped): regular files and directories only, no links
+  or devices, at most the limit, nothing outside `export/` (`collect-export.py`; each entry that is
+  not copied, and a copy that fails, is named on stderr with the reason). A launcher killed with
+  SIGKILL takes its X server, and so the window, with it, and its copy still happens; if
+  everything it started is killed, the exports are lost and the container ends by itself a minute
+  after its window was closed. `--save-name` and `--video` outside `export/` fail. The scene's
+  directory may not have a `:` in its path. The window state file is written to the container's
+  `/tmp` (`MENGER_WINDOW_STATE_FILE`, a new environment variable of the app) and written next to
+  the scene by the launcher every second.
+
+- Render caps and a bounded sandbox (lene/menger#140; caps decided by user 2026-12-10: "8K, 36k
+  frames"). `--width` and `--height` are 1 to 7680 and together at most 7680 x 4320 pixels, and
+  `--frames` (and the `frames=N` parts of `--animate`, together) at most 36,000; the CLI and
+  `run-render-window.sh` refuse more, naming the cap, before an X server is sized from it. The
+  wrapper's digit check tested width and height concatenated; each is checked now. ffmpeg reads
+  `file,pipe` only (`-protocol_whitelist`); `-y` stays, as a render written again replaces its
+  video as it replaces its frames. The manifest does not change (the caps are CLI limits, not DSL
+  fields).
+  Both sandbox wrappers: no Docker log driver (`--log-driver none`: a scene that prints in a loop
+  filled the daemon's data root), what they pass back of the container's stdout and stderr is cut
+  at 16 MiB with a marker, `--memory-swap` equals `--memory`, `--init`, `--stop-timeout`, an
+  open-files limit. The validator also gets `--ipc none`, a process limit, and a deadline inside
+  the container (a wrapper killed with SIGKILL no longer leaves a container running its whole
+  budget), and its image no longer says `NVIDIA_VISIBLE_DEVICES=all`.
+  The render window's lock is a `flock` on the host, no longer a directory mounted read-write
+  into the container, and now contends between windows. It is the app's own default lock file,
+  which is now `$XDG_RUNTIME_DIR/menger-render-<user>.lock` when `XDG_RUNTIME_DIR` is set (else
+  the temp directory, as before), and the launcher takes it exactly when the app does. Its OptiX
+  cache is no longer a directory in the session that code in the container can plant entries in:
+  the image's own app fills a host cache directory once per image id (a trusted run with a
+  built-in scene, never the user's), the window mounts it read-only and works on a copy of it in
+  its tmpfs. The first start of a new image seeds it (minutes); later windows skip the compile.
+  The build context has a `.dockerignore`.
+
+- `--preview --loop` (lene/menger#71, usability finding F95; name decided by user 2026-12-09:
+  "--preview --loop"): the frame-by-frame preview starts playing and, after the last frame,
+  restarts at `--start-t` instead of stopping, rendering every frame (a slow frame slows the loop,
+  it skips no scene time). The playhead derives from the frame index, which the loop wraps. The
+  window locks the GPU like the other playing windows. `--loop` without `--preview` or `--playback
+  every-frame` fails naming both; with `--playback every-frame`, which already looped (the scene
+  agent's window), it changes nothing; it also needs at least 2 frames, `--end-t` after
+  `--start-t`, and no `--headless`. A round ends on `--end-t`, so for a periodic scene set `--end-t`
+  one frame step short for a seamless loop. The real-time mode already says in the title when it
+  skipped scene time ("behind real time: N s skipped", "slow: last frame N s"). A preview now
+  honours `--idle-pause-seconds`, which it ignored.
+- `Caustics.intensity` and `--caustics-intensity` (lene/menger#66; usability finding F69: "make
+  the caustics 5 times more intense" was answered with the photon count). The factor, default
+  1.0 (today's look) and in (0, 100], multiplies the caustic radiance before tone mapping (the
+  display clamps afterwards, so the shown brightness does not scale with it), through
+  optix-jni 0.5.10's `setCausticsIntensity`; a value outside the range fails the scene (or the
+  command line) naming it. It is set again, with the caustics configuration, wherever a
+  reinitialized renderer gets it back (`CausticsSetup`). The manifest lists the field and the
+  DSL notes tell the agent that more photons are not more intensity. The CLI option, like the
+  other `--caustics-*` ones, needs `--caustics`.
+- A user-defined colour per vertex of a projected nD object (Sprint 38 grid cell, lene/menger#192;
+  scope decided by user 2026-12-06: "R = R(x, y, z, w...), G = G(x, y, z, ...), ..., A = A(x, y, z,
+  w, ...) before projection. Add in eye distance for each downprojection as a separate way to
+  define a coloration"; the coordinate frames decided 2026-12-08). `colouring =
+  Some(Colouring.objectCoordinates(p => Color(...)))` gives the function the vertex in the
+  object's own frame (`p(0)` x ... `p(3)` w, `p(4)` v, ..., after the object's `scale`, before the
+  view's rotations, in units of `size`, the object's own dimension many entries: the colours turn
+  with the object); `Colouring.viewCoordinates` gives it the coordinates as the first projection
+  stage receives them (after the view's rotations, one per dimension of the view: the colours stay
+  fixed in space); `Colouring.eyeDistances(d => Color(...))` gives it the eye distance at each
+  down-projection (`d(0)` at the first one applied, from the highest dimension; a stage's eye
+  minus the coordinate it drops, `eye - w` for 4D to 3D, in units of `size`). The colour
+  multiplies the material's colour and alpha, per vertex and interpolated across a face (alpha 0
+  transparent, 1 opaque). `Tesseract`, the five other 4D polytopes, `TesseractSponge`,
+  `Hypercube` and `HypercubeSponge` take it; the IFS fractals and the 3D objects have no
+  `colouring` parameter. The function must be pure and runs once per face corner (once per vertex
+  on `HypercubeSponge`); a component outside [0, 1], NaN or an index past the end of `p` fails the
+  mesh build with the object, the constructor and the argument in the message, and the scene
+  validator reports it as a `colouring` finding. It forces the CPU projection (the GPU projection
+  has no per-vertex colour): the object is rebuilt, never moved in place, whenever its view
+  changes, so an animation recolours it every frame, and **one coloured object takes every 4D
+  object of the scene off the GPU fast path** (a rotation rebuilds the scene). A frame whose
+  object did not change (a camera flight) is not rebuilt if the colouring is the same instance
+  every frame: define it once outside the scene function, a lambda created inside it counts as a
+  change. With `edgeRadius` only the faces are coloured. Its mesh has 12 floats per vertex
+  (`menger-common` 0.4.2, `optix-jni` 0.5.10). Scene snapshots record `colouring` as
+  `"objectCoordinates"`, `"viewCoordinates"` or `"eyeDistances"` (validator result schema 2.1.0);
+  the manifest is 4.1.0 (additive: the field and the `Colouring` constructors in the conventions).
+  menger-scene-agent regenerates its manifest and corpus. New examples `ColouredTesseract` and
+  `ColouredPenteractSponge`, with their integration and manual tests.
+
+- `Material.Steel` and `Material.Ruby` presets (lene/menger#67; the scene agent used `Chrome` and a
+  red-tinted `Glass` instead). `Steel` is the satin grey metal of the dimension ladder
+  (`Material.metal(Color(0.62f, 0.64f, 0.67f))` with roughness 0.25), which now takes it from the
+  DSL, its renders unchanged. `Ruby` is a deep red, strongly absorbing gem: IOR 1.77, colour
+  `Color(0.85f, 0.04f, 0.10f, 0.10f)` (the alpha of a refractive material is its absorption),
+  Abbe number 43 (scaled with the diamond preset's 33 for a visible fire, not corundum's physical
+  value). Both are in the manifest. The command line has no `steel` or `ruby` material name: its presets are
+  `menger-common`'s.
+
+- `Camera.fov` sets the horizontal field of view of a scene (lene/menger#201). It declared a
+  `Degrees` and threw `NotImplementedError` on any value; now `Camera(fov = Some(Degrees(35f)))`
+  renders with 35 degrees horizontally, the same whatever the image's aspect ratio. Left out
+  (`None`) it is the renderer's 45 degrees, `Const.Renderer.horizontalFov`, and every scene that
+  sets none renders as before. The angle goes through `SceneConverter` and
+  `CameraConfig.horizontalFov` to `SceneConfigurator` and `CameraState`, a frame of an animated
+  scene or a live reload included. `scene-validator` and the manifest bound it to 1-179 degrees
+  (`Camera.fov`), and `DslSemantics` describes it instead of saying the field of view is fixed.
+  New example `NarrowFieldOfView` (35 degrees), with its integration and manual test.
+
+- `scripts/render-cycle-spot.sh` (menger#189): one render cycle on N spot instances at once (default
+  4), each rendering a contiguous part of the frames from the locally staged build, the frames
+  brought home while they are made, a part whose instance is lost rendered again for its missing
+  frames, every instance terminated on every way out, the video made locally. `render-cycle.sh`
+  gets `--frames FROM:TO` and `--assemble`; `nvidia-spot.sh` gets `--launch-only`, `--no-build`
+  (terraform variable `build_menger`) and `NVIDIA_SPOT_TERRAFORM_DIR` (one terraform state per
+  instance), `--run-id`, `--max-minutes` (a dead-man timer armed in user-data),
+  `--spot-valid-minutes` and `--no-subnet-creation`. Tested offline
+  (`scripts/test-render-cycle-spot.sh`, fake launcher, aws, rsync and app).
+
+- `Sun.fromEnvMap(path)` (menger-toplevel#115; the names `Sun.fromEnvMap` and
+  `Sun.measuredFromEnvMap` decided by user 2026-11-15: "The names are approved."): the sun of an environment map as a `Sun`
+  key light.
+  Its direction, colour and intensity are measured from the `.hdr` (optix-jni's
+  `EnvMapSun.measure`: no GPU, under a second and about 600 MB resident for a 4K map, cached per
+  file), the diameter is the physical 0.53 degrees, and when the scene's `envMap` is that file and
+  `ibl` is on the renderer leaves the map's sun out of the image-based lighting
+  (`setIBLSunExclusion`, in the animation and the single-frame render paths), so the sun counts
+  once. A map that is not under `--texture-dir` stops a render; the scene validator, which mounts
+  no texture directory, gets a white stand-in sun. `Sun` gains `measuredFromEnvMap` (manifest
+  3.1.0), and `examples.dsl.envmap.SunFromEnvMap` is the example. `AssetPaths` moved to
+  `menger.assets`. `scripts/fetch-kiara-hdri.sh 4k kiara_4_mid-morning` fetches the Kiara 4
+  Mid-Morning HDRI.
+- The ambient model in the DSL and the CLI (lene/menger#175): `RenderSettings(ambient =
+  Some(Ambient.Constant))` or `Some(Ambient.Occlusion(samples, radius))`, and `--ambient constant`
+  or `--ambient occlusion[:samples[:radius]]` (`inf` = unlimited radius), which overrides the
+  scene's choice. Samples 1 to 64 and radius at least 0.01 are checked where the value is made,
+  with a message naming the value and the range. A scene without the field keeps optix-jni's
+  default (occlusion, 16 samples, unlimited radius). The manifest is 3.2.0 (additive: the field,
+  the `Ambient` enum, the `Occlusion` type and an agent convention). The animated engines take the
+  override too. An integration scenario and a manual one use the constant model.
+- `scripts/render-cycle.sh` (menger#185) and `scripts/experiment-sheet.sh` (menger#186): the
+  canonical resumable render of a looping animation with an optional video, and a contact sheet
+  of scenes by moments with the render times.
+- The dimension ladder, part 2 (Sprint 38 grid cell G5, lene/menger#160): `DimensionLadder`
+  breathes a real Menger sponge in every dimension: `HypercubeSponge` above 3D, at the depths
+  3D 5, 4D 3, 5D 2, 6D 1 (capped by `ResourceLimits.ndSpongeLevel`; 4D 3 and 5D 2 are the
+  deepest levels that fit the triangle budget, 6D goes only to 1 by the user's decision of
+  2026-11-27, lene/menger#202; 7D and 8D breathe at 1). The render settings are accumulation 16
+  without adaptive antialiasing (adaptive
+  antialiasing costs about 140 times on glass, optix-jni#115; accumulation does not smooth edges
+  until optix-jni#116), also in the frame-budget scenes `Moment3D` and `Moment4D`. Freeze frames
+  in the integration and manual suites (the integration ones skip without the Kiara HDRI), and a
+  user-guide section on rendering the full cycle (1920x1080 at 30 fps; the cycle's numbers and
+  the example's parameters are documented there). The object rests on the plinth at a height that
+  follows the object shown (its rotation-safe bounding radius, continuous across hand-overs),
+  and the camera fits itself: 4 degrees above the horizon, aimed between the object and the
+  plinth, as far back as the object's top, the plinth's front edge and its width need, framed for
+  16:9 at the renderer's fixed 45 degree horizontal field of view. `breathDepth` takes a
+  dimension from 3 to 8.
+
+- `HypercubeSponge` (Sprint 38 grid cell G9, lene/menger#166): the Menger sponge of 4 to 8
+  dimensions in the DSL (rule A generalised by `maxCentreCoordinates` = k; a surface variant,
+  rule S, was part of this and is removed again, see Removed), with the fields
+  of `Hypercube` less the edge ones, a `ProjectionSpec` view and a `Scale[N]`. Level 0 is the
+  n-cube; fractional levels fade the holes in (opaque) or mix two whole levels (refractive), as
+  the 4D sponges do. The level limit per dimension comes from the scene's triangle budget
+  (an upper limit; the scene's cost is checked when it loads, counting the faces exactly where
+  the cheap face bound is not enough). CPU only; the unprojected mesh is memoised, so an animation re-projects it per
+  frame. Object type `n-sponge` (DSL only, refused on the command
+  line), `ObjectSpec.maxCentreCoordinates`, `ResourceLimits.ndSpongeLevel`. Example:
+  `PenteractSpongeBreath`. Manifest and corpus gain the object and the scene; no schema bump.
+
+- A per-axis `scale` (menger-common 0.4.0 `Vector.Scale[N]`: one factor >= 0 per axis, applied
+  after `size`) on `Hypercube` (`Scale[N]`, the length checked against the dimension) and on the
+  seven 4D objects that had `wScale`: `Tesseract`, `TesseractSponge` and the regular polytopes
+  (`Scale[4]`), not the GPU IFS types. A zero factor collapses an axis, the last factor extrudes
+  along the newest one. The hand-over rule is in the manifest and the DSL reference: a
+  `Hypercube(n)` whose last factor is 0 is the `Hypercube(n - 1)`. A collapsed `Hypercube` draws
+  no edge tubes of zero length. Example: `PenteractFold`, a penteract unfolding out of a
+  tesseract and back. menger-common is pinned at 0.4.0.
+
+- A capped `Cylinder` for scenes, the round plinth of the Sprint 38 scene: DSL `Cylinder` with
+  optional `p0`, `p1` (centres of its end caps, world coordinates; both or neither) and
+  `radius`, centred on `pos`, `size` high along y with a radius of `size / 2` without them; CLI
+  `type=cylinder` with the keys `p0`, `p1`, `radius`. It mixes with meshes like the other
+  analytic primitives. A size of 0 or less, a radius that is not positive and finite, only one
+  end point, non-finite end points and `p0 == p1` are rejected. It is shaded opaque: the
+  validator reports a transparent material on one, and one with an IOR above 1.05, which gets no
+  caustic (`opaque-only` finding, naming the object's index and place); the manifest says so. It
+  has no UV coordinates, so image textures and texture maps have no effect on it. Example:
+  `Plinth`, a glass sphere whose shadow and caustic fall on the plinth's top cap
+  (lene/menger#156).
+- A `Sun` light for the DSL, matched to the Sprint 38 scene's Kiara 2 Sunrise HDRI (grid cell G3,
+  lene/menger#158): `Sun(direction, diameterDegrees = 0.53, distance = 1000, color, intensity)` is
+  an area light on the sun's direction, `radius = distance * tan(diameter / 2)`, with its
+  intensity scaled by `1 + distance^2` so that it lights the origin like a `Directional` of the
+  same intensity at the origin; the distance sets how uniform the light is (a point `s` units toward
+  the light is about `1 + 2s / distance` brighter, under 1 % over +-4 units at the default), not
+  the penumbra. With `ibl` on the sun is counted twice, and until lene/optix-jni#112 is fixed IBL
+  lights from the opposite azimuth of the visible sky, which the `Sun` does not. `direction` is the direction
+  the light travels, as for `Directional`. A zero direction, a diameter of 0 or less or above 10
+  degrees, a distance of 0 or less and a negative intensity are rejected at scene load, naming the
+  field. Only the first light emits caustic photons, so a scene with caustics needs the `Sun`
+  first. Example: `SunKeyLight`, a `Sun` over a glass cube on a plinth.
+- `menger.tools.HdriSun <file.hdr>` finds the sun in an equirectangular Radiance HDRI (the pixels
+  at 10 % of the peak luminance or more that are connected to the peak) and prints its direction
+  in the background's mapping, elevation, angular diameter, colour, share of the sky's light and a
+  ready `Sun(...)` line; Kiara 2 Sunrise 4K gives direction (0.742, 0.072, 0.666), elevation
+  4.1 degrees, diameter 0.53 degrees, colour (1, 0.86, 0.40). Malformed, truncated, unsupported
+  (`-Y h +X w` only) or sunless input exits non-zero with a message naming the file. The method
+  is in the user guide (lene/menger#158).
+- `scripts/fetch-kiara-hdri.sh [1k|4k|8k]` fetches the Sprint 38 scene's environment map, Poly
+  Haven's Kiara 2 Sunrise HDRI (CC0, Greg Zaal), into the gitignored `assets/hdri/`, verified
+  against a pinned SHA-256 (a mismatch or failed download exits non-zero and leaves no file).
+  `PROVENANCE.yaml` records source, licence, author and hashes; its offline test runs in the
+  unit suite (lene/menger#157).
+- On the command line `radius` sets a cone's or a cylinder's radius only on that type.
+- The hypercube of 4 to 8 dimensions (Sprint 38 grid cell G7, lene/menger#163): DSL
+  `Hypercube(dimension = N)` with the fields of `Tesseract` and `projection: Option[ProjectionSpec]`
+  (the penteract has 32 vertices, 80 edges and 80 square faces; the 8-cube 256, 1024 and 1792).
+  The projection's dimension must be at least N (default `ProjectionSpec(N)`): a smaller one
+  and a dimension outside 4 to 8 are rejected with a message naming them. A cube lower than its
+  view is lifted with zero coordinates, so planes using the extra axes turn it. Faces and edge
+  tubes (one per edge, the instance limit raised for them) are drawn through the perspective
+  chain on the CPU; a face or tube with a vertex at or behind a stage's eye is left out. No
+  GPU path and no 4D fast path (an animation rebuilds every frame); the command line stays 4D
+  (`type=n-cube` is refused with a pointer to the DSL). The validator's snapshot carries the
+  cube's `dimension` (validator result schema 1.5.0). Example: `HexeractTurning`, a 6-cube
+  turning in the plane `xu`. With `Sun` (above) the manifest is 2.2.0 (additive: `Hypercube`,
+  `Sun`); menger-scene-agent regenerates its manifest and corpus (38 scenes).
+- A 4D object can be lifted into 5D to 8D and turned there (Sprint 38 grid cell G6, part 2 of
+  lene/menger#162): the DSL `projection` of `Tesseract`, `TesseractSponge` and the regular
+  polytopes takes a `ProjectionSpec(dimension, planes, eye, screen, stages)` next to the 4D
+  shorthand `Projection4DSpec`. `planes` are `PlaneRotation("xv", degrees)` over the axes
+  `x y z w v u t s`, applied in the order written; the projection to 3D has one stage per
+  dimension above 3, each with its own eye and screen when `stages` is given. It renders on the
+  CPU through the perspective chain: no 4D fast path (an animation rebuilds every frame), no
+  fractional-level sponge, no IFS type (`Menger4D` and the gaskets reject it), and the window's
+  Shift+drag and Shift+scroll leave it alone. It has no `wScale`, so the cube-to-tesseract
+  extrusion cannot be combined with a 5D lift yet. Scenes without it render bit for bit as
+  before. The command line stays 4D. The manifest is 2.1.0 (additive: `ProjectionSpec`,
+  `PlaneRotation`, `ProjectionStage`, the nD convention), snapshots carry `ndProjection`
+  (validator result schema 1.4.0). menger-scene-agent must regenerate its manifest and corpus
+  and take over the new result schema. Example: `TesseractToPenteract`.
+
+### Removed
+
+- The surface-subdivision sponges (lene/menger#202; AD-38 in the workspace architecture docs):
+  they drew only true boundary faces, but lacked most of them (3D 18 / 43 / 63 % at levels 2 / 3
+  / 4, the nD rule 33 % at 4D level 1, 73 % at 4D level 2 and 91 % at 5D level 2, measured
+  against the bend squares, the correct surface), and their lower face count was exactly the
+  missing faces. Breaking, in menger and in the DSL:
+  - object types `sponge-surface` (alias `sponge-2`), `tesseract-sponge-surface` (alias
+    `tesseract-sponge-2`) and `n-sponge-surface`: use `sponge`, `tesseract-sponge`
+    and `n-sponge`; each fails with a message that names the type to use;
+  - `SpongeType.SurfaceUnfolding` (use `SpongeType.Mesh`), `TesseractSpongeType` with
+    `VolumeRemoving` and `SurfaceSubdividing`, and the `spongeType` argument of `TesseractSponge`
+    and `HypercubeSponge` (leave it out: `TesseractSponge(level = 2f)`, `HypercubeSponge(5, 2f)`);
+    a scene file that still uses them fails to compile, the message naming what to write;
+  - the classes `SpongeBySurface`, `TesseractSponge2`, `TesseractSponge2Mesh`,
+    `NdSpongeVariant` (and its parameter of `NdSponge`, `ResourceLimits.ndSpongeLevel`,
+    `SceneCost`), `Face.subdivide`, `Direction.rotate90` / `fold1` / `fold2` and
+    `Geometry.logTime`; the `ProfilingConfig` parameter of `MeshFactory.create` and
+    `createUpload`;
+  - the manifest's `TesseractSpongeType` enum, the `SurfaceUnfolding` value of `SpongeType`, and
+    the `limitsBy` of `TesseractSponge` and `HypercubeSponge`; menger-scene-agent must regenerate
+    its manifest (the schema version is 4.0.0, see Breaking).
+  - menger-common's `Const.Engine.trianglesPerCube`, `tesseractSponge2WarnLevel` and
+    `tesseractSponge2MaxLevel` are not used any more and go at its next release.
+  The 4D and nD sponges are unchanged by this (their squares changed in an earlier entry
+  of this section). The dimension ladder breathes at depths 5, 3, 2, 1 for now (it was 5, 4, 3,
+  2: the sponge allows 3, 2 above 3D; 6D goes only to level 1, decided by user 2026-11-27, as
+  level 2 costs 7 to 13 s of CPU per frame), its cycle is 180 s, and the stills
+  `PenteractSpongeSurface1/2` and `HexeractSpongeSurface1/2` are gone. Reference images: the
+  removed runs' are deleted; the 4D / nD sponge, `SpongeShowcase`, `FractalWithHDR`,
+  `EnvMapVideoSponge`, ladder and breath images change and are reviewed by the user.
+- `cube-sponge` and `SpongeType.CubeSponge` (lene/menger#210, decided by user 2026-12-06: "Retire
+  cube-sponge, keep IAS"; deprecated since lene/menger#76): the sponge as one GPU instance per
+  whole cube drew the walls where two cubes touch (62 % of its faces at level 3) and reached only
+  level 3. Use `sponge` (the mesh, up to level 5) or `sponge-recursive-ias` (levels 1 to 13). The
+  object type fails with a message naming `sponge` ("cube-sponge was removed in 0.10.0 (...)"),
+  and a scene file that still writes `CubeSponge` fails to compile, the message naming
+  `SpongeType.Mesh` and `SpongeType.RecursiveIAS`. Gone with it: `CubeSpongeSceneBuilder`,
+  `CubeSpongeGenerator`, `ResourceLimits.cubeSpongeInstancedLevel`; the manifest did not list it.
+  `SpongeShowcase` draws its right sponge as `RecursiveIAS`, `RotatingSilverSponge` as `Mesh`.
+  Reference images: the removed `cube-sponge instance` run's is deleted.
+- `--shadows` and `RenderSettings(shadows = ...)`: shadows are always on (decided by user 2026-11-20:
+  "shadows are always on - not just by default but always, period", lene/menger#196). The switch reached
+  the renderer through optix-jni's `setRenderConfig`, but it was on by default and no scene turned it
+  off, so no reference image changes. `--shadows` is now rejected as an unknown option and
+  `RenderSettings(shadows = ...)` no longer compiles; drop the argument. `--transparent-shadows` and
+  `RenderSettings.transparentShadows` stay (tinted shadows). The DSL manifest lists no `shadows` field
+  on `RenderSettings` any more; menger-scene-agent must regenerate its manifest. menger pins
+  menger-common 0.4.1, which drops `RenderConfig.shadows`, and optix-jni 0.5.8, which no longer reads
+  it (optix-jni 0.5.7 with menger-common 0.4.1 fails every render with `NoSuchMethodError`).
+
+### Changed
+
+- `scripts/perf-baseline.json` keeps one entry per GPU model (lene/menger#218): the scene /
+  calibration ratio depends on the GPU (menger4d-L2 read 3.34x on the RTX A1000 laptop and 1.90x
+  on the RTX 4060 for the same build), so a single baseline judged one runner wrongly. `benchmark.sh`
+  reads and, with `--update-baseline` and `--ratchet`, writes only the entry of the GPU it runs on
+  (`nvidia-smi`'s name); a GPU without an entry is a visible unjudged SKIP (exit 2) that prints the
+  measured ratios and the command to record them. The old values are kept under `"legacy"`, which
+  no GPU is judged against. Baselines for both CI GPUs are recorded after the occlusion early exit
+  lands.
+- The 4D intersection programs of `menger4d`, `sierpinski4d` and `hexadecachoron4d` stop their
+  cell walk at the first hit of a ray that carries `OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT`
+  (lene/menger#217, with lene/optix-jni#145, which sets the flag on ambient-occlusion rays when
+  every visible instance is opaque). Ambient occlusion no longer walks the whole fractal per
+  ray. Rays without the flag (primary rays, shadow rays, scenes with a transparent occluder) still
+  get the nearest hit, and the images are unchanged. Without optix-jni#145 (optix-jni 0.5.11 and
+  before) no ray carries the flag and the change does nothing. With it, `menger4d` level 2 at
+  `occlusion:16` renders in 191 ms instead of 319 ms (median of 9, RTX A1000 Laptop), `sierpinski4d`
+  level 2 in 117 ms instead of 122 ms; the images are byte-identical.
+
+- The dimension ladder's camera sweeps over the cycle (lene/menger#209, decided by user
+  2026-12-11: "a simple, slow steady sweep by 30 degrees over the entire duration of the
+  animation, staying centered on the object on the plinth" and, at the seam, "Eased sweep there and
+  back"), to show more of the background. It swings round the vertical axis through the object by
+  15 degrees either way, a sine of one period per cycle: 0 at t = 0 and at the cycle's end, moving
+  the same way there, so the loop stays seamless, and at most 15 degrees at a quarter and at three
+  quarters of the cycle. The camera now aims at the object's centre (decided by user 2026-12-11:
+  "Approve, aim at object centre"), not midway between the object and the plinth, and keeps the
+  distances it had, the dolly from about 7.1 to 9.8 ("Keep the dolly"). The object stays framed
+  within the 0.95 margin and the plinth within it sideways, but the plinth's lower edge is cut
+  off at the bottom of the frame in most frames (by up to 0.38 of the frame's half height in the
+  default 6D ladder, at t = 26.55 s), which the user accepted with the decision
+  (`Stage.cameraAt` takes the azimuth; `Stage.sweepDegrees`). Every frame, t = 0 included, is
+  different, and the freeze-frame references are to be reviewed.
+
+- Stricter checks of the values a scene or command line gives (lene/menger#142): a NaN is refused
+  where it used to pass a `<`/`>` comparison (a sponge `size=NaN`, a material's `ior`, a
+  `rotation`, an `angle`), a `level` above its type's maximum fails in the parser, an asset path
+  with a NUL byte is refused, and the sandbox wrappers refuse a scene file that is a symlink.
+  The validator's wrapper also mounts a copy of the scene, made after its checks, so that nothing
+  swapped in before the mount changes what is validated; the render window's wrapper mounts the
+  scene's directory read-write by design, so it resolves the directory's path and mounts that,
+  which narrows the window for swapping a link in before the mount but does not close it. The
+  command line's `angle` must be positive, as the DSL's `angleDegrees`
+  already was, and the cone, cylinder and curve `radius` come from one shared bound with the DSL.
+  A scene's L-system symbols and curve control points count toward the scene budget (a
+  `scene-budget` finding), and a validation that stays too long in one phase (each sampled time
+  and each camera sample gets the phase's limit again) ends with a `phase-timeout:<phase>`
+  finding, and one that takes too long in all with `phase-timeout:total`, instead of the
+  wrapper's exit 124 or a bare refusal.
+- An invalid curve `radius=` is an error now (lene/menger#142). It used to fall back silently to
+  0.01.
+
+- menger-common 0.4.2 and optix-jni 0.5.10 (published 2026-12-07): no rendered change in any
+  existing scene. They bring a caustics intensity setting (lene/menger#66), sub-IAS nesting
+  (lene/menger#210) and per-vertex colours (lene/menger#192), which menger does not use yet, and
+  fix caustics with the denoiser on (lene/optix-jni#140).
+- **Visible change of existing 4D scenes:** the size of a 4D object is normalised (lene/menger#66,
+  F72b; decided by the user 2026-12-06):
+  - `size` is the circumradius of every regular 4D polytope. `Hexacosichoron`, `Hecatonicosachoron`
+    and `Tesseract` are unchanged; `Pentachoron` is 1.118 x as large at the same `size`
+    (sqrt(5)/2), `Hexadecachoron` 1.414 x and `Icositetrachoron` 2 x. The doc comments now state the
+    circumradius and the true edge lengths (the pentachoron's edge is not 1, the 120-cell's is
+    0.270 x size, not 0.382 x).
+  - On-screen size is proportional to `size` for every 4D object (the polytopes, `Tesseract`,
+    `TesseractSponge`, the GPU fractals `Menger4D`, `PentachoronGasket`, `HexadecachoronGasket`,
+    and their edge tubes): `eyeW` and `screenW` of a `Projection4DSpec` are in units of `size`,
+    so an object of any size seen with `eyeW = 3`, `screenW = 1.5` looks the same, scaled.
+    Before, `size` was applied before the perspective, so a larger object was projected more
+    strongly and its on-screen size grew faster than `size`. A 4D `LSystem` is normalised to
+    unit extent whatever its `size`, as before; `size` no longer changes its perspective
+    strength.
+  - A scene whose 4D object has a `size` other than 1 renders differently. A flat object
+    (every w = 0) does not change: it is shown at (eyeW - screenW) / eyeW of its size either
+    way. A scene that enlarged an object by scaling `size`, `eyeW` and `screenW` together (the
+    F72 recipe) now only needs `size`.
+  - One rule for every view (decided by the user 2026-12-06, "Unify: units of size"): the eye
+    and screen of every stage of a `ProjectionSpec` (the 5D to 8D view) are in units of the
+    object's `size` too, for `Tesseract`, the polytopes, `TesseractSponge`, `Hypercube` and the
+    n-sponges. They were absolute: a scene with a `ProjectionSpec` and an object `size` other
+    than 1 (TesseractToPenteract, HexeractTurning, PenteractFold, the penteract and hexeract
+    stills, ...) renders differently; give such a scene its old eye and screen divided by the
+    `size`. `ProjectionSpec(4, ...)` now equals the 4D shorthand view at the same numbers. The
+    dimension ladder was adjusted to render as before.
+  - The manifest text of the `size` convention is rewritten (F72, F101) and the manifest
+    regenerated; menger-scene-agent must take over the new text.
+- optix-jni 0.5.9: a dispersive material (`glass-dispersive`, the diamond and prism scenes) no longer settles to a
+  flat orange-brown; its wavelength colours average to white and apply once per path (lene/optix-jni#126). The four
+  dispersive integration references change with it, reviewed by the user. In front of a bright background the glass
+  is still darker than plain glass (8-bit clamp, lene/optix-jni#138).
+- The 4D and nD sponges (`tesseract-sponge`, `n-sponge`, `HypercubeSponge`) draw exactly the squares where the
+  boundary of the solid bends (lene/menger#202): a square is drawn when the pattern of kept cells
+  around it depends on every axis it does not span. Squares inside the solid or on a flat 3D piece
+  of its boundary, which showed as internal walls when the 4D sponge was projected to 3D, are no
+  longer drawn: the 4D sponge has 576 / 19,968 / 835,584 squares at levels 1 / 2 / 3 (were 768 /
+  29,184 / 1,247,232), the 5D one 4,160 / 320,000 at levels 1 / 2 (were 5,120 / 450,560). The 3D
+  sponge is unchanged. Rendered images of these sponges change.
+- The agent conventions no longer say that glass on a `TesseractSponge` from level 2 up renders as
+  chaotic refraction (usability review F55): the claim was about the internal walls the 4D sponge
+  no longer draws. The manifest's `contentRevision` changes; menger-scene-agent regenerates its
+  manifest.
+- A glass (IOR above 1.05) object's shadow without caustics is darker, about as dark as pbrt-v4's
+  (lene/optix-jni#132; needs the optix-jni release carrying it). A shadow ray is a straight line, so
+  the light glass bends away used to land in the shadow anyway: 0.97 of the light an opaque sponge
+  blocks came back through a glass sponge's shadow with `--shadows`, 0.65 with `--transparent-shadows`,
+  pbrt returns 0.39. The shadow now charges the Fresnel and absorption losses along the ray and 40%
+  of what is left for the light bent out of it: 0.395 on the sponge, with both options, now one model
+  for glass. `scripts/caustics-validation/compare-sponge-caustics.sh` (and its ladder rung) checks it
+  against pbrt (`fp_tolerance_no_caustics`, 0.15; tolerance and the fixed 40% accepted by the user 2026-11-19); its README and `sponge-directional-reference.txt` list
+  where it does not fit (a glass sphere, a lens: -27% to +690% by its distance from the floor).
+  With `--caustics` nothing changes. Every scene with glass and shadows but no caustics gets darker
+  glass shadows on what is not glass (floors, opaque objects); glass lit through other glass, such as
+  a glass sponge's own walls, is shaded as before (optix-jni 0.5.7).
+
+- The `sponge` mesh at level 5 (13.1M triangles) builds in under a second instead of
+  4 s, and a headless render of it peaks at 2.6 GB resident instead of 4.7 GB (menger#68, F86): it writes the faces
+  straight into the two mesh arrays, the subtrees of the top levels in parallel, instead of
+  collecting a `Face` object per face first on one thread. The mesh is identical, byte for byte.
+- The scene's triangle budget follows the free GPU memory (menger#179): an engine with a renderer
+  judges the scene's mesh triangles against what `cudaMemGetInfo` says the card takes (160 B per
+  triangle from the measured 141 B at the peak, a 256 MiB headroom, and 2.25 GiB reserved for the
+  buffers the first render allocates), not the fixed 16M, so a bigger GPU accepts bigger scenes
+  and a scene that does not fit is refused before the upload with the budget and the free memory
+  in the message. The scene being replaced counts as free (it is cleared before the rebuild; the
+  credit is recorded when a build succeeds and dropped when the scene is cleared or a build
+  fails). The budget is also bounded by the JVM heap, 512 B per triangle beyond a 256 MiB reserve
+  (measured on the sponges at the peak of building their meshes: 77 B for the 3D sponge,
+  233 B for its level 4.5, 131 B for 6D level 2, 161 B for the 4D level 3 n-sponge, 452 B for the
+  `tesseract-sponge` level 3 through `MeshFactory.create`; it was 512 B, measured on the removed
+  surface sponge, lene/menger#202): the packaged launcher's 8 GiB takes 16.3M triangles, one
+  level-5 sponge (13.1M) fits, and a refusal for the heap says to raise `-Xmx`.
+  Where the memory cannot be read (the scene validator, the manifest, an engine before its
+  renderer exists) the 16M of `ResourceLimits.sceneMaxTriangles` stays. The level limits of the
+  constructors (`ResourceLimits.ndSpongeLevel` and the per-type ceilings) are unchanged.
+- `run-sandboxed.sh --attest [--image <tag>]` and `run-render-window.sh --attest` print one JSON
+  line (`sandbox`, `network`, `rootfs`, `image`, `image_digest`) built from the very argument list
+  the launcher passes to `docker run`, and start nothing (menger#137, menger-scene-agent#58). The
+  containment flags are spelled once, in `docker/scene-validator/attestation.sh`. The scene agent
+  asserts the line instead of trusting a launcher by its file name. The line is specified in
+  `contracts/process-result.json` (`launcherAttestation`), with its threat model: it guards
+  against a wrong or stale configuration, not against someone who controls the user's shell.
+- The validator's `ok` can no longer be forged by the scene it validates (lene/menger#137; the
+  two-JVM design with a nonce decided by user 2026-11-15: "accept all recommendations"):
+  `SceneValidator` starts a worker JVM (`SceneValidatorWorker`) that runs the scene's code, and
+  prints the result itself. The worker's result is the one line of its output that starts with a
+  random 128-bit nonce, which the scene never sees; every other line is scene output, read with
+  a cap and never parsed. A scene that prints a result of its own, ends its JVM (`halt`, `exit`)
+  or leaves a thread running no longer changes the verdict: no result line is `refused` (exit 2,
+  "the scene ended the validation before a result", with the first 20 lines of the scene's output
+  quoted and marked as the scene's), a result followed by a hang is used, and the validator's own
+  100 s limit gives `refused` instead of the wrapper's silent exit 124. The result line is signed
+  with an HMAC keyed by the nonce, so bytes a scene thread writes into it make it `refused`; the
+  java executable in the image is execute-only, so that a scene cannot open the validator's
+  stdout through `/proc/<pid>/fd/1`; `run-sandboxed.sh` prints the validator's output only if it
+  is exactly one result document whose tag agrees with the exit status (else `refused`).
+  Known limitation, accepted for now: the scene's code runs in the worker's own process, so a
+  scene that reads its own process's memory (a heap dump through the management interface,
+  a few tens of lines) finds the nonce and can forge a verdict;
+  the container remains the boundary (`contracts/process-result.json`, `meaningOfOk`). A stronger
+  design (the worker in a second container) is pending the user's decision after
+  menger-scene-agent#58; menger#137 stays open until then. The
+  image's heap is split: 64 MB for the validator, 60 % of the container's memory for the worker
+  (was 75 % for one JVM).
+- The dimension ladder keeps its old pace (menger#160; decided by user 2026-11-15: "Keep the old pace."):
+  the ascent runs at 36/19 s per weight unit and the descent takes 36 s, whatever the breath depths,
+  so the cycle is derived from them (202.74 s for top 6 at the Deep depths, not a fixed 180 s that
+  squeezed every ascent segment by 14 %). The 3D breath is t = 3.789 to 41.684 s again; the
+  freeze frames of the integration and manual suites moved with it (same position in each segment).
+- The dimension ladder looks different (menger-toplevel#115, menger#160): the Kiara 4 Mid-Morning
+  sky, its sun as `Sun.fromEnvMap`, ACES tone mapping at exposure 1.0 and a plinth of albedo
+  0.28, under the physical image-based lighting of optix-jni 0.5.3. With `ibl` on, a matte
+  surface returns albedo * E / pi, there is no ambient fill (the ambient setting has no effect)
+  and no 0.7 blend factor, so IBL scenes change; a scene's tone mapping covers lit surfaces, not
+  only the background. References of the ladder and of the IBL scenes follow after review.
+- The dimension ladder's combined turn schedule, `examples.dsl.ladder.LadderTurns.combined`
+  (menger#193, menger#200; the default look takes it over in the next entry): yz swings once each
+  way to +-20 degrees in 3D (the axis precesses; it starts and ends upright, at rest), turns one
+  full turn in 4D and rests, upright again; the planes between the new axis and x, y, z turn one
+  more eased full turn, in the 5D breath and, for 6D, from the fold into 6D to the end of its
+  breath (35.6 degrees/s at most, decided by user 2026-11-28 on menger#200: "Spread over fold +
+  breath"); xz turns as the turntable throughout, the descent included. Every angle and every
+  angular velocity is continuous at the folds, the descent start and the loop's seam.
+- The dimension ladder's default look turns by that schedule (menger#193, menger#200): the object
+  stays upright except for the swing in 3D and the yz turn in 4D, and turns one more full turn of
+  the 5D and 6D axes' planes. The stage rests the object higher for it, the stored depths for tops
+  4 to 8 being recomputed (top 6: 1.33819 to 1.35214, 0.0140 higher). The ladder's references of
+  the integration and manual suites change and are reviewed by the user.
+- The dimension ladder's environment map is the 8K Kiara 4 Mid-Morning
+  (`assets/hdri/kiara_4_mid-morning_8k.hdr`, SHA-256 pinned in `PROVENANCE.yaml`), its key light
+  still the sun measured from that map (menger#173, decided by user 2026-11-21: "8k/1080p").
+  Fetch it with `scripts/fetch-kiara-hdri.sh 8k kiara_4_mid-morning`; the ladder's frames of
+  `scripts/integration-tests.sh` and `scripts/manual-test.sh` look for it there (they skip when
+  it is missing, as before for the 4K map).
+- The dimension ladder's default look is session 2's (menger#169, menger#171, menger#172): the
+  metal is steel (colour 0.62, 0.64, 0.67, roughness 0.25), the glass the dispersive one
+  (`Material.GlassDispersive`), the cross-fade of metal and film keeps the film's alpha until the
+  last tenth (`Look.opaqueLate`), a warm bounce light (8% of the sun's irradiance at the object,
+  `Stage.bounceLight`) and a sky of strength 1.5 fill the shadows, and the breath still mixes
+  metal and glass linearly. The steel warms towards gold (1.00, 0.86, 0.57) by the `Tint`
+  schedule `Tint.deepens` at strength 0.5 (decided by user 2026-11-29: "1. deepens 2. 0.5"):
+  one eased step per dimension reached on the ascent, held through the descent and the opening
+  cube, fading during the 3D breath's inhale, so the loop is seamless; the top dimension's
+  breath is gold glass. `Look` carries the tint (`tint`, the cold `metal` stays what it was) and
+  the top breath's glass (`summitGlass`); `Look.at` gives the materials at a moment.
+  `DimensionLadder.tint` is gone. The ladder's references of the integration and manual suites
+  change and are reviewed by the user.
+- n-sponge level limits come from a tighter bound of the faces (3, 2, 2, 1, 1 for 4D to 8D); the
+  cost check no longer builds meshes (menger#183).
+- `ConeSceneBuilder` and the new `CylinderSceneBuilder` share `AxialPrimitiveSceneBuilder`: the
+  placement by two axis end points and a radius, derived from `pos`, `size` and `rotation` when
+  absent. Cones render as before.
+- Internal, no render change: `menger.objects` rotates, projects and meshes in N = 3..8
+  dimensions (`Rotation[N]` in any plane, `PerspectiveChain[N]`, `Mesh[N]` / `Polygon[N, V]`;
+  `Mesh4D` and `Face4D[V]` remain as aliases for N = 4). The unused `Rotation` factory taking
+  `RotationProjectionParameters` (its z rotation scaled x instead of rotating) and
+  `RotationProjectionParameters.rotation` are removed (lene/menger#162).
+- The corpus example `CausticsMeshValidation` stands alone (lene/menger#149): it carried the
+  canonical caustics scene by reference to `CausticsCanonical` in another file, so a scene written
+  after it did not compile ("Not found: CausticsCanonical"). The scene is written out in the file,
+  and `CorpusExporterSuite` compiles every corpus example through `SceneCompiler` on its own.
+  No render change.
+- The dimension ladder is `examples.dsl.ladder.DimensionLadder` and no longer part of the agent
+  corpus (40 scenes); `sceneAt` takes a `Look` (menger#184). Load it by name, not by file path.
+  It renders as before.
+
+### Fixed
+
+- The contained render window's life-cycle events reach the scene agent again (lene/menger#78,
+  lene/menger-scene-agent#64). With the scene directory read-only, the window could no longer write
+  `<scene file>.events.jsonl`, and `up`, `first_frame`, `reloaded` and the rest were lost silently.
+  A window started with `MENGER_WINDOW_EVENTS_STDOUT=1` (new environment variable of the app; the
+  launcher sets it) prints each event as `menger-window-event <JSON>` on stdout, and
+  `run-render-window.sh` writes those lines, without the marker, to the host's events file as they
+  arrive and passes every other line on. The file is bounded by the stdout cap
+  (`MENGER_OUTPUT_LIMIT_BYTES`, 16 MiB). Without the variable, the window writes the file as before.
+  `contracts/process-result.json` describes the transport (additive).
+
+- A DSL `LSystem` builds and is priced by its own axiom and rules (lene/menger#214). Its
+  `toObjectSpec` kept only the iteration count, so the build and the scene budget used the tree
+  preset whatever the scene said, so a DSL `LSystem` of another preset (`LSystem.preset("bush")`)
+  was built and priced as a tree. It now renders as itself. Its angle and seed are carried too.
+  No shipped scene, example or integration test uses a DSL `LSystem`; the command line's
+  `type=lsystem` takes the same path as before.
+
+- A window no longer freezes on a cold start (lene/menger#146). The OptiX shaders (34-40 s on an
+  empty cache) were compiled by the first frame, on the window's GL thread, so the desktop showed
+  "not responding" and its dialog took the keyboard and mouse. They now compile before the window
+  opens, including the 4D types' module and the denoiser, and the terminal says so when that takes
+  more than a few seconds ("compiling the OptiX shaders (about 35 s on a cold cache)..."). A warm
+  cache prints nothing. Headless runs are unchanged. With OptiX's cache disabled or unwritable the
+  compile is paid twice, before the window and in it.
+
+- `sponge-recursive-ias` no longer draws the walls where two cubes touch (lene/menger#210, AD-39).
+  It drew every face of its 20^level cubes, so face-adjacent cubes gave coincident faces (48 /
+  1,344 / 29,952 at levels 1 / 2 / 3) that showed as pale line grids in glass. It now draws
+  exactly the faces of the mesh sponge (72 / 1,056 / 18,048 at levels 1 / 2 / 3, none touching),
+  still instanced: each level is built as variants keyed by the set of hidden sides of a cube
+  (1 variant at the root, 11 below it, 42 at every level from there), as one nested instance
+  (optix-jni 0.5.10 `addNestedInstance`). The faces of a fractional level's hole caps are now
+  those of the faces the coarse level shows. The change is visible in glass; references of scenes
+  that draw `RecursiveIAS` change with it.
+
+- Caustics under a glass sponge match pbrt-v4 (lene/menger#150; needs the optix-jni release that
+  carries the fix, the pin follows it). A level-2 glass sponge under `--light directional:0.3,-1,0.6`
+  returned 0.81 (inside its shadow) and 0.86 (over the whole floor) of the light it blocks, against
+  pbrt's 0.39 and 0.57, because the direct light passed through the glass and the photons carried
+  it again, while the photons themselves were a third of what they stand for. Now 0.38 and 0.53.
+  Every scene with `--caustics` changes: the caustic is about 2.2 times brighter and the shadow
+  under refractive glass is opaque (11 of the 27 caustics integration scenarios move pixels, the
+  references follow after review). `scripts/caustics-validation/compare-sponge-caustics.sh`
+  reproduces the comparison, and the caustics ladder gains a directional-light rung.
+
+- A `tesseract-sponge` and the other projected meshes build their triangles in one pass, and a
+  fractional `sponge` joins its two levels in one pass, instead of through `TriangleMeshData.merge`
+  (lene/menger#203, which copied the index array once per face and boxed every vertex float): a
+  level-3 `tesseract-sponge` through `MeshFactory.create` builds in 4 s instead of 14.5 minutes
+  and in 720 MiB of heap instead of 1,584 MiB, and the `sponge` at level 4.5 builds in 3,056 MiB
+  where it ran out of memory at 8 GiB. The meshes are bit for bit the same. menger-common's
+  `merge` gets the same fix at its next release.
+
+- A `menger4d` at level 11 to 14, which the DSL accepts (`ResourceLimits.ifs4dMaxLevel`), no
+  longer loses subtrees (lene/menger#206). Its shader walks the sponge depth-first with a fixed
+  stack of 512 entries, and the 48 generators need `level * 47 + 1` of them: 518 at level 11, 659 at
+  level 14. When a node's children did not fit, the push was skipped without a trace and its whole
+  subtree vanished. The three 4D shaders now size their stack from the level ceiling and the
+  generator count (`IFS4D_STACK_CAPACITY`, checked by a `static_assert`; the ceiling is
+  `Ifs4dLevels.Max`, equal to `IFS4D_MAX_LEVEL` in `MengerGeometryData.h`, which a test keeps in
+  step), no push is skipped any more, and `MengerRenderer` refuses a level above the ceiling
+  instead of rendering it truncated. The `sierpinski4d` and `hexadecachoron4d` stacks held their
+  worst case (57 and 99 entries, of 128 and 200) and shrink to it.
+- A material whose IOR crosses the refractive switch (1.05) no longer pops (lene/optix-jni#137;
+  menger only, no optix-jni release needed). A breath from metal into glass jumped there: the
+  shader takes the refraction path and the sponge goes from fading its hole caps in one render to
+  two whole levels mixed by the renderer. Within a band of IOR round the switch (1.025 to 1.10)
+  an object is now drawn on both sides, its plain side and its refractive side, and the renderer
+  mixes the two renders by a smoothstep of the IOR (`LevelMixing.BlendFromIor`/`BlendToIor`).
+  `LevelMix` takes any number of alternatives per object (`alternativeWorlds`), leaves out one
+  that weighs less than a thousandth, and no longer refuses a mix with an empty level.
+  **Cost, and a budget cliff at the band's edge:** a fractional `sponge`, `tesseract-sponge` or
+  `n-sponge` in the band is three renders per accumulation frame (plain, lower, upper), where
+  just outside it it is one below the switch and two above; the renders of several objects
+  multiply, and its triangles are held twice. A scene that fits the render budget (128) outside
+  the band can be refused inside it: two such objects at accumulation 16 are 9 x 16 = 144 renders
+  against 64 outside. The decided ladder stays within the budgets in every frame
+  (`LadderBlendSuite`). A static whole-level sponge with an IOR between 1.05 and 1.10 now renders
+  as a mix of its plain and its refractive side too. Every other IOR, and every other object
+  type (`sponge-recursive-ias`, the instanced 4D fractals, non-sponges), renders as before and keeps
+  the sharp switch.
+
+### Known issues
+
+- With the pinned optix-jni 0.5.0 a cylinder does not receive shadows (it casts them). The fix is
+  in optix-jni (lene/menger#156) and arrives with the next optix-jni pin.
+
 ## [0.9.1] - 2026-10-31
 
 The 0.9.0 release was premature: use 0.9.1. It carries the Sprint 37 work, including several

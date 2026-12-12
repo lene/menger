@@ -18,7 +18,12 @@ class CorpusExporterSuite extends AnyFlatSpec with Matchers:
 
   /** Story 3's acceptance criterion, as a literal: the corpus carries exactly these many
     * example scenes. Update deliberately when a scene is added or removed. */
-  private val ExpectedSceneCount = 34  // + CubeToTesseract (usability review 2026-10, F124)
+  // + Plinth (menger#156), TesseractToPenteract (menger#162), HexeractTurning (menger#163),
+  // SunKeyLight (menger#158), PenteractFold (menger#164), PenteractSpongeBreath (menger#166),
+  // DimensionLadder (menger#160), then DimensionLadder moved to examples.dsl.ladder and left the
+  // corpus (menger#184), then NarrowFieldOfView (menger#201), then ColouredTesseract and
+  // ColouredPenteractSponge (menger#192)
+  private val ExpectedSceneCount = 43
 
   private def freshTempPath(): String =
     val dir = Files.createTempDirectory("corpus-exporter-suite")
@@ -49,7 +54,7 @@ class CorpusExporterSuite extends AnyFlatSpec with Matchers:
 
     corpus.schemaVersion should not be empty
     corpus.scalaVersion shouldBe "3.8.3"
-    corpus.optixJniVersion shouldBe "0.5.0"
+    corpus.optixJniVersion shouldBe "0.5.12"
     corpus.minDriverVersion shouldBe "580.65"
 
   it should "report a clear, non-empty error and not throw on an unwritable path" in:
@@ -115,6 +120,21 @@ class CorpusExporterSuite extends AnyFlatSpec with Matchers:
     val crossImports = corpus.scenes.filter(_.source.linesIterator.exists(
       _.trim.startsWith("import examples.")))
     crossImports.map(_.name) shouldBe empty
+
+  // menger#149: the agent is shown every corpus example in every prompt and imitates it, so each
+  // must compile by itself through the same restricted classpath a generated scene gets.
+  // CausticsMeshValidation used to need CausticsCanonical from another file ("Not found").
+  // menger#135: and each stays inside the scene vocabulary, which the validator enforces on the
+  // typed tree: the corpus is what the agent imitates.
+  it should "carry only scenes that compile on their own through SceneCompiler" in:
+    val corpus = corpusFor(freshTempPath())
+    val dir = Files.createTempDirectory("corpus-standalone")
+    val failures = corpus.scenes.flatMap: scene =>
+      val file = dir.resolve(scene.name + ".scala")
+      Files.writeString(file, scene.source)
+      menger.scene.SceneCompiler.compile(file.toFile, menger.scene.SceneVocabulary.Enforced)
+        .left.toOption.map(err => s"${scene.name}: $err")
+    failures shouldBe empty
 
   private def corpusFor(outputPath: String): CorpusExporter.CorpusManifest =
     CorpusExporter.run(Array(outputPath, TestSourceDir)) shouldBe Right(())

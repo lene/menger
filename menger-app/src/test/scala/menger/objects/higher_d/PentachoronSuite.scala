@@ -11,8 +11,8 @@ class PentachoronSuite extends AnyFlatSpec with Matchers with Polytope4DContract
   val expectedE           = 10
   val expectedF           = 10
   val expectedC           = 5
-  val expectedVertexNorm  = math.sqrt(0.8).toFloat   // 2/√5 · size/2 · 2 = √0.8
-  val expectedEdgeLength  = math.sqrt(2.0).toFloat   // √2 for size=1
+  val expectedVertexNorm  = 1.0f                      // circumradius = size (menger#66)
+  val expectedEdgeLength  = math.sqrt(2.5).toFloat    // edge = √(5/2) · size ≈ 1.581
   val expectedCellShape   = CellShapeContract.assertTetrahedron
 
   registerPolytopeTests()

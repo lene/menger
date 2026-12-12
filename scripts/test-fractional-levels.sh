@@ -32,9 +32,9 @@ echo "Test 5: Integer level 2.0 (next level)"
 sbt "run --headless --objects type=tesseract-sponge:level=2:color=#FF4444 --save-name fractional-level-2.0.png --timeout 5"
 echo ""
 
-# Test 6: TesseractSponge2 with fractional level
-echo "Test 6: TesseractSponge2 with fractional level 1.5"
-sbt "run --headless --objects type=tesseract-sponge-2:level=1.5:color=#44FF44 --save-name fractional-level-sponge2-1.5.png --timeout 5"
+# Test 6: a second TesseractSponge colour at fractional level 1.5
+echo "Test 6: TesseractSponge with fractional level 1.5, green"
+sbt "run --headless --objects type=tesseract-sponge:level=1.5:color=#44FF44 --save-name fractional-level-sponge-1.5-green.png --timeout 5"
 echo ""
 
 # Test 7: Multiple fractional levels in same scene

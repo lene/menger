@@ -4,6 +4,8 @@ import com.typesafe.scalalogging.Logger
 import menger.cli.converters.ConverterUtils
 import menger.common.Const
 import menger.config.AnimationSpecificationSequence
+import menger.dsl.Caustics
+import menger.dsl.ResourceLimits
 import menger.spec.ObjectSpec
 import org.rogach.scallop.ScallopConf
 import org.rogach.scallop.ScallopOption
@@ -13,7 +15,13 @@ trait CliValidation:
 
   private val validationLogger = Logger(getClass)
 
+  private val MinLoopFrames = 2
+  private val LoopRangeMessage =
+    s"--loop needs at least $MinLoopFrames frames and --end-t after --start-t"
+
   protected def timeout: ScallopOption[Float]
+  protected def width: ScallopOption[Int]
+  protected def height: ScallopOption[Int]
   protected def animate: ScallopOption[AnimationSpecificationSequence]
   protected def rotX: ScallopOption[Float]
   protected def rotY: ScallopOption[Float]
@@ -24,7 +32,6 @@ trait CliValidation:
   protected def fourDRotation: ScallopOption[String]
   protected def scene: ScallopOption[String]
   protected def objects: ScallopOption[List[ObjectSpec]]
-  protected def shadows: ScallopOption[Boolean]
   protected def light: ScallopOption[List[LightSpec]]
   protected def antialiasing: ScallopOption[Boolean]
   protected def aaMaxDepth: ScallopOption[Int]
@@ -36,6 +43,7 @@ trait CliValidation:
   protected def causticsIterations: ScallopOption[Int]
   protected def causticsRadius: ScallopOption[Float]
   protected def causticsAlpha: ScallopOption[Float]
+  protected def causticsIntensity: ScallopOption[Float]
   protected def headless: ScallopOption[Boolean]
   protected def saveName: ScallopOption[String]
   protected def freezeT: ScallopOption[Float]
@@ -43,6 +51,8 @@ trait CliValidation:
   protected def endT: ScallopOption[Float]
   protected def tFrames: ScallopOption[Int]
   protected def preview: ScallopOption[Boolean]
+  protected def playback: ScallopOption[String]
+  protected def loop: ScallopOption[Boolean]
   protected def video: ScallopOption[String]
   protected def videoQuality: ScallopOption[Int]
   protected def keepFrames: ScallopOption[Boolean]
@@ -50,6 +60,7 @@ trait CliValidation:
   protected def registerValidationRules(): Unit =
     validationLogger.debug("Registering CLI validation rules")
     registerProjectionValidations()
+    registerRenderCapValidations()
     registerAnimationValidations()
     registerOptiXValidations()
     registerAntialiasingValidations()
@@ -67,6 +78,43 @@ trait CliValidation:
       if rot4D.isDefined && (rotXW.isSupplied || rotYW.isSupplied || rotZW.isSupplied) then
         Left("--rotation-4d cannot be combined with --rot-x-w, --rot-y-w, or --rot-z-w")
       else Right(())
+    }
+
+  private def withinSideCap(name: String, value: Int, cap: Int): Either[String, Unit] =
+    if value < 1 then Left(s"--$name must be at least 1, got $value")
+    else if value > cap then Left(s"--$name must be at most $cap pixels (8K), got $value")
+    else Right(())
+
+  private def withinFrameCap(name: String, frames: Long): Either[String, Unit] =
+    if frames > ResourceLimits.renderMaxFrames then
+      Left(s"$name must be at most ${ResourceLimits.renderMaxFrames} frames, got $frames")
+    else Right(())
+
+  // The host X server of the render window is sized from --width/--height, and every frame is a
+  // file: a render has a size and a frame count the user decided it may have (menger#140).
+  private def registerRenderCapValidations(): Unit =
+    validateOpt(width) { w =>
+      w.fold(Right(()))(withinSideCap("width", _, ResourceLimits.renderMaxWidth))
+    }
+    validateOpt(height) { h =>
+      h.fold(Right(()))(withinSideCap("height", _, ResourceLimits.renderMaxHeight))
+    }
+    validateOpt(width, height) { (w, h) =>
+      val pixels = w.getOrElse(0).toLong * h.getOrElse(0)
+      if pixels > ResourceLimits.renderMaxPixels then
+        Left(s"--width x --height must be at most ${ResourceLimits.renderMaxPixels} pixels " +
+          s"(8K UHD, ${ResourceLimits.Uhd8kWidth} x ${ResourceLimits.Uhd8kHeight}), " +
+          s"got ${w.getOrElse(0)} x ${h.getOrElse(0)} = $pixels pixels")
+      else Right(())
+    }
+    validateOpt(tFrames) { n =>
+      n.fold(Right(()))(frames => withinFrameCap("--frames", frames.toLong))
+    }
+    validateOpt(animate) { spec =>
+      spec.fold(Right(())) { sequence =>
+        val total = sequence.parts.map(_.frames.getOrElse(0).toLong).sum
+        withinFrameCap("--animate's frames=N parts together", total)
+      }
     }
 
   private def registerAnimationValidations(): Unit =
@@ -125,6 +173,11 @@ trait CliValidation:
     requiresCausticsFlag("caustics-iterations", causticsIterations)
     requiresCausticsFlag("caustics-radius", causticsRadius)
     requiresCausticsFlag("caustics-alpha", causticsAlpha)
+    requiresCausticsFlag("caustics-intensity", causticsIntensity)
+    validateOpt(causticsIntensity) { intensity =>
+      intensity.filterNot(Caustics.isValidIntensity).fold(Right(()))(bad =>
+        Left(s"--caustics-intensity must be in (0, ${Caustics.MaxIntensity.toInt}], got $bad"))
+    }
 
   private def validateAnimationSpecification(
     spec: AnimationSpecificationSequence, spongeTypes: Set[String]
@@ -205,6 +258,33 @@ trait CliValidation:
         sn match
           case Some(name) if name.contains("%") => Right(())
           case _ => Left("--frames requires --save-name containing '%' for frame numbering (e.g., frame_%04d.png)")
+      else Right(())
+    }
+
+    // --loop restarts a playing animation window: the preview, or the every-frame playback
+    validateOpt(loop, preview, playback) { (lp, pv, pb) =>
+      val everyFrame = pb.contains(MengerCLIOptions.EveryFramePlayback)
+      if lp.contains(true) && !pv.contains(true) && !everyFrame then
+        Left("--loop requires --preview or --playback every-frame")
+      else Right(())
+    }
+
+    // A one-frame or empty-range preview would loop on a single frame: a strobe, not a playback
+    validateOpt(loop, preview, tFrames) { (lp, pv, fr) =>
+      if lp.contains(true) && pv.contains(true) && fr.exists(_ < MinLoopFrames) then
+        Left(LoopRangeMessage)
+      else Right(())
+    }
+    validateOpt(loop, preview, startT, endT) { (lp, pv, start, end) =>
+      val emptyRange = start.zip(end).exists((s, e) => e <= s)
+      if lp.contains(true) && pv.contains(true) && emptyRange then Left(LoopRangeMessage)
+      else Right(())
+    }
+
+    // there is no window to loop in
+    validateOpt(loop, headless) { (lp, h) =>
+      if lp.contains(true) && h.contains(true) then
+        Left("--loop plays in a window and cannot be combined with --headless")
       else Right(())
     }
 

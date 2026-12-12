@@ -3,17 +3,43 @@ package menger.dsl
 import scala.annotation.targetName
 
 import menger.objects.LSystemPresets
+import menger.spec.ColouringSpec
 import menger.spec.ConeGeometry
 import menger.spec.CurveData
+import menger.spec.CylinderGeometry
 import menger.spec.Degrees
+import menger.spec.LSystemCustom
 import menger.spec.ObjectRotation
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
 import menger.spec.ProceduralSpec
-import menger.spec.Projection4DSpec
+import menger.spec.ProjectionLike
+import menger.spec.ProjectionSpec
 import menger.spec.Radians
 import menger.spec.TextureMaps
 import menger.video.VideoTexture
+
+/** What a type may take as its `projection`. */
+private[dsl] object ProjectionRules:
+
+  def hasProjectionSpec(projection: Option[ProjectionLike]): Boolean =
+    projection.exists { case _: ProjectionSpec => true; case _ => false }
+
+  /** The IFS fractals are traced by a 4D shader on the GPU and have no mesh to project through
+    * a [[ProjectionSpec]]'s chain (menger#162). */
+  def requireProjection4D(typeName: String, projection: Option[ProjectionLike]): Unit =
+    require(
+      !hasProjectionSpec(projection),
+      s"$typeName takes a Projection4DSpec only: ProjectionSpec needs a mesh type " +
+        "(Tesseract, TesseractSponge or a regular polytope), not a GPU-traced IFS fractal"
+    )
+
+/** How a DSL [[Scale]] becomes the spec's scale. */
+private[dsl] object ScaleRules:
+
+  /** None for an identity scale, so that it renders and compares as no scale at all. */
+  def toSpec(scale: Option[Scale[?]]): Option[IndexedSeq[Float]] =
+    scale.flatMap(factors => ObjectSpec.nonIdentityScale(factors.toIndexedSeq))
 
 /** Base trait for all scene objects */
 sealed trait SceneObject:
@@ -35,11 +61,13 @@ sealed trait SceneObject:
   protected def baseObjectSpec(
     objectType: String,
     level: Option[Float] = None,
-    projection4D: Option[Projection4DSpec] = None,
+    projection: Option[ProjectionLike] = None,
     edgeRadius: Option[Float] = None,
     edgeMaterial: Option[menger.common.Material] = None,
     meshData: Option[menger.common.TriangleMeshData] = None,
-    curveData: Option[CurveData] = None
+    curveData: Option[CurveData] = None,
+    scale: Option[IndexedSeq[Float]] = None,
+    colouring: Option[ColouringSpec] = None
   ): ObjectSpec =
     ObjectSpec(
       objectType = objectType,
@@ -53,14 +81,16 @@ sealed trait SceneObject:
       material = material.map(_.toCoreMaterial),
       texture = texture,
       videoTexture = videoTexture,
-      projection4D = projection4D,
+      projection = projection,
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial,
       rotation = ObjectRotation(Radians(rotation.x), Radians(rotation.y), Radians(rotation.z)),
       procedural = ProceduralSpec(proceduralType, proceduralScale),
       textureMaps = TextureMaps(normalMap = normalMap, roughnessMap = roughnessMap),
       meshData = meshData,
-      curveData = curveData
+      curveData = curveData,
+      scale = scale,
+      colouring = colouring
     )
 
 /** Sphere object */
@@ -78,8 +108,8 @@ case class Sphere(
   proceduralScale: Float = 1.0f,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec("sphere")
 
@@ -114,8 +144,8 @@ case class Cube(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -157,8 +187,8 @@ case class Tetrahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -184,8 +214,8 @@ case class Octahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -211,8 +241,8 @@ case class Dodecahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -238,8 +268,8 @@ case class Icosahedron(
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
@@ -269,21 +299,55 @@ case class Cone(
   radius: Option[Float] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
-  require(radius.forall(_ > 0f), s"Radius must be positive, got ${radius.getOrElse(0f)}")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
+  radius.foreach(FieldConstraints.requireSharedFinite("Radius", FieldConstraints.Shared.radius, _))
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec("cone").copy(cone = ConeGeometry(
       apex.map(v => (v.x, v.y, v.z)), base.map(v => (v.x, v.y, v.z)), radius
     ))
 
+/** Capped cylinder. Without `p0`/`p1` it is centred on `pos`, `size` high along y (turned by
+  * `rotation`), with a radius of `size / 2`; `p0` and `p1`, given together, are the centres of
+  * its end caps in world coordinates and override `pos`, `size` and `rotation`. It is shaded
+  * opaque, so a transparent material renders opaque, and one with an IOR above 1.05 receives
+  * no caustic; it has no UV coordinates, so `texture`, `videoTexture`, `normalMap` and
+  * `roughnessMap` have no effect on it. */
+case class Cylinder(
+  pos: Vec3 = Vec3.Zero,
+  material: Option[Material] = None,
+  color: Option[Color] = None,
+  size: Float = 1.0f,
+  ior: Float = 1.0f,
+  texture: Option[String] = None,
+  videoTexture: Option[VideoTexture] = None,
+  normalMap: Option[String] = None,
+  roughnessMap: Option[String] = None,
+  proceduralType: Int = 0,
+  proceduralScale: Float = 1.0f,
+  p0: Option[Vec3] = None,
+  p1: Option[Vec3] = None,
+  radius: Option[Float] = None,
+  rotation: Vec3 = Vec3.Zero
+) extends SceneObject:
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
+  radius.foreach(FieldConstraints.requireSharedFinite("Radius", FieldConstraints.Shared.radius, _))
+  require(p0.isDefined == p1.isDefined, "p0 and p1 go together: give both or neither")
+  require((p0 ++ p1).forall(v => v.x.isFinite && v.y.isFinite && v.z.isFinite),
+    s"p0 and p1 must be finite, got p0 $p0, p1 $p1")
+  require(p0.isEmpty || p0 != p1, s"p0 and p1 must differ, both are ${p0.getOrElse(Vec3.Zero)}")
+
+  def toObjectSpec: ObjectSpec =
+    baseObjectSpec("cylinder").copy(cylinder = CylinderGeometry(
+      p0.map(v => (v.x, v.y, v.z)), p1.map(v => (v.x, v.y, v.z)), radius
+    ))
+
 
 /** Sponge type enumeration for DSL */
 enum SpongeType(val objectTypeName: String):
-  case VolumeFilling extends SpongeType("sponge-volume")
-  case SurfaceUnfolding extends SpongeType("sponge-surface")
-  case CubeSponge extends SpongeType("cube-sponge")
+  case Mesh extends SpongeType("sponge")
   case RecursiveIAS extends SpongeType("sponge-recursive-ias")
 
 /** Menger sponge fractal object */
@@ -306,8 +370,8 @@ case class Sponge(
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   ResourceLimits.levelLimitByObjectType.get(ObjectType.normalize(spongeType.objectTypeName)).foreach { limit =>
     require(level <= limit.max,
       s"${spongeType.objectTypeName} level $level exceeds hard maximum ${limit.max}")
@@ -315,7 +379,7 @@ case class Sponge(
   require(
     (edgeRadius.isEmpty && edgeMaterial.isEmpty) ||
       ObjectSpec.Edge3DTypes.contains(ObjectType.normalize(spongeType.objectTypeName)),
-    "edge tubes (edgeRadius, edgeMaterial) exist on VolumeFilling and SurfaceUnfolding " +
+    "edge tubes (edgeRadius, edgeMaterial) exist on Mesh " +
       s"sponges, not on $spongeType (menger#132)"
   )
 
@@ -359,15 +423,10 @@ object Sponge:
 
 
 // Export SpongeType values for convenient imports
-export SpongeType.{VolumeFilling, SurfaceUnfolding, CubeSponge, RecursiveIAS}
+export SpongeType.{Mesh, RecursiveIAS}
 
 
-/** Tesseract sponge type enumeration for DSL */
-enum TesseractSpongeType(val objectTypeName: String):
-  case VolumeRemoving extends TesseractSpongeType("tesseract-sponge-volume")
-  case SurfaceSubdividing extends TesseractSpongeType("tesseract-sponge-surface")
-
-/** Tesseract (4D hypercube) object */
+/** Tesseract (4D hypercube) object; `size` is its circumradius (its edge length too). */
 case class Tesseract(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -380,20 +439,24 @@ case class Tesseract(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
       "tesseract",
-      projection4D = projection,
+      projection = projection,
       edgeRadius = edgeRadius,
-      edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+      edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
     )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -411,13 +474,134 @@ object Tesseract:
   def apply(pos: Vec3, material: Material, size: Float): Tesseract =
     Tesseract(pos, Some(material), size = size)
 
+/** The hypercube of `dimension` 4..8 (4: tesseract, 5: penteract, 6: hexeract, ...): 2^N
+  * vertices, N * 2^(N-1) edges, C(N,2) * 2^(N-2) square faces. Drawn on the CPU through
+  * `projection`, which lifts it into dimension D >= N (`ProjectionSpec(dimension)` when absent)
+  * (menger#163). */
+case class Hypercube(
+  dimension: Int,
+  pos: Vec3 = Vec3.Zero,
+  material: Option[Material] = None,
+  color: Option[Color] = None,
+  size: Float = 1.0f,
+  ior: Float = 1.0f,
+  texture: Option[String] = None,
+  videoTexture: Option[VideoTexture] = None,
+  normalMap: Option[String] = None,
+  roughnessMap: Option[String] = None,
+  proceduralType: Int = 0,
+  proceduralScale: Float = 1.0f,
+  projection: Option[ProjectionSpec] = None,
+  edgeRadius: Option[Float] = None,
+  edgeMaterial: Option[Material] = None,
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[?]] = None,
+  colouring: Option[Colouring] = None
+) extends SceneObject:
+  FieldConstraints.check("Hypercube", "dimension", dimension)
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
+  scale.foreach { factors =>
+    require(
+      factors.dimension == dimension,
+      s"a $dimension-cube needs a Scale of $dimension factors, got ${factors.dimension}"
+    )
+  }
+  projection.foreach { view =>
+    require(
+      view.dimension >= dimension,
+      s"a $dimension-cube needs a projection of dimension $dimension or more, " +
+        s"got ProjectionSpec(dimension = ${view.dimension})"
+    )
+  }
+
+  def toObjectSpec: ObjectSpec =
+    baseObjectSpec(
+      "n-cube",
+      projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
+      edgeRadius = edgeRadius,
+      edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
+    ).copy(dimension = Some(dimension))
+
+  override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
+
+/** The Menger sponge of `dimension` 4..8 (menger#166): it keeps the sub-cubes of each 3-split
+  * that have at most `maxCentreCoordinates` (k) coordinates in the middle third (1: rule A, N-2:
+  * rule B), and draws the squares where its boundary bends. Level 0 is the n-cube. Drawn on the CPU
+  * through `projection` (`ProjectionSpec(dimension)` when absent) and re-projected every frame;
+  * a fractional level fades the new holes in. The constructor rejects a level above
+  * `ResourceLimits.ndSpongeLevel` for the dimension, an upper limit from a cheap bound; whether
+  * a scene fits the triangle budget is decided when it loads (`SceneCost`). No edge tubes. */
+case class HypercubeSponge(
+  dimension: Int,
+  level: Float,
+  maxCentreCoordinates: Int = 1,
+  pos: Vec3 = Vec3.Zero,
+  material: Option[Material] = None,
+  color: Option[Color] = None,
+  size: Float = 1.0f,
+  ior: Float = 1.0f,
+  texture: Option[String] = None,
+  videoTexture: Option[VideoTexture] = None,
+  normalMap: Option[String] = None,
+  roughnessMap: Option[String] = None,
+  proceduralType: Int = 0,
+  proceduralScale: Float = 1.0f,
+  projection: Option[ProjectionSpec] = None,
+  scale: Option[Scale[?]] = None,
+  rotation: Vec3 = Vec3.Zero,
+  colouring: Option[Colouring] = None
+) extends SceneObject:
+  FieldConstraints.check("HypercubeSponge", "dimension", dimension)
+  require(
+    maxCentreCoordinates >= 1 && maxCentreCoordinates <= dimension - 1,
+    s"maxCentreCoordinates must be in the range 1..${dimension - 1} for dimension $dimension, " +
+      s"got $maxCentreCoordinates"
+  )
+  require(level >= 0f, s"Level must be non-negative, got $level")
+  private val levelLimit = ResourceLimits.ndSpongeLevel(dimension)
+  require(
+    level <= levelLimit.max,
+    s"HypercubeSponge level $level exceeds the maximum ${levelLimit.max} for dimension " +
+      s"$dimension (an upper limit from the scene's triangle budget; " +
+      "a scene is checked against the budget when it loads)"
+  )
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
+  scale.foreach { factors =>
+    require(
+      factors.dimension == dimension,
+      s"a $dimension-dimensional sponge needs a Scale of $dimension factors, " +
+        s"got ${factors.dimension}"
+    )
+  }
+  projection.foreach { view =>
+    require(
+      view.dimension >= dimension,
+      s"a $dimension-dimensional sponge needs a projection of dimension $dimension or more, " +
+        s"got ProjectionSpec(dimension = ${view.dimension})"
+    )
+  }
+
+  def toObjectSpec: ObjectSpec =
+    baseObjectSpec(
+      ObjectType.NSponge,
+      level = Some(level),
+      projection = Some(projection.getOrElse(ProjectionSpec(dimension))),
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
+    ).copy(dimension = Some(dimension), maxCentreCoordinates = Some(maxCentreCoordinates))
+
 // The other regular 4D polytopes, with the same fields and 4D handling as Tesseract. The
 // renderer supported them all along, but only the CLI could create them -- a DSL scene (and so
 // the scene agent) could not (usability review 2026-09, F17). Deliberately separate case
 // classes: an intermediate trait would hide them from the manifest's Mirror-derived object
 // list.
 
-/** Pentachoron (5-cell, {3,3,3}): 5 tetrahedral cells, the 4D simplex. */
+/** Pentachoron (5-cell, {3,3,3}): 5 tetrahedral cells, the 4D simplex. `size` is its circumradius;
+  * its edge length is about 1.581 * size. */
 case class Pentachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -430,22 +614,27 @@ case class Pentachoron(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
-    "pentachoron", projection4D = projection, edgeRadius = edgeRadius,
-    edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+    "pentachoron", projection = projection, edgeRadius = edgeRadius,
+    edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Hexadecachoron (16-cell, {3,3,4}): 16 tetrahedral cells, the 4D cross-polytope. */
+/** Hexadecachoron (16-cell, {3,3,4}): 16 tetrahedral cells, the 4D cross-polytope. `size` is its
+  * circumradius; its edge length is about 1.414 * size. */
 case class Hexadecachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -458,22 +647,27 @@ case class Hexadecachoron(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
-    "16-cell", projection4D = projection, edgeRadius = edgeRadius,
-    edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+    "16-cell", projection = projection, edgeRadius = edgeRadius,
+    edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Icositetrachoron (24-cell, {3,4,3}): 24 octahedral cells, self-dual. */
+/** Icositetrachoron (24-cell, {3,4,3}): 24 octahedral cells, self-dual. `size` is its circumradius
+  * (and its edge length). */
 case class Icositetrachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -486,22 +680,27 @@ case class Icositetrachoron(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
-    "24-cell", projection4D = projection, edgeRadius = edgeRadius,
-    edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+    "24-cell", projection = projection, edgeRadius = edgeRadius,
+    edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Hexacosichoron (600-cell, {3,3,5}): 600 tetrahedral cells. */
+/** Hexacosichoron (600-cell, {3,3,5}): 600 tetrahedral cells. `size` is its circumradius; its edge
+  * length is about 0.618 * size. */
 case class Hexacosichoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -514,22 +713,27 @@ case class Hexacosichoron(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
-    "600-cell", projection4D = projection, edgeRadius = edgeRadius,
-    edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+    "600-cell", projection = projection, edgeRadius = edgeRadius,
+    edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
-/** Hecatonicosachoron (120-cell, {5,3,3}): 120 dodecahedral cells. */
+/** Hecatonicosachoron (120-cell, {5,3,3}): 120 dodecahedral cells. `size` is its circumradius; its
+  * edge length is about 0.270 * size. */
 case class Hecatonicosachoron(
   pos: Vec3 = Vec3.Zero,
   material: Option[Material] = None,
@@ -542,17 +746,21 @@ case class Hecatonicosachoron(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
 
   def toObjectSpec: ObjectSpec = baseObjectSpec(
-    "120-cell", projection4D = projection, edgeRadius = edgeRadius,
-    edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+    "120-cell", projection = projection, edgeRadius = edgeRadius,
+    edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+    scale = ScaleRules.toSpec(scale),
+    colouring = colouring.map(_.toSpec)
   )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
@@ -560,7 +768,6 @@ case class Hecatonicosachoron(
 
 /** Tesseract sponge fractal object (4D) */
 case class TesseractSponge(
-  spongeType: TesseractSpongeType,
   pos: Vec3 = Vec3.Zero,
   level: Float,
   material: Option[Material] = None,
@@ -573,63 +780,70 @@ case class TesseractSponge(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
-  rotation: Vec3 = Vec3.Zero
+  rotation: Vec3 = Vec3.Zero,
+  scale: Option[Scale[4]] = None,
+  colouring: Option[Colouring] = None
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
-  ResourceLimits.levelLimitByObjectType.get(ObjectType.normalize(spongeType.objectTypeName)).foreach { limit =>
-    require(level <= limit.max,
-      s"${spongeType.objectTypeName} level $level exceeds hard maximum ${limit.max}")
-  }
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
+  require(
+    level <= ResourceLimits.tesseractSpongeLevel.max,
+    s"${TesseractSponge.ObjectTypeName} level $level exceeds hard maximum " +
+      ResourceLimits.tesseractSpongeLevel.max
+  )
+  require(
+    level == level.floor || !ProjectionRules.hasProjectionSpec(projection),
+    ProjectionSpec.wholeLevelMessage(TesseractSponge.ObjectTypeName, level)
+  )
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
-      ObjectType.normalize(spongeType.objectTypeName),
+      TesseractSponge.ObjectTypeName,
       level = Some(level),
-      projection4D = projection,
+      projection = projection,
       edgeRadius = edgeRadius,
-      edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
+      edgeMaterial = edgeMaterial.map(_.toCoreMaterial),
+      scale = ScaleRules.toSpec(scale),
+      colouring = colouring.map(_.toSpec)
     )
 
   override def materialsToValidate: List[Material] = material.toList ++ edgeMaterial.toList
 
 object TesseractSponge:
-  // Type + level (at origin, no material)
-  def apply(spongeType: TesseractSpongeType, level: Float): TesseractSponge =
-    TesseractSponge(spongeType, Vec3.Zero, level)
+  private val ObjectTypeName = ObjectType.TesseractSponge
 
-  // Type + level + material (at origin)
-  @targetName("tesseractSpongeTypeLevelMat")
-  def apply(spongeType: TesseractSpongeType, level: Float, material: Material): TesseractSponge =
-    TesseractSponge(spongeType, Vec3.Zero, level, Some(material))
+  // Level (at origin, no material)
+  def apply(level: Float): TesseractSponge =
+    TesseractSponge(Vec3.Zero, level, None)
 
-  // Type + level + material + size (at origin)
-  @targetName("tesseractSpongeTypeLevelMatSize")
-  def apply(spongeType: TesseractSpongeType, level: Float, material: Material, size: Float): TesseractSponge =
-    TesseractSponge(spongeType, Vec3.Zero, level, Some(material), size = size)
+  // Level + material (at origin)
+  @targetName("tesseractSpongeLevelMat")
+  def apply(level: Float, material: Material): TesseractSponge =
+    TesseractSponge(Vec3.Zero, level, Some(material))
 
-  // Position + type + level
-  @targetName("tesseractSpongePosTypeLevel")
-  def apply(pos: Vec3, spongeType: TesseractSpongeType, level: Float): TesseractSponge =
-    TesseractSponge(spongeType, pos, level)
+  // Level + material + size (at origin)
+  @targetName("tesseractSpongeLevelMatSize")
+  def apply(level: Float, material: Material, size: Float): TesseractSponge =
+    TesseractSponge(Vec3.Zero, level, Some(material), size = size)
 
-  // Position + type + level + material
-  @targetName("tesseractSpongePosTypeLevelMat")
-  def apply(pos: Vec3, spongeType: TesseractSpongeType, level: Float, material: Material): TesseractSponge =
-    TesseractSponge(spongeType, pos, level, Some(material))
+  // Position + level
+  @targetName("tesseractSpongePosLevel")
+  def apply(pos: Vec3, level: Float): TesseractSponge =
+    TesseractSponge(pos, level, None)
 
-  // Position + type + level + material + size
-  @targetName("tesseractSpongePosTypeLevelMatSize")
-  def apply(pos: Vec3, spongeType: TesseractSpongeType, level: Float, material: Material, size: Float): TesseractSponge =
-    TesseractSponge(spongeType, pos, level, Some(material), size = size)
+  // Position + level + material
+  @targetName("tesseractSpongePosLevelMat")
+  def apply(pos: Vec3, level: Float, material: Material): TesseractSponge =
+    TesseractSponge(pos, level, Some(material))
 
-
-// Export TesseractSpongeType values for convenient imports
-export TesseractSpongeType.{VolumeRemoving, SurfaceSubdividing}
+  // Position + level + material + size
+  @targetName("tesseractSpongePosLevelMatSize")
+  def apply(pos: Vec3, level: Float, material: Material, size: Float): TesseractSponge =
+    TesseractSponge(pos, level, Some(material), size = size)
 
 /** 4D Sierpinski gasket of the pentachoron (5-cell), an IFS fractal; was `Sierpinski4D`. */
 case class PentachoronGasket(
@@ -645,7 +859,7 @@ case class PentachoronGasket(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
@@ -654,13 +868,14 @@ case class PentachoronGasket(
   // The manifest already advertised this ceiling; the constructor did not enforce it (review
   // 2026-10-14, menger#106).
   FieldConstraints.check("PentachoronGasket", "level", level)
-  require(size > 0f, s"Size must be positive, got $size")
+  ProjectionRules.requireProjection4D("PentachoronGasket", projection)
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
       "sierpinski4d",
       level = Some(level),
-      projection4D = projection,
+      projection = projection,
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
     )
@@ -693,20 +908,21 @@ case class Menger4D(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
   FieldConstraints.check("Menger4D", "level", level)
-  require(size > 0f, s"Size must be positive, got $size")
+  ProjectionRules.requireProjection4D("Menger4D", projection)
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
       "menger4d",
       level = Some(level),
-      projection4D = projection,
+      projection = projection,
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
     )
@@ -727,20 +943,21 @@ case class HexadecachoronGasket(
   roughnessMap: Option[String] = None,
   proceduralType: Int = 0,
   proceduralScale: Float = 1.0f,
-  projection: Option[Projection4DSpec] = None,
+  projection: Option[ProjectionLike] = None,
   edgeRadius: Option[Float] = None,
   edgeMaterial: Option[Material] = None,
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   require(level >= 0f, s"Level must be non-negative, got $level")
   FieldConstraints.check("HexadecachoronGasket", "level", level)
-  require(size > 0f, s"Size must be positive, got $size")
+  ProjectionRules.requireProjection4D("HexadecachoronGasket", projection)
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
 
   def toObjectSpec: ObjectSpec =
     baseObjectSpec(
       "hexadecachoron4d",
       level = Some(level),
-      projection4D = projection,
+      projection = projection,
       edgeRadius = edgeRadius,
       edgeMaterial = edgeMaterial.map(_.toCoreMaterial)
     )
@@ -788,8 +1005,8 @@ case class ParametricSurface(
 ) extends SceneObject:
   FieldConstraints.check("ParametricSurface", "uSteps", uSteps)
   FieldConstraints.check("ParametricSurface", "vSteps", vSteps)
-  require(size > 0f, s"Size must be positive, got $size")
-  require(ior >= 0f, s"IOR must be non-negative, got $ior")
+  FieldConstraints.requireShared("Size", FieldConstraints.Shared.size, size)
+  FieldConstraints.requireShared("IOR", FieldConstraints.Shared.ior, ior)
   require(
     uSteps.toLong * vSteps.toLong <= ResourceLimits.parametricSurfaceMaxSamples,
     s"uSteps * vSteps ($uSteps x $vSteps = ${uSteps.toLong * vSteps.toLong}) exceeds hard " +
@@ -834,7 +1051,7 @@ case class Curve(
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   require(points.size >= 4, s"Curve requires at least 4 control points, got ${points.size}")
-  require(java.lang.Float.isFinite(radius) && radius > 0f, s"Curve radius must be finite and positive, got $radius")
+  FieldConstraints.requireSharedFinite("Curve radius", FieldConstraints.Shared.radius, radius)
   require(points.forall(p => java.lang.Float.isFinite(p.x) && java.lang.Float.isFinite(p.y) && java.lang.Float.isFinite(p.z)),
     "Curve control points must have finite coordinates (no NaN or Inf)")
   radii.foreach(r =>
@@ -921,7 +1138,7 @@ case class LSystem(
   rotation: Vec3 = Vec3.Zero
 ) extends SceneObject:
   FieldConstraints.check("LSystem", "iterations", iterations)
-  require(angleDegrees.value > 0, s"angle must be positive, got ${angleDegrees.value}")
+  FieldConstraints.requireSharedFinite("angle", FieldConstraints.Shared.angle, angleDegrees.value)
   require(segmentLength > 0, "segmentLength must be positive")
   require(initialWidth > 0, "initialWidth must be positive")
   require(rules.nonEmpty, "rules must not be empty")
@@ -931,6 +1148,10 @@ case class LSystem(
     baseObjectSpec("lsystem",
       level = Some(iterations.toFloat),
       curveData = None
+    ).copy(
+      lsystemAngle = Some(angleDegrees.value),
+      lsystemSeed = Some(seed),
+      lsystemCustom = Some(LSystemCustom(axiom, rules, segmentLength, initialWidth, widthDecay))
     )
 
 object LSystem:

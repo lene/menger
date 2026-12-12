@@ -12,11 +12,11 @@ class SceneConfigurator(
   cameraPos: Vector[3],
   cameraLookat: Vector[3],
   cameraUp: Vector[3],
-  lights: Array[Light] = Array.empty
+  lights: Array[Light] = Array.empty,
+  horizontalFov: Float = Const.Renderer.horizontalFov
 ) extends LazyLogging:
 
   def configureCamera(renderer: OptiXRenderer): Unit =
-    val horizontalFov = Const.Renderer.horizontalFov
     renderer.setCamera(cameraPos, cameraLookat, cameraUp, horizontalFovDegrees = horizontalFov)
     logger.debug(s"Configured camera: eye=(${cameraPos(0)},${cameraPos(1)},${cameraPos(2)}), lookAt=(${cameraLookat(0)},${cameraLookat(1)},${cameraLookat(2)}), up=(${cameraUp(0)},${cameraUp(1)},${cameraUp(2)}), horizontalFOV=$horizontalFov")
 

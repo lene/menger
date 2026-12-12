@@ -33,6 +33,13 @@ class VideoEncoderSuite extends AnyFlatSpec with Matchers:
     val args = VideoEncoder.buildArgs("frame_%04d.png", "out.mp4", fps = 24, quality = 12)
     args should contain("-y")
 
+  it should "limit the input to files and pipes, as a frame pattern is no URL" in:
+    val args = VideoEncoder.buildArgs("frame_%04d.png", "out.mp4", fps = 24, quality = 12)
+    val whitelist = args.indexOf("-protocol_whitelist")
+    whitelist should be >= 0
+    args(whitelist + 1) shouldBe "file,pipe"
+    whitelist should be < args.indexOf("-i")
+
   it should "pass the fps value correctly" in:
     val args = VideoEncoder.buildArgs("frame_%04d.png", "out.mkv", fps = 60, quality = 18)
     val framerateIdx = args.indexOf("-framerate")

@@ -2,8 +2,10 @@ package menger.engines
 
 import menger.common.CausticsConfig
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.SceneConfig
 import menger.config.TAnimationConfig
+import menger.engines.scene.TrackedMeshes
 import menger.spec.ObjectSpec
 import menger.spec.Projection4DSpec
 import menger.video.EnvMapVideo
@@ -42,27 +44,34 @@ class WithAnimationSuite extends AnyFlatSpec with Matchers:
   // --- GPU 4D projection animation fast-path eligibility helpers -----------
 
   private val tess0 = ObjectSpec(
-    "tesseract", projection4D = Some(Projection4DSpec(rotXW = 0f, rotYW = 0f, rotZW = 0f))
+    "tesseract", projection = Some(Projection4DSpec(rotXW = 0f, rotYW = 0f, rotZW = 0f))
   )
   private val tessRotated = ObjectSpec(
-    "tesseract", projection4D = Some(Projection4DSpec(rotXW = 30f, rotYW = 0f, rotZW = 0f))
+    "tesseract", projection = Some(Projection4DSpec(rotXW = 30f, rotYW = 0f, rotZW = 0f))
   )
   private val tessMoved = tess0.copy(x = 1f)
 
-  "is4DOnlyTriangleMeshScene" should "accept a tesseract-only scene" in:
-    WithAnimation.is4DOnlyTriangleMeshScene(List(tess0, tessRotated)) shouldBe true
+  // menger#191: the tracked build takes every triangle-mesh scene, not the 4D ones only.
+  "TrackedMeshes.isTrackable" should "accept a tesseract-only scene" in:
+    TrackedMeshes.isTrackable(List(tess0, tessRotated)) shouldBe true
 
-  it should "reject a scene containing a non-projected type" in:
+  it should "accept a scene of meshes of several types, and a mesh beside a sphere" in:
     val cube = ObjectSpec("cube")
-    WithAnimation.is4DOnlyTriangleMeshScene(List(tess0, cube)) shouldBe false
+    TrackedMeshes.isTrackable(List(tess0, cube)) shouldBe true
+    TrackedMeshes.isTrackable(List(cube, ObjectSpec("sphere"))) shouldBe true
 
-  it should "reject an empty scene" in:
-    WithAnimation.is4DOnlyTriangleMeshScene(List.empty) shouldBe false
+  it should "reject an empty scene, and one without a mesh" in:
+    TrackedMeshes.isTrackable(List.empty) shouldBe false
+    TrackedMeshes.isTrackable(List(ObjectSpec("sphere"))) shouldBe false
+
+  it should "reject a scene with a recursive-IAS sponge, which is nested instances" in:
+    val nested = ObjectSpec("sponge-recursive-ias", level = Some(2f))
+    TrackedMeshes.isTrackable(List(ObjectSpec("cube"), nested)) shouldBe false
 
   // Usability review 2026-10, session 4 (F97): the in-place mesh path has no edge tubes, so an
   // animated window showed none.
   it should "reject a scene with edge-rendered objects" in:
-    WithAnimation.is4DOnlyTriangleMeshScene(List(tess0.copy(edgeRadius = Some(0.02f)))) shouldBe false
+    TrackedMeshes.isTrackable(List(tess0.copy(edgeRadius = Some(0.02f)))) shouldBe false
 
   "specsDifferAtMostIn4DProjection" should "be true when only projection4D differs" in:
     WithAnimation.specsDifferAtMostIn4DProjection(List(tess0), List(tessRotated)) shouldBe true
@@ -152,5 +161,5 @@ class WithAnimationSuite extends AnyFlatSpec with Matchers:
       scene = SceneConfig.Default,
       camera = CameraConfig.Default,
       lights = List.empty,
-      caustics = CausticsConfig()
+      caustics = CausticsSettings(CausticsConfig())
     )

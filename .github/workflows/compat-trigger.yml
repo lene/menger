@@ -1,0 +1,57 @@
+name: Compat on library sprint branches
+
+# A push to a sprint branch starts menger-toplevel's compat.yml in sprint mode, but only when
+# menger-common or optix-jni has the same branch with code changes against its main
+# (menger-toplevel#108; decided by user 2026-12-09: "Only with a lib branch"). Without such a branch menger builds against its
+# released pins, which its own gate already checks, so the GPU run would only repeat it.
+#
+# One-time setup: a GitHub Actions secret TOPLEVEL_DISPATCH_TOKEN, a fine-grained token with
+# "Actions: read and write" on lene/menger-toplevel only. Until it is set this job no-ops with a
+# warning (it never fails the push).
+
+on:
+  push:
+    branches: ['feat/sprint-*']
+
+permissions:
+  contents: read
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch compat if a library has this sprint branch ahead of its main
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.TOPLEVEL_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          libs=""
+          for lib in menger-common optix-jni; do
+            dir="$RUNNER_TEMP/$lib"
+            git clone --quiet --filter=blob:none --no-checkout "https://github.com/lene/$lib.git" "$dir"
+            # Only a change to what the library ships counts; shared rules, docs and hook scripts
+            # land on every sprint branch and change nothing menger links against.
+            if git -C "$dir" show-ref --verify --quiet "refs/remotes/origin/$BRANCH" \
+               && ! git -C "$dir" diff --quiet "origin/main...origin/$BRANCH" -- src build.sbt project; then
+              libs="$libs $lib"
+            fi
+          done
+          if [ -z "$libs" ]; then
+            echo "No library has $BRANCH with code changes against its main: menger builds against its released pins, no compat run."
+            exit 0
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::$BRANCH ahead of main in:$libs, but TOPLEVEL_DISPATCH_TOKEN is not set: compat not started."
+            exit 0
+          fi
+          # The workflow file from the workspace's own sprint branch if it has one, else main.
+          ref=main
+          if git ls-remote --exit-code --heads https://github.com/lene/menger-toplevel.git "$BRANCH" >/dev/null; then
+            ref="$BRANCH"
+          fi
+          gh workflow run compat.yml --repo lene/menger-toplevel --ref "$ref" \
+            -f mode=sprint -f sprint_branch="$BRANCH" -f menger_ref="$SHA"
+          echo "compat started on menger-toplevel@$ref for menger@$SHA, built from $BRANCH:$libs"

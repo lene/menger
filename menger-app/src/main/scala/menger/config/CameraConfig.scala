@@ -1,5 +1,6 @@
 package menger.config
 
+import menger.common.Const
 import menger.common.Vector
 
 /**
@@ -8,11 +9,13 @@ import menger.common.Vector
  * @param position camera eye position in world space
  * @param lookAt point the camera is looking at
  * @param up camera up vector (typically (0, 1, 0))
+ * @param horizontalFov horizontal field of view in degrees, whatever the image's aspect ratio
  */
 case class CameraConfig(
   position: Vector[3],
   lookAt: Vector[3],
-  up: Vector[3]
+  up: Vector[3],
+  horizontalFov: Float = Const.Renderer.horizontalFov
 )
 
 object CameraConfig:

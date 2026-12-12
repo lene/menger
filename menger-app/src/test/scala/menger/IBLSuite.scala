@@ -3,6 +3,7 @@ package menger
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import menger.common.CausticsConfig
+import menger.config.CausticsSettings
 import menger.dsl.{DenoiseMode, EnvMapVideo, IBL, RenderSettings, Scene, Sphere}
 import menger.engines.SceneConverter
 
@@ -51,7 +52,7 @@ class IBLSuite extends AnyFlatSpec with Matchers:
 
   // === SceneConverter ===
 
-  private val noCaustics = CausticsConfig()
+  private val noCaustics = CausticsSettings(CausticsConfig())
 
   "SceneConverter" should "produce iblEnabled=false when ibl is None" in:
     val configs = SceneConverter.convert(minimalScene, noCaustics)

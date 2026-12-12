@@ -22,7 +22,6 @@ import menger.spec.ObjectSpec
  * Implementations:
  * - SphereSceneBuilder: Multiple sphere instances
  * - TriangleMeshSceneBuilder: Multiple triangle mesh instances with optional textures
- * - CubeSpongeSceneBuilder: Multiple cube-sponge fractals (each generates many instances)
  *
  * Usage:
  * {{{
@@ -80,7 +79,6 @@ trait SceneBuilder extends LazyLogging:
    * Compatibility rules vary by scene type:
    * - Spheres: All spheres are compatible
    * - Triangle meshes: Same geometry type + matching parameters (level, 4D params)
-   * - Cube sponges: All cube-sponges are compatible
    *
    * @param spec1 First object spec
    * @param spec2 Second object spec
@@ -92,7 +90,6 @@ trait SceneBuilder extends LazyLogging:
    * Calculates the total number of instances that will be created.
    *
    * For most types this is specs.length (1:1 mapping).
-   * For cube-sponge, each spec generates many instances (20^level).
    *
    * @param specs List of object specifications
    * @return Total instance count

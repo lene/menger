@@ -45,7 +45,9 @@ static __constant__ int menger4d_generator_abssum[48] = {
     3,3,3,3,3,3,3,3, 3,3,3,3,3,3,3,3,
     4,4,4,4,4,4,4,4, 4,4,4,4,4,4,4,4,
 };
-static __constant__ int menger4d_generator_count = 48;
+#define M4D_GENERATOR_COUNT 48
+static_assert(sizeof(menger4d_generators) / sizeof(menger4d_generators[0]) == M4D_GENERATOR_COUNT,
+              "M4D_GENERATOR_COUNT must match the generator table");
 
 // ---- 24 quad faces of a unit tesseract, split into 48 triangles ----
 // From Tesseract.scala faceIndices. Vertex ordering per header above.
@@ -192,6 +194,23 @@ __device__ inline bool ray_aabb_test(
     return t_enter <= t_exit && t_exit > ray_tmin && t_enter < ray_tmax;
 }
 
+// menger#217 / optix-jni#145: a ray carrying TERMINATE_ON_FIRST_HIT (optix-jni sets it on
+// occlusion rays only when every visible instance is opaque) needs *a* hit in [tmin, tmax],
+// not the nearest one. best_t starts at ray_tmax and only drops when a candidate is found,
+// so best_t < ray_tmax means a hit is in hand and the rest of the cell walk can be skipped.
+// Primary and transparent-occluder rays lack the flag and keep walking to the nearest hit.
+// Any-hit interplay: the IS reports one hit per call, so an any-hit that ignores it already
+// ends this call's candidates; stopping early adds no such loss.
+// hit_bias: the reported t is best_t + hit_bias. A first-found t in (tmax - bias, tmax) is
+// rejected after the bias, where the nearer candidate the walk would still find is accepted. So
+// only a program that reports without a bias (hit_bias == 0) may stop early. Today a bias is set
+// only for translucent instances, which never meet a flagged ray, but that invariant lives in
+// optix-jni and MengerRenderer, not here.
+__device__ inline bool first_hit_ray_can_stop(float best_t, float ray_tmax, float hit_bias) {
+    return hit_bias == 0.f && best_t < ray_tmax
+        && (optixGetRayFlags() & OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT);
+}
+
 // Möller–Trumbore ray-triangle intersection.
 // Returns t > 0 on hit, -1 on miss.
 // hit_normal: geometric normal flipped to face the incoming ray.
@@ -226,7 +245,13 @@ struct M4DEntry {
     int   depth;
 };
 
-#define M4D_MAX_STACK 512
+// Holds the deepest depth-first walk at the level ceiling: pushing a node's children can never
+// overrun, so no push is ever skipped (a skipped push dropped whole subtrees, lene/menger#206).
+#define M4D_MAX_STACK IFS4D_STACK_CAPACITY(M4D_GENERATOR_COUNT)
+// The worst case spelled out apart from the macro: the root's entry, and per level all children
+// pushed for the one entry popped.
+static_assert(M4D_MAX_STACK >= 1 + IFS4D_MAX_LEVEL * M4D_GENERATOR_COUNT - IFS4D_MAX_LEVEL,
+              "the menger4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 extern "C" __global__ void __intersection__menger4d() {
     const unsigned int instanceId = optixGetInstanceId();
@@ -255,6 +280,7 @@ extern "C" __global__ void __intersection__menger4d() {
     float3 best_normal = make_float3(0.f, 1.f, 0.f);
 
     while (top > 0) {
+        if (first_hit_ray_can_stop(best_t, ray_tmax, 0.f)) break;
         M4DEntry e = stack[--top];
 
         float3 bmin, bmax;
@@ -290,24 +316,22 @@ extern "C" __global__ void __intersection__menger4d() {
             }
         } else {
             // Push children, filtering by dist_threshold
-            if (top + menger4d_generator_count <= M4D_MAX_STACK) {
-                for (int g = 0; g < menger4d_generator_count; g++) {
-                    if (menger4d_generator_abssum[g] <= m.dist_threshold) continue;
-                    float gx = menger4d_generators[g][0];
-                    float gy = menger4d_generators[g][1];
-                    float gz = menger4d_generators[g][2];
-                    float gw = menger4d_generators[g][3];
-                    float ch = e.half / 3.f;
-                    float d  = ch * 2.f;  // step = child_size = 2 * child_half
-                    stack[top++] = {
-                        e.ox + gx * d,
-                        e.oy + gy * d,
-                        e.oz + gz * d,
-                        e.ow + gw * d,
-                        ch,
-                        e.depth + 1
-                    };
-                }
+            for (int g = 0; g < M4D_GENERATOR_COUNT; g++) {
+                if (menger4d_generator_abssum[g] <= m.dist_threshold) continue;
+                float gx = menger4d_generators[g][0];
+                float gy = menger4d_generators[g][1];
+                float gz = menger4d_generators[g][2];
+                float gw = menger4d_generators[g][3];
+                float ch = e.half / 3.f;
+                float d  = ch * 2.f;  // step = child_size = 2 * child_half
+                stack[top++] = {
+                    e.ox + gx * d,
+                    e.oy + gy * d,
+                    e.oz + gz * d,
+                    e.ow + gw * d,
+                    ch,
+                    e.depth + 1
+                };
             }
         }
     }

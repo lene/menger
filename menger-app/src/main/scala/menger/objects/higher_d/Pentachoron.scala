@@ -4,13 +4,16 @@ import menger.common.Vector
 
 /** Regular pentachoron (5-cell) — 4D simplex.
   * 5 vertices, 10 edges, 10 triangular faces (2D), 5 tetrahedral cells (3D).
-  * Decomposes into 20 triangular Face4D[3] faces for rendering. */
+  * Decomposes into 20 triangular Face4D[3] faces for rendering.
+  *
+  * `size` is the circumradius (menger#66): every vertex is at distance `size` from the origin,
+  * and the edge length is √(5/2)·size ≈ 1.581·size. */
 case class Pentachoron(size: Float = 1f) extends Mesh4D:
   type V = 3
 
   lazy val vertices: Seq[Vector[4]] =
-    val s = size * 0.5f
-    // Regular simplex coordinates (unit edge length, centered at origin)
+    // Regular simplex coordinates centered at the origin; their circumradius √3.2·s becomes `size`
+    val s = size / scala.math.sqrt(3.2).toFloat
     val r5 = scala.math.sqrt(0.2).toFloat * s     // √(1/5) — restores regular simplex
     val r0 = s                                     // 1
     Seq(

@@ -4,12 +4,14 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.common.Const
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 import menger.spec.Degrees
 
 class CameraSuite extends AnyFlatSpec with Matchers:
 
-  private val fallback = Caustics.Disabled.toCausticsConfig
+  private val fallback = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private def camConf(camera: Camera) =
     SceneConverter.convert(Scene(camera, Sphere(Material.Glass)), fallback).camera
 
@@ -92,5 +94,24 @@ class CameraSuite extends AnyFlatSpec with Matchers:
   "Camera.fov" should "default to None" in:
     Camera.Default.fov shouldBe None
 
-  it should "throw NotImplementedError when set" in:
-    a[NotImplementedError] should be thrownBy Camera(fov = Some(Degrees(60f)))
+  it should "be carried as the horizontal field of view of the converted camera" in:
+    camConf(Camera(fov = Some(Degrees(35f)))).horizontalFov shouldBe 35f
+
+  it should "give the renderer's default 45 degrees when None" in:
+    camConf(Camera.Default).horizontalFov shouldBe Const.Renderer.horizontalFov
+    Const.Renderer.horizontalFov shouldBe 45f
+
+  it should "accept the ends of its range, 1 to 179 degrees" in:
+    noException should be thrownBy Camera(fov = Some(Degrees(1f)))
+    noException should be thrownBy Camera(fov = Some(Degrees(179f)))
+
+  it should "reject an angle outside 1-179, naming the field, the range and the value" in:
+    val tooWide = the[IllegalArgumentException] thrownBy Camera(fov = Some(Degrees(180f)))
+    tooWide.getMessage should (include("fov") and include("1-179") and include("180"))
+    an[IllegalArgumentException] should be thrownBy Camera(fov = Some(Degrees(0f)))
+    an[IllegalArgumentException] should be thrownBy Camera(fov = Some(Degrees(-45f)))
+    an[IllegalArgumentException] should be thrownBy Camera(fov = Some(Degrees(Float.NaN)))
+
+  it should "be a declared bound of the manifest" in:
+    FieldConstraints.fields(("Camera", "fov")).admits(45d) shouldBe true
+    FieldConstraints.fields(("Camera", "fov")).admits(180d) shouldBe false

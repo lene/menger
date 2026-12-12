@@ -44,6 +44,18 @@ object ArchitecturePhase2Spec:
         target.getName == "error" && target.getOwner.getFullName == "scala.sys.package$"
     noClasses().should().callMethodWhere(JavaCall.Predicates.target(sysError))
 
+  /** A reinitialize drops the renderer's caustics config and intensity together, and every
+    * restore point sets both through `CausticsSetup`; a direct call elsewhere is a restore that
+    * forgets one of them (menger#66). */
+  def causticsOnlyThroughSetupRule: ArchRule =
+    val setsCaustics =
+      new DescribedPredicate[AccessTarget.CodeUnitCallTarget]("setCausticsConfig or Intensity"):
+        override def test(target: AccessTarget.CodeUnitCallTarget): Boolean =
+          Set("setCausticsConfig", "setCausticsIntensity").contains(target.getName) &&
+            target.getOwner.getFullName == "io.github.lene.optix.OptiXRenderer"
+    noClasses().that().haveNameNotMatching("menger\\.engines\\.CausticsSetup.*")
+      .should().callMethodWhere(JavaCall.Predicates.target(setsCaustics))
+
   // The packages the architecture governs: ours. Everything else (java, scala, LibGDX, slf4j,
   // ...) is the business of the rules about those libraries (file IO, logging, mutable collections).
   private val governed = Seq("menger..", "io.github.lene.optix..")
@@ -115,6 +127,9 @@ class ArchitecturePhase2Spec extends AnyFlatSpec with Matchers:
 
   "production code" should "raise failures through menger.failure.Fail, not sys.error" in:
     noSysErrorRule.check(allClasses)
+
+  "production code" should "set the renderer's caustics only through CausticsSetup" in:
+    causticsOnlyThroughSetupRule.check(allClasses)
 
   // Fixed: replaced haveOnlyFinalFields() with a Scala-aware var-setter check.
   // Scala val fields compile to non-final JVM fields; only var fields generate setter methods.
