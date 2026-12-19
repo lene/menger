@@ -58,7 +58,9 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
   private def clearsPlaying(frames: List[Frame], freeAfterFirst: Option[Long] = None): Int =
     val clears = AtomicInteger(0)
     // The device's free memory, once the first frame is built (what the first frame has to
-    // build is not the point), and no first render still to come to take memory.
+    // build is not the point), and no first render still to come to take memory. Where the
+    // test sets none, plenty: what the frames reuse does not depend on the machine's free
+    // memory, which other processes on the device lower (menger#219).
     val free = AtomicReference[Option[Long]](None)
     val wrapper = new OptiXRendererWrapper(ExecutionConfig().maxInstances):
       override protected def newRenderer: OptiXRenderer = new MengerRenderer:
@@ -77,7 +79,7 @@ class FrameReuseSuite extends AnyFlatSpec with Matchers:
       // A rebuild clears the scene first, and what it held is free then.
       override protected def freeGpuMemoryBytes: Option[Long] =
         free.get.map(f => if clears.get > 1 then PlentyFreeBytes else f)
-          .orElse(super.freeGpuMemoryBytes)
+          .orElse(Some(PlentyFreeBytes))
       override protected def firstRenderPending: Boolean =
         free.get.isEmpty && super.firstRenderPending
     try
