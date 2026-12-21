@@ -15,5 +15,21 @@
     "sponge-glass-L1.5": 1.9066,
     "recursive-ias-L3-glass": 1.6287,
     "edge-tubes-600cell": 1.5573
+  },
+  "NVIDIA GeForce RTX 4060 Laptop GPU": {
+    "glass-sphere": 0.7096,
+    "diamond-sphere": 1.1062,
+    "menger4d-L2": 1.1712,
+    "sierpinski4d-L2": 1.351,
+    "tesseract": 1.2109,
+    "curve": 1.0071,
+    "lsystem-tree-L3": 1.0277,
+    "sphere-IBL-accum": 1.543,
+    "caustics-glass": 1.2245,
+    "level-mix-1": 1.855,
+    "level-mix-2": 2.1401,
+    "sponge-glass-L1.5": 1.5442,
+    "recursive-ias-L3-glass": 1.2243,
+    "edge-tubes-600cell": 1.5921
   }
 }
