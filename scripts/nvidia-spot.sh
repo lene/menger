@@ -458,7 +458,7 @@ if [ "$TERMINATE" = true ]; then
 
   # Without the aws CLI nothing could be ended by id or checked: say so before anything is destroyed.
   if ! command -v "$AWS_CLI" > /dev/null 2>&1; then
-    echo -e "${RED}Error: the aws CLI ($AWS_CLI) was not found: the instance cannot be ended by id or checked. Nothing was destroyed.${NC}"
+    echo -e "${RED}Error: the aws CLI ($AWS_CLI) was not found: the instance cannot be ended by id or checked. Nothing was destroyed.${NC}" >&2
     exit 1
   fi
 
@@ -477,13 +477,13 @@ if [ "$TERMINATE" = true ]; then
       *InvalidInstanceID.NotFound*)
         # gone, but only if this is the region it was launched in
         if [ "$REGION_KNOWN" != true ]; then
-          echo -e "${RED}Error: $REGION does not know instance $INSTANCE_ID, and the region it was launched in is not known (give --region)${NC}"
+          echo -e "${RED}Error: $REGION does not know instance $INSTANCE_ID, and the region it was launched in is not known (give --region)${NC}" >&2
           exit 1
         fi
         ;;
       *)
-        echo -e "${RED}Error: instance $INSTANCE_ID is '$INSTANCE_STATE', not terminated${NC}"
-        echo "Run manually: $AWS_CLI ec2 terminate-instances --region $REGION --instance-ids $INSTANCE_ID"
+        echo -e "${RED}Error: instance $INSTANCE_ID is '$INSTANCE_STATE', not terminated${NC}" >&2
+        echo "Run manually: $AWS_CLI ec2 terminate-instances --region $REGION --instance-ids $INSTANCE_ID" >&2
         exit 1
         ;;
     esac
@@ -569,7 +569,7 @@ if [ "$TERRAFORM_DIR" != "$TERRAFORM_SOURCE_DIR" ]; then
   # Its output goes to the caller's log: a failed init said nothing about why (2026-12-04, three
   # launches of the second smoke test).
   if ! (cd "$TERRAFORM_DIR" && flock "$PLUGIN_CACHE_DIR/.init.lock" terraform init -input=false -no-color); then
-    echo -e "${RED}Error: Terraform initialization failed in $TERRAFORM_DIR${NC}"
+    echo -e "${RED}Error: Terraform initialization failed in $TERRAFORM_DIR${NC}" >&2
     exit 1
   fi
 fi
@@ -681,7 +681,7 @@ if ssh -o StrictHostKeyChecking=no ubuntu@$INSTANCE_IP 'grep -q "Initialization 
   if [ "$AUTO_TERMINATE" = "true" ]; then
     (cd "$TERRAFORM_DIR" && end_instance_by_id > /dev/null && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1) \
       && echo -e "${GREEN}✓ Instance terminated${NC}" \
-      || echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
+      || echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}" >&2
   fi
   exit 1
 fi
@@ -771,7 +771,7 @@ if [ -n "$COMMAND" ]; then
     if (cd "$TERRAFORM_DIR" && end_instance_by_id > /dev/null && terraform destroy -auto-approve -lock-timeout=300s > /dev/null 2>&1); then
       echo -e "${GREEN}✓ Instance terminated${NC}"
     else
-      echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}"
+      echo -e "${RED}Error: failed to terminate; run: cd $TERRAFORM_DIR && terraform destroy${NC}" >&2
       exit 1
     fi
   else

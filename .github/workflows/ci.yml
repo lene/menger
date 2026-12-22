@@ -340,7 +340,8 @@ jobs:
           ./scripts/runtime-budget.sh
 
   # SonarCloud analysis is handled by the SonarCloud GitHub App (automatic on PRs/pushes),
-  # so there is no sonar job here — it would double-run. Config lives in sonar-project.properties.
+  # so there is no sonar job here — it would double-run. Automatic analysis ignores
+  # sonar-project.properties: issue exclusions are set in the SonarCloud UI (lene/menger#221).
   # sonar-ratchet below only blocks on and ratchets against that app's posted check.
 
   sonar-ratchet:
