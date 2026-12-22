@@ -197,6 +197,54 @@ def test_clock():
            "a copy past its time limit stops", f"{listing} {skipped}")
 
 
+def link(name, target, kind):
+    def add(tar):
+        info = tarfile.TarInfo(name)
+        info.type, info.linkname = kind, target
+        tar.addfile(info)
+    return add
+
+
+def test_names_that_leave_the_directory():
+    """The Zip Slip cases (SonarCloud S6096 on menger PR #215): nothing lands outside."""
+    outside = tempfile.mkdtemp(dir=SCRATCH.name)
+    escapes = ["../escape-up", "a/../../escape-nested", os.path.join(outside, "escape-absolute")]
+    stream = archive([(name, b"x") for name in escapes] + [("fine", b"z")])
+    listing, files, skipped, destination = copy(stream)
+    parent = os.path.dirname(destination)
+    leaked = [name for name in ("escape-up", "escape-nested") if os.path.exists(
+        os.path.join(parent, name))] + os.listdir(outside)
+    report(files == 1 and listing == ["fine"] and not leaked and len(skipped) == 3 and
+           said(skipped, "leaves the directory") and said(skipped, "absolute"),
+           "a name with `..` or an absolute name is refused and nothing is written outside",
+           f"{listing} {skipped} leaked={leaked}")
+
+
+def test_links_in_the_archive():
+    outside = tempfile.mkdtemp(dir=SCRATCH.name)
+    stream = archive([link("sym", outside, tarfile.SYMTYPE), ("sym/through", b"x"),
+                      link("hard", "/etc/passwd", tarfile.LNKTYPE), ("fine", b"z")])
+    listing, files, skipped, destination = copy(stream)
+    # "sym/through" makes a real directory "sym" once the link of that name was refused
+    links = [name for name in listing if os.path.islink(os.path.join(destination, name))]
+    report(files == 2 and "fine" in listing and not links and not os.listdir(outside) and
+           said(skipped, "'sym'") and said(skipped, "'hard'"),
+           "symbolic and hard links are refused, and nothing is written through one",
+           f"{listing} {skipped}")
+
+
+def test_a_link_on_the_host_is_not_followed():
+    outside = tempfile.mkdtemp(dir=SCRATCH.name)
+
+    def prepare(destination):
+        os.symlink(outside, os.path.join(destination, "linked"))
+    listing, files, skipped, _ = copy(archive([("linked/file", b"x"), ("fine", b"z")]),
+                                      prepare=prepare)
+    report(files == 1 and not os.listdir(outside) and said(skipped, "is a link"),
+           "a directory on the host that is a link is not written through",
+           f"{listing} {skipped} outside={os.listdir(outside)}")
+
+
 def test_temporary_names_are_ours():
     def prepare(destination):
         with open(os.path.join(destination, ".partial-deadbeef"), "w") as mine:

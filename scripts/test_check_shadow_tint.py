@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests for check_shadow_tint.py on synthetic images (no GPU, no renderer). Run: python3 -m unittest"""
+import os
+import tempfile
 import unittest
 
 import check_shadow_tint as tint
@@ -29,6 +31,20 @@ def image(shadow_colour=None, sphere_colour=SPHERE):
 class ShadowTintTest(unittest.TestCase):
     def check(self, scene, channel="R", **kwargs):
         return tint.check(scene, image(), image(sphere_colour=None), channel, **kwargs)
+
+    def test_a_file_named_like_an_option_is_read_as_a_file(self):
+        """SonarCloud S8705 on menger PR #215: ImageMagick reads an existing file named `-negate`
+        as that file, not as the option (the pixels come back as written, not negated)."""
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, "-negate"), "wb") as out:
+                out.write(b"P6\n2 1\n255\n" + bytes((10, 20, 30, 40, 50, 60)))
+            here = os.getcwd()
+            os.chdir(directory)
+            try:
+                pixels = tint.read_image("-negate")
+            finally:
+                os.chdir(here)
+        self.assertEqual(pixels, [[(10, 20, 30), (40, 50, 60)]])
 
     def test_a_red_shadow_passes_as_red(self):
         passed, message = self.check(image((100, 40, 40)))
