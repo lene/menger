@@ -17,10 +17,18 @@
 CONTAINMENT_OPEN_FILES=4096         # RLIMIT_NOFILE: a JVM with its jars and a GPU driver need many
 CONTAINMENT_STOP_TIMEOUT_SECONDS=10 # grace between SIGTERM and SIGKILL on stopping the container
 
-# Extra, launcher-specific attestation fields, as JSON members with a leading comma (run-sandboxed
-# says whether the scene vocabulary check is on). Reset here, so that a value in the caller's
-# environment cannot put anything into the line.
-ATTESTATION_EXTRA=""
+# The compile-time check of the symbols a scene references (menger#135) is on in both launchers, and
+# the container is always told so explicitly, so that nothing the caller's environment or the image
+# sets can change it: the variable the container reads is set from here and from nowhere else. The
+# only way to turn it off is the flag below, which the sandbox's own tests pass (hostile scenes must
+# reach the container to be contained) and nothing else does; it warns on stderr and is attested.
+SCENE_VOCABULARY=on
+TEST_ONLY_NO_VOCABULARY=--test-only-no-vocabulary
+
+turn_vocabulary_off() {
+  SCENE_VOCABULARY=off
+  echo "WARNING: $TEST_ONLY_NO_VOCABULARY: the scene vocabulary check is OFF; for the sandbox's own tests only" >&2
+}
 
 # containment_flags <memory> <cpus> <pids-limit> <tmpfs-options>: sets CONTAINMENT, the isolation
 # flags of every `docker run` of a launcher. The one place they are spelled.
@@ -71,7 +79,7 @@ attestation() {
   ! has_flag --read-only "$@" || rootfs=read-only
   digest="$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null)" \
     || refuse "cannot attest: image $image not found (build it: menger/docker/scene-validator/build.sh)"
-  printf '{"sandbox": "docker", "network": %s, "rootfs": %s, "image": %s, "image_digest": %s%s}\n' \
+  printf '{"sandbox": "docker", "network": %s, "rootfs": %s, "image": %s, "image_digest": %s, %s}\n' \
     "$(json_string "$network")" "$(json_string "$rootfs")" \
-    "$(json_string "$image")" "$(json_string "$digest")" "$ATTESTATION_EXTRA"
+    "$(json_string "$image")" "$(json_string "$digest")" "\"scene_vocabulary\": \"$SCENE_VOCABULARY\""
 }

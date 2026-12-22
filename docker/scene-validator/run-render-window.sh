@@ -67,8 +67,9 @@
 # container ends EXPORT_HOLD_SECONDS after its app, and what was exported is lost with it.
 #
 # `--attest` (the only argument) prints one JSON line saying how this script runs its container
-# (sandbox, network, root file system, image, image digest) and starts nothing, not even an X
-# server: the scene agent asserts it instead of trusting the script's name (menger-scene-agent#58;
+# (sandbox, network, root file system, image, image digest, and that the scene vocabulary check,
+# menger#135, is on, which only the sandbox tests' --test-only-no-vocabulary turns off) and starts
+# nothing, not even an X server: the scene agent asserts it instead of trusting the script's name (menger-scene-agent#58;
 # contracts/process-result.json, launcherAttestation).
 set -euo pipefail
 
@@ -111,6 +112,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     # The host's lock file (see the header), not the container's: dropped from its arguments.
     --render-lock-path) lock="${args[i + 1]:-}"; i=$((i + 1)); continue ;;
     --render-lock-path=*) lock="${args[i]#*=}"; continue ;;
+    "$TEST_ONLY_NO_VOCABULARY") turn_vocabulary_off; continue ;;
     --width|-w) width="${args[i + 1]:-}" ;;
     --width=*|-w=*) width="${args[i]#*=}" ;;
     --height|-h) height="${args[i + 1]:-}" ;;
@@ -314,6 +316,8 @@ run_capped "$work" "$work/events" docker run --rm --name "$name" \
   -e MENGER_WINDOW_STATE_FILE="$WINDOW_STATE_PATH" \
   `# the events go to stdout, marked: the scene's directory is read-only (see the header)` \
   -e MENGER_WINDOW_EVENTS_STDOUT=1 \
+  `# the check the validator makes, for what it never saw: a hand edit, a scene saved earlier` \
+  -e "MENGER_SCENE_VOCABULARY=$SCENE_VOCABULARY" \
   -e DISPLAY=":$nested" -e XAUTHORITY=/xauth/cookie \
   -e __GL_THREADED_OPTIMIZATIONS=0 \
   `# OptiX compiles its shaders on the first frame and caches them on disk. The cache was` \

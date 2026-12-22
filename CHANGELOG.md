@@ -372,6 +372,10 @@
 
 ### Changed
 
+- The sandboxed render window (`run-render-window.sh`) compiles its scene with the scene vocabulary
+  check the validator has (lene/menger#135), so a hand edit or an old scene the validator never saw
+  is held to it too, and its `--attest` line says so (`scene_vocabulary`). A window started with
+  `menger-app` on the host compiles the user's own scene without it, as before.
 - `scripts/perf-baseline.json` keeps one entry per GPU model (lene/menger#218): the scene /
   calibration ratio depends on the GPU (menger4d-L2 read 3.34x on the RTX A1000 laptop and 1.90x
   on the RTX 4060 for the same build), so a single baseline judged one runner wrongly. `benchmark.sh`

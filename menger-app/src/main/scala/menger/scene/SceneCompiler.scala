@@ -82,22 +82,27 @@ object SceneClassLoader:
   def isVisible(className: String): Boolean =
     PlatformPrefixes.exists(className.startsWith) || RestrictedClasspath.isSceneClass(className)
 
-/** Whether a scene's references are held to [[ScenePolicy]] while it compiles. The validator's
-  * compile enforces it, so the agent's repair loop sees a clear error; the window's does not
-  * (see `SceneLoader.load`). */
+/** Whether a scene's references are held to [[ScenePolicy]] while it compiles. The validator
+  * enforces it unless told not to, the window only when its launcher asks for it: in the sandbox
+  * the scene is an agent's, on the host it is that of the person at the keyboard. */
 enum SceneVocabulary:
   case Unchecked, Enforced
 
 object SceneVocabulary:
-  /** The container's validator reads it; `run-sandboxed.sh` sets it to `on` or `off` on every run
-    * and `off` only for its test-only flag (the hostile scenes of the sandbox's own tests,
-    * `docker/scene-validator/hostile`), so the caller's environment never reaches it. A scene
-    * cannot set it: the validator's environment is not the scene's to choose. */
+  /** The containers' validator and window read it; `run-sandboxed.sh` and `run-render-window.sh`
+    * set it to `on` or `off` on every run and `off` only for their test-only flag (the hostile
+    * scenes of the sandbox's own tests, `docker/scene-validator/hostile`), so the caller's
+    * environment never reaches it. A scene cannot set it: the environment is not the scene's to
+    * choose. */
   val SwitchVariable = "MENGER_SCENE_VOCABULARY"
+  private val On = "on"
   private val Off = "off"
 
   def fromEnvironment(environment: Map[String, String] = sys.env): SceneVocabulary =
     if environment.get(SwitchVariable).contains(Off) then Unchecked else Enforced
+
+  def ofWindow(environment: Map[String, String] = sys.env): SceneVocabulary =
+    if environment.get(SwitchVariable).contains(On) then Enforced else Unchecked
 
 /** The compiler with [[SceneVocabularyPhase]] inserted right after the typer. */
 private final class VocabularyCompiler extends Compiler:

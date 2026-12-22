@@ -96,19 +96,6 @@ CONTAINMENT+=(
 )
 IMAGE_TAG="menger-scene-validator:latest"
 
-# The compile-time check of the symbols a scene references (menger#135) is on, and the container
-# is always told so explicitly, so that nothing the caller's environment or the image sets can
-# change it: the variable the container reads is set from here and from nowhere else. The only way
-# to turn it off is the flag below, which the sandbox's own tests pass (hostile scenes must reach
-# the container to be contained) and nothing else does; it warns on stderr and `--attest` reports it.
-SCENE_VOCABULARY=on
-TEST_ONLY_NO_VOCABULARY=--test-only-no-vocabulary
-
-turn_vocabulary_off() {
-  SCENE_VOCABULARY=off
-  echo "WARNING: $TEST_ONLY_NO_VOCABULARY: the scene vocabulary check is OFF; for the sandbox's own tests only" >&2
-}
-
 # `--attest`: say how the container below is run (the very CONTAINMENT array), start nothing.
 if [ "${1:-}" = "--attest" ]; then
   shift
@@ -119,7 +106,6 @@ if [ "${1:-}" = "--attest" ]; then
       *) echo "--attest takes only --image <tag> and $TEST_ONLY_NO_VOCABULARY" >&2; usage ;;
     esac
   done
-  ATTESTATION_EXTRA="$(printf ', "scene_vocabulary": "%s"' "$SCENE_VOCABULARY")"
   attestation "$IMAGE_TAG" "${CONTAINMENT[@]}"
   exit 0
 fi

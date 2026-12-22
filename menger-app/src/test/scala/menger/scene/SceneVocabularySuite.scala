@@ -207,6 +207,19 @@ class SceneVocabularySuite extends AnyFlatSpec with Matchers:
     SceneVocabulary.fromEnvironment(Map(switch -> "on")) shouldBe SceneVocabulary.Enforced
     SceneVocabulary.fromEnvironment(Map(switch -> "off")) shouldBe SceneVocabulary.Unchecked
 
+  "SceneVocabulary.ofWindow" should "enforce only when the launcher asks for it" in:
+    val switch = SceneVocabulary.SwitchVariable
+    SceneVocabulary.ofWindow(Map.empty) shouldBe SceneVocabulary.Unchecked
+    SceneVocabulary.ofWindow(Map(switch -> "off")) shouldBe SceneVocabulary.Unchecked
+    SceneVocabulary.ofWindow(Map(switch -> "on")) shouldBe SceneVocabulary.Enforced
+
+  "SceneLoader" should "reject a scene outside the vocabulary when it is enforced" in:
+    val file = hostile("val e = System.getenv(\"HOME\")")
+    SceneLoader.load(file.getPath, SceneVocabulary.Enforced) match
+      case Left(LoadError.CompileFailed(_, diagnostics)) =>
+        diagnostics.map(_.message).mkString should include("is not allowed in a scene")
+      case other => fail(s"expected a compile failure, got $other")
+
   "SceneValidator" should "report a reference outside the vocabulary as compile-errors" in:
     val result = SceneValidator.validate(hostile("val e = System.getenv(\"HOME\")"))
     result.tag shouldBe SceneValidator.Tag.CompileErrors

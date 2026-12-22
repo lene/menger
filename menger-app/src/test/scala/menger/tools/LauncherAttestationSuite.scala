@@ -184,6 +184,7 @@ class LauncherAttestationSuite extends AnyFlatSpec with Matchers:
     line("rootfs").str shouldBe "read-only"
     line("image").str shouldBe "window:test"
     line("image_digest").str shouldBe Digest
+    line("scene_vocabulary").str shouldBe "on"
     lines(stub, "calls").filter(_.startsWith("run")) shouldBe empty
 
   // The window's `docker run` needs a host X server, which a test cannot rely on: hold the script

@@ -44,14 +44,13 @@ object SceneLoader extends LazyLogging:
     * First attempts registry lookup (always returns Static), then tries reflection.
     *
     * @param sceneName Simple name or fully-qualified class name
-    * @param vocabulary whether a `.scala` file is compiled against [[ScenePolicy]]. Only the
-    *                   validator enforces it: the window loads the scene of a person at the
-    *                   keyboard, which has been validated when an agent wrote it, and the
-    *                   container is the barrier either way.
+    * @param vocabulary whether a `.scala` file is compiled against [[ScenePolicy]]. By default
+    *                   what the window's launcher asks for: on in the sandbox, off for the scene
+    *                   of a person at the keyboard on the host.
     * @return Either why it could not be loaded or the loaded LoadedScene
     */
   def load(
-    sceneName: String, vocabulary: SceneVocabulary = SceneVocabulary.Unchecked
+    sceneName: String, vocabulary: SceneVocabulary = SceneVocabulary.ofWindow()
   ): Either[LoadError, LoadedScene] =
     logger.info(s"Loading scene: $sceneName")
     // Total (review 2026-10-14, menger#101): a failing `require` in a scene's `val scene = ...`

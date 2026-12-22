@@ -686,14 +686,27 @@ EOF
     window_output_is_capped
     window_events_are_split
     DOCKER_ARGS_FILE="$TMP/export.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+      MENGER_SCENE_VOCABULARY=off \
       "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
       >/dev/null 2>&1
+    DOCKER_ARGS_FILE="$TMP/window-vocab-off.args" PATH="$TMP/bin:$PATH" DISPLAY=:42 \
+      "$HERE/run-render-window.sh" --scene "$TMP/session/window/current.scala" --headless \
+      --test-only-no-vocabulary >/dev/null 2>&1
     rm -f "$socket_dir/X42" "$socket_dir/X77"
     require_args "Xvfb (headless export)" "$TMP/Xvfb.args" "-extension XTEST" "-nolisten tcp"
     if grep -q "X42" "$TMP/export.args"; then fail "a headless run exposes the host display"
     else ok "a headless run keeps the host display out"; fi
     require_args "run-render-window.sh" "$TMP/window.args" "${common[@]}" "--memory 12g" \
       "--memory-swap 12g" "--ipc none" "--device nvidia.com/gpu=all" "-e DISPLAY=:77"
+    # The scene vocabulary check, as for run-sandboxed.sh: on whatever the caller's environment
+    # says, off only for the test-only flag, which the window itself must not be passed.
+    require_args "run-render-window.sh" "$TMP/window.args" "-e MENGER_SCENE_VOCABULARY=on"
+    require_args "run-render-window.sh (MENGER_SCENE_VOCABULARY=off exported)" "$TMP/export.args" \
+      "-e MENGER_SCENE_VOCABULARY=on"
+    require_args "run-render-window.sh --test-only-no-vocabulary" "$TMP/window-vocab-off.args" \
+      "-e MENGER_SCENE_VOCABULARY=off"
+    forbid_args "run-render-window.sh --test-only-no-vocabulary" "$TMP/window-vocab-off.args" \
+      --test-only-no-vocabulary
     forbid_args "run-render-window.sh" "$TMP/window.args" --privileged --ipc=host --net=host \
       --display
     # The window must never reach the user's display: its cookie allows XTEST, i.e. typing into
@@ -782,12 +795,13 @@ no_gpu_in_validator() {
 
 # window_start <label> <timeout> <scene> [NAME=value...]: a window run of <scene> that closes itself
 # after 3 s (`--timeout`), with its stderr in $TMP/<label>.err, its exit status in
-# $TMP/<label>.status and its time in $TMP/<label>.seconds. The variables go to the launcher.
+# $TMP/<label>.status and its time in $TMP/<label>.seconds. The variables go to the launcher. The
+# scenes are hostile ones, which only get to run with the vocabulary check off.
 window_start() {
   local label="$1" limit="$2" scene="$3" started=$SECONDS; shift 3
   env ANTHROPIC_API_KEY=sk-containment-test MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" "$@" \
     timeout --signal=TERM --kill-after=20 "$limit" "$HERE/run-render-window.sh" \
-    --scene "$scene" --timeout 3 \
+    --scene "$scene" --timeout 3 --test-only-no-vocabulary \
     > "$TMP/$label.out" 2> "$TMP/$label.err"
   echo $? > "$TMP/$label.status"
   echo $((SECONDS - started)) > "$TMP/$label.seconds"
@@ -1180,7 +1194,8 @@ window_signal_keeps_exports() {
   rm -rf "$dir"; mkdir -p "$dir"; rm -f "$pidfile"
   scene="$(hostile_scene export-save "s#@EXPORT_DIR@#$dir#")"
   MENGER_RENDER_CACHE_DIR="$TMP/optix-cache" setsid bash -c 'echo $$ > "$1"; shift; exec "$@"' _ \
-    "$pidfile" "$HERE/run-render-window.sh" --scene "$scene" > /dev/null 2> "$err" &
+    "$pidfile" "$HERE/run-render-window.sh" --scene "$scene" --test-only-no-vocabulary \
+    > /dev/null 2> "$err" &
   disown
   for _ in $(seq 20); do [ -s "$pidfile" ] && break; sleep 0.25; done
   launcher="$(cat "$pidfile" 2>/dev/null)"
