@@ -1,5 +1,10 @@
 package menger
 
+import java.io.File
+import java.nio.file.Files
+
+import scala.jdk.CollectionConverters.*
+
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.AccessTarget
 import com.tngtech.archunit.core.domain.JavaCall
@@ -19,6 +24,8 @@ import org.scalatest.matchers.should.Matchers
 
 object ArchitecturePhase2Spec:
 
+  private val OptixLibrary = "io.github.lene.optix"
+
   /** Layer -> the other layers it may depend on (measured 2026-10-30). `menger.common` is the
     * published base; `menger.spec` and `menger.video` are value-type leaves; `menger.optix` is
     * the renderer wrapper. A layer's own subpackages are always allowed. */
@@ -33,8 +40,31 @@ object ArchitecturePhase2Spec:
     "menger.scene"   -> List("menger.common", "menger.dsl"),
     "menger.video"   -> Nil,
     // The one place that throws; not on the scene-compile classpath, so the DSL cannot use it.
-    "menger.failure" -> List("menger.common")
+    "menger.failure" -> List("menger.common"),
+    // The four below are as measured 2026-12-22, a limit and not yet a design: `menger.tools`
+    // reaching into the engines is an edge to remove, not one to add to.
+    "menger.assets"  -> List("menger.common", "menger.dsl", "menger.failure", OptixLibrary),
+    "menger.optix"   -> List("menger.common", "menger.config", "menger.failure", "menger.geometry",
+                             OptixLibrary),
+    "menger.engines" -> List("menger.assets", "menger.common", "menger.config", "menger.dsl",
+                             "menger.failure", "menger.geometry", "menger.input", "menger.objects",
+                             "menger.optix", "menger.scene", "menger.spec", "menger.video",
+                             OptixLibrary),
+    "menger.tools"   -> List("menger.assets", "menger.common", "menger.config", "menger.dsl",
+                             "menger.engines", "menger.failure", "menger.objects", "menger.scene",
+                             "menger.spec", "menger.video")
   )
+
+  /** `menger.app` is the entry point and may depend on everything; `menger.common` and
+    * `menger.geometry` are modules of their own. */
+  val UngovernedPackages: Set[String] = Set("menger.app", "menger.common", "menger.geometry")
+
+  /** The longest a source file of `menger.dsl` may be, in lines. */
+  val MaxDslFileLines = 200
+
+  /** The file already over the limit, at its length on 2026-12-22. It may only shrink: lower the
+    * number with it, do not raise it. */
+  val DslFileLineRatchet: Map[String, Int] = Map("SceneObject.scala" -> 1165)
 
   /** Production code raises a failure through `menger.failure.Fail`, which says whose fault it
     * is, never through `sys.error`, a bare RuntimeException (menger#96, #103). */
@@ -124,6 +154,19 @@ class ArchitecturePhase2Spec extends AnyFlatSpec with Matchers:
   for (layer, allowed) <- AllowedLayerDependencies do
     s"$layer" should s"depend on no other layer than ${allowed.mkString(", ")}" in:
       layerRule(layer, allowed).check(allClasses)
+
+  "Every package under menger" should "have a layer rule or be named as ungoverned" in:
+    val topLevel = allClasses.asScala.map(_.getPackageName.split('.').take(2).mkString(".")).toSet
+    topLevel should contain ("menger.engines")
+    topLevel -- AllowedLayerDependencies.map(_._1) -- UngovernedPackages shouldBe empty
+
+  "menger.dsl" should "keep its source files short, and not let the long one grow" in:
+    val files = File("src/main/scala/menger/dsl").listFiles.filter(_.getName.endsWith(".scala"))
+    files.map(_.getName) should contain allElementsOf DslFileLineRatchet.keys
+    val tooLong = files.toSeq
+      .map(f => f.getName -> Files.readAllLines(f.toPath).size)
+      .filter((name, lines) => lines > DslFileLineRatchet.getOrElse(name, MaxDslFileLines))
+    tooLong shouldBe empty
 
   "production code" should "raise failures through menger.failure.Fail, not sys.error" in:
     noSysErrorRule.check(allClasses)
