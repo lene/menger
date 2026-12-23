@@ -23,13 +23,13 @@
 - The surface-subdivision sponges are removed (lene/menger#202, AD-38; they lacked part of the
   sponge's surface), and with them `TesseractSpongeType` and the `spongeType` argument of the DSL
   `TesseractSponge` and `HypercubeSponge`. A scene or command line that uses one fails, naming the
-  type to use: see the Removed section. menger's next release is 0.10.0.
+  type to use: see the Removed section.
 
 - With only one kind of sponge left, the names lose "volume" (lene/menger#202, AD-38; decided by
   user 2026-11-27: "sponge / tesseract-sponge / n-sponge, drop -volume" and `SpongeType.Mesh`):
   - object types `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume` are `sponge`,
     `tesseract-sponge` and `n-sponge`. The old names are not aliases: they fail with a message
-    naming the new name ("sponge-volume was renamed to sponge in 0.10.0 (AD-38)"). `sponge` and
+    naming the new name ("sponge-volume was renamed to sponge in 0.9.2 (AD-38)"). `sponge` and
     `tesseract-sponge` were deprecated aliases of the `-volume` names; they are the canonical
     names now, and `ObjectType.isDeprecated` is gone;
   - `SpongeType.VolumeFilling` is `SpongeType.Mesh` (a scene file that still says
@@ -354,7 +354,7 @@
   cube-sponge, keep IAS"; deprecated since lene/menger#76): the sponge as one GPU instance per
   whole cube drew the walls where two cubes touch (62 % of its faces at level 3) and reached only
   level 3. Use `sponge` (the mesh, up to level 5) or `sponge-recursive-ias` (levels 1 to 13). The
-  object type fails with a message naming `sponge` ("cube-sponge was removed in 0.10.0 (...)"),
+  object type fails with a message naming `sponge` ("cube-sponge was removed in 0.9.2 (...)"),
   and a scene file that still writes `CubeSponge` fails to compile, the message naming
   `SpongeType.Mesh` and `SpongeType.RecursiveIAS`. Gone with it: `CubeSpongeSceneBuilder`,
   `CubeSpongeGenerator`, `ResourceLimits.cubeSpongeInstancedLevel`; the manifest did not list it.

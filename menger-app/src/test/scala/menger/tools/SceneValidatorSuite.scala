@@ -599,17 +599,17 @@ class SceneValidatorSuite extends AnyFlatSpec with Matchers:
     val result = SceneValidator.validate(file)
     result.tag shouldBe SceneValidator.Tag.CompileErrors
     result.messages.mkString("\n") should (
-      include("SurfaceUnfolding was removed in 0.10.0") and include("use SpongeType.Mesh")
+      include("SurfaceUnfolding was removed in 0.9.2") and include("use SpongeType.Mesh")
     )
 
   it should "tell a scene that uses a removed or renamed sponge-type value what changed" in:
     val cases = List(
       ("Sponge(VolumeFilling, level = 1f)",
-        "VolumeFilling was renamed to SpongeType.Mesh in 0.10.0"),
+        "VolumeFilling was renamed to SpongeType.Mesh in 0.9.2"),
       ("TesseractSponge(SurfaceSubdividing, level = 1f)",
-        "SurfaceSubdividing was removed in 0.10.0"),
+        "SurfaceSubdividing was removed in 0.9.2"),
       ("TesseractSponge(VolumeRemoving, level = 1f)",
-        "VolumeRemoving was removed in 0.10.0 (the spongeType parameter is gone"))
+        "VolumeRemoving was removed in 0.9.2 (the spongeType parameter is gone"))
     for (objectCode, expected) <- cases do
       val file = writeTempScene(
         s"""import menger.dsl._

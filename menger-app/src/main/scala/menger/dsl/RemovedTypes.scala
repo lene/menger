@@ -6,7 +6,7 @@ package menger.dsl
   * hint that it existed. */
 object RemovedTypes:
 
-  private val RemovedIn = "0.10.0"
+  private val RemovedIn = "0.9.2"
 
   private val Reason =
     "the surface-subdivision sponges lacked part of the sponge's surface, AD-38"

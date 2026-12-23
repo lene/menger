@@ -29,7 +29,7 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
       withClue(s"$removed: ") {
         result shouldBe a[Left[?, ?]]
         result.left.toOption.get should (
-          include(s"$removed was removed in 0.10.0") and (include regex "AD-3[89]") and
+          include(s"$removed was removed in 0.9.2") and (include regex "AD-3[89]") and
             include(s"use $replacement")
         )
       }
@@ -40,7 +40,7 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
       val result = ObjectSpecParser.parse(s"type=$old:level=1")
       withClue(s"$old: ") {
         result shouldBe a[Left[?, ?]]
-        result.left.toOption.get should include(s"$old was renamed to $current in 0.10.0 (AD-38)")
+        result.left.toOption.get should include(s"$old was renamed to $current in 0.9.2 (AD-38)")
       }
     }
 
@@ -78,7 +78,7 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
       val message = RemovedTypes.mentionedIn(s"Not found: $name").mkString
       withClue(s"$name: "):
         message should (
-          include(s"$name was removed in 0.10.0") and include("the spongeType parameter is gone") and
+          include(s"$name was removed in 0.9.2") and include("the spongeType parameter is gone") and
             include("leave out the spongeType argument")
         )
         message should not include "lacked"
@@ -86,7 +86,7 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
   "A compiler message that names the removed CubeSponge" should "get the DSL values to use" in:
     val message = RemovedTypes.mentionedIn("value CubeSponge is not a member of menger.dsl.SpongeType")
       .mkString
-    message should (include("CubeSponge was removed in 0.10.0") and include("SpongeType.Mesh") and
+    message should (include("CubeSponge was removed in 0.9.2") and include("SpongeType.Mesh") and
       include("SpongeType.RecursiveIAS"))
 
   "The n-sponge-surface message" should "say n-sponge is DSL-only, not a CLI type" in:
@@ -96,4 +96,4 @@ class RemovedTypesSuite extends AnyFlatSpec with Matchers:
 
   "A compiler message that names a renamed DSL value" should "get the name it has now" in:
     RemovedTypes.mentionedIn("value VolumeFilling is not a member of menger.dsl.SpongeType") shouldBe
-      List("VolumeFilling was renamed to SpongeType.Mesh in 0.10.0 (AD-38)")
+      List("VolumeFilling was renamed to SpongeType.Mesh in 0.9.2 (AD-38)")

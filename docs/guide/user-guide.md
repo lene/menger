@@ -1,6 +1,6 @@
 # Menger — Usage & Rendering
 
-**Version**: 0.9.1
+**Version**: 0.9.2
 **Last Updated**: October 2026
 
 ← [Quick Start](quickstart.md) | [User Guide Index](../USER_GUIDE.md)
@@ -21,7 +21,7 @@ render** — either `--objects` (one or more objects described on the command li
 sbt "run --objects type=sphere"
 
 # From a packaged release
-./menger-app-0.9.1/bin/menger-app --objects type=sphere
+./menger-app-0.9.2/bin/menger-app --objects type=sphere
 
 # Examples
 sbt "run --objects type=sponge:level=2"                  # Level 2 Menger sponge
@@ -220,7 +220,7 @@ sbt "run --objects 'type=sponge:level=2' \
     --antialiasing --plane y:-2 --plane-color ffffff:808080"
 
 # Same, rendered straight to a file on a machine without a display
-__GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a ./menger-app-0.9.1/bin/menger-app \
+__GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a ./menger-app-0.9.2/bin/menger-app \
     --objects 'type=sponge:level=2' --antialiasing --plane y:-2 \
     --headless --save-name sponge.png
 ```
@@ -356,12 +356,12 @@ sbt "run --objects 'type=dodecahedron:rot-y=60:material=gold'"
 
 #### Menger Sponges
 
-The surface-subdivision sponge `sponge-surface` (and its alias `sponge-2`) was removed in 0.10.0:
+The surface-subdivision sponge `sponge-surface` (and its alias `sponge-2`) was removed in 0.9.2:
 it lacked part of the sponge's surface (AD-38). Using it fails with a message naming
 `sponge`. The type `sponge-volume` was renamed to `sponge` in the same release (it is not an
 alias: using the old name fails with a message naming `sponge`).
 
-**Mesh sponge** (`--objects 'type=sponge:level=L'`; `type=cube-sponge`, built from instanced cubes, was removed in 0.10.0, menger#210: it is refused with a message naming `sponge`)
+**Mesh sponge** (`--objects 'type=sponge:level=L'`; `type=cube-sponge`, built from instanced cubes, was removed in 0.9.2, menger#210: it is refused with a message naming `sponge`)
 - Builds one triangle mesh of the 20^n sub-cubes on the CPU, without the faces between touching cubes
 - Computational complexity: O(20^n); levels up to 5 (level 5: 13.1M triangles, built in under a second, about 1 GB of heap)
 - For higher levels use `sponge-recursive-ias` (1 to 13)
@@ -373,7 +373,7 @@ alias: using the old name fails with a message naming `sponge`).
   variants keyed by which sides of a cube touch a neighbour (at most 42 per level),
   and a cube's variant lacks the faces on those sides
 - Draws exactly the faces of the mesh sponge, with no wall where two cubes touch
-  (before 0.10.0 it drew them; in glass they showed as pale lines)
+  (before 0.9.2 it drew them; in glass they showed as pale lines)
 - Memory cost is O(level × 20 × 42) instead of O(20^level), so deep sponges that
   would otherwise exceed VRAM remain practical
 - Levels 1..13, fractional levels included (level 13.5 is 14 nested layers, the most OptiX's
@@ -404,7 +404,7 @@ alias: using the old name fails with a message naming `sponge`).
   fit the scene's triangle budget (level 3: 835,584 faces)
 
 The surface variant `tesseract-sponge-surface` (and its alias `tesseract-sponge-2`) was removed
-in 0.10.0 (AD-38); using it fails with a message naming `tesseract-sponge`. The type was named
+in 0.9.2 (AD-38); using it fails with a message naming `tesseract-sponge`. The type was named
 `tesseract-sponge-volume` before; that name is no alias, it fails with a message naming
 `tesseract-sponge`.
 

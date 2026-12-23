@@ -284,9 +284,9 @@ Cube(pos = (2f, 0f, 0f), material = Material.Gold, size = 1.2f)
 
 **Sponge:**
 ```scala
-// Two sponge types (SurfaceUnfolding, the surface-subdivision sponge, was removed in 0.10.0:
+// Two sponge types (SurfaceUnfolding, the surface-subdivision sponge, was removed in 0.9.2:
 // it lacked part of the sponge's surface, AD-38; VolumeFilling was renamed to Mesh then, too;
-// CubeSponge, one instance per cube, was removed in 0.10.0, menger#210: use Mesh or RecursiveIAS)
+// CubeSponge, one instance per cube, was removed in 0.9.2, menger#210: use Mesh or RecursiveIAS)
 Mesh               // Standard Menger sponge (20 cubes per iteration)
 RecursiveIAS       // Recursive IAS sponge — supports fractional levels (1–13)
 
@@ -553,7 +553,7 @@ Hypercube(
 `HypercubeSponge(dimension = N, level, maxCentreCoordinates = k)` is the Menger
 sponge built from the N-cube: every axis is split in thirds, `level` times over. It has the
 fields of `Hypercube` without the edge ones, and `scale: Option[Scale[?]]` (see above). It had
-a `spongeType` parameter (`VolumeRemoving` or `SurfaceSubdividing`) until 0.10.0; the surface
+a `spongeType` parameter (`VolumeRemoving` or `SurfaceSubdividing`) until 0.9.2; the surface
 sponge was removed (AD-38) and the parameter with it: leave it out.
 
 ```scala
@@ -600,7 +600,7 @@ HypercubeSponge(
 **TesseractSponge (4D Menger Sponge):**
 
 The 4D Menger sponge (48 sub-tesseracts per level). It had a `spongeType` parameter
-(`VolumeRemoving` or `SurfaceSubdividing`) until 0.10.0; the surface sponge was removed (AD-38)
+(`VolumeRemoving` or `SurfaceSubdividing`) until 0.9.2; the surface sponge was removed (AD-38)
 and the parameter with it: leave it out.
 ```scala
 // Basic tesseract sponge

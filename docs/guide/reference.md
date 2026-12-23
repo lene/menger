@@ -168,15 +168,15 @@ keys (`level=`, `color=`, `eye-w=`, `screen-w=`) instead.
 | 4D projected | `tesseract`, `pentachoron`, `16-cell`, `24-cell`, `120-cell`, `600-cell`, `tesseract-sponge` |
 | 4D IFS fractals | `menger4d`, `sierpinski4d`, `hexadecachoron4d` |
 
-Renamed in 0.10.0 (AD-38): `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume`
+Renamed in 0.9.2 (AD-38): `sponge-volume`, `tesseract-sponge-volume` and `n-sponge-volume`
 are `sponge`, `tesseract-sponge` and `n-sponge` now, there being only one kind of sponge left.
 The old names are not aliases: using one fails with a message naming the new name.
 
-Removed in 0.10.0 (the surface-subdivision sponges lacked part of the sponge's surface, AD-38;
+Removed in 0.9.2 (the surface-subdivision sponges lacked part of the sponge's surface, AD-38;
 using one fails with a message naming the type to use): `sponge-surface` and `sponge-2` (use
 `sponge`), `tesseract-sponge-surface` and `tesseract-sponge-2` (use `tesseract-sponge`),
 `n-sponge-surface` (use `n-sponge`, DSL only). `cube-sponge` (and the DSL's `CubeSponge`),
-the sponge as one instance per whole cube, was removed in 0.10.0 too (menger#210, AD-39): use
+the sponge as one instance per whole cube, was removed in 0.9.2 too (menger#210, AD-39): use
 `sponge`, or `sponge-recursive-ias` for levels above 5.
 
 ### Object Keys

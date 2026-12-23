@@ -1,5 +1,5 @@
 name := "menger-app"
-version := "0.9.1"
+version := "0.9.2"
 scalaVersion := "3.8.3"
 
 organization := "io.github.lilacashes"
