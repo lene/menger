@@ -17,19 +17,19 @@
     "edge-tubes-600cell": 1.5573
   },
   "NVIDIA GeForce RTX 4060 Laptop GPU": {
-    "glass-sphere": 0.7096,
-    "diamond-sphere": 1.1062,
-    "menger4d-L2": 1.1712,
-    "sierpinski4d-L2": 1.351,
-    "tesseract": 1.2109,
-    "curve": 1.0071,
-    "lsystem-tree-L3": 1.0277,
-    "sphere-IBL-accum": 1.543,
-    "caustics-glass": 1.2245,
-    "level-mix-1": 1.855,
-    "level-mix-2": 2.1401,
-    "sponge-glass-L1.5": 1.5442,
-    "recursive-ias-L3-glass": 1.2243,
-    "edge-tubes-600cell": 1.5921
+    "glass-sphere": 1.0868,
+    "diamond-sphere": 1.0312,
+    "menger4d-L2": 1.6629,
+    "sierpinski4d-L2": 1.305,
+    "tesseract": 1.2081,
+    "curve": 0.8753,
+    "lsystem-tree-L3": 1.0748,
+    "sphere-IBL-accum": 1.6029,
+    "caustics-glass": 1.3894,
+    "level-mix-1": 2.3585,
+    "level-mix-2": 2.5645,
+    "sponge-glass-L1.5": 1.4787,
+    "recursive-ias-L3-glass": 1.6519,
+    "edge-tubes-600cell": 2.0115
   }
 }
