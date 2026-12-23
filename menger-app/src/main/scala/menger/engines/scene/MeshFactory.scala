@@ -10,20 +10,15 @@ import menger.objects.Octahedron
 import menger.objects.SpongeMesh
 import menger.objects.Tetrahedron
 import menger.objects.higher_d.AxisScaledMesh
-import menger.objects.higher_d.Hecatonicosachoron
-import menger.objects.higher_d.Hexacosichoron
-import menger.objects.higher_d.Hexadecachoron
 import menger.objects.higher_d.HoleCaps4D
-import menger.objects.higher_d.Icositetrachoron
 import menger.objects.higher_d.LiftedMesh4DProjection
 import menger.objects.higher_d.Mesh4D
 import menger.objects.higher_d.Mesh4DGpuFlatten
 import menger.objects.higher_d.Mesh4DProjection
-import menger.objects.higher_d.Pentachoron
 import menger.objects.higher_d.PerspectiveChain
 import menger.objects.higher_d.ProjectedMesh
 import menger.objects.higher_d.ProjectedMesh4D
-import menger.objects.higher_d.Tesseract
+import menger.objects.higher_d.RegularPolytope4D
 import menger.objects.higher_d.TesseractSponge
 import menger.spec.ObjectSpec
 import menger.spec.ObjectType
@@ -77,14 +72,11 @@ object MeshFactory:
         // spec.size is applied via the outer instance transform, not the mesh.
         Cube(center = Vector.Zero[3], scale = 1f).toTriangleMesh
 
-      case "tesseract" =>
-        triangleMesh(mesh4DProjection(spec).get, spec)
-
       case "tesseract-sponge" =>
         require(spec.level.isDefined, "tesseract-sponge requires level parameter")
         triangleMesh(mesh4DProjection(spec).get, spec)
 
-      case "pentachoron" | "16-cell" | "24-cell" | "120-cell" | "600-cell" =>
+      case polytope if RegularPolytope4D.of(polytope).isDefined =>
         triangleMesh(mesh4DProjection(spec).get, spec)
 
       case "n-cube" =>
@@ -236,23 +228,11 @@ object MeshFactory:
     * -- reusing this mapping rather than duplicating the `ObjectSpec.objectType` switch. */
   def mesh4D(spec: ObjectSpec): Option[Mesh4D] =
     spec.objectType match
-      case "tesseract" =>
-        Some(Tesseract(size = spec.size))
       // The render paths use this same mesh, `size` included -- they used to ignore it and
       // build a unit sponge (usability review 2026-09, F27).
       case "tesseract-sponge" if spec.level.isDefined =>
         Some(TesseractSponge(spec.level.get, size = spec.size))
-      case "pentachoron" =>
-        Some(Pentachoron(size = spec.size))
-      case "16-cell" =>
-        Some(Hexadecachoron(size = spec.size))
-      case "24-cell" =>
-        Some(Icositetrachoron(size = spec.size))
-      case "600-cell" =>
-        Some(Hexacosichoron(size = spec.size))
-      case "120-cell" =>
-        Some(Hecatonicosachoron(size = spec.size))
-      case _ => None
+      case other => RegularPolytope4D.of(other).map(_.mesh(spec.size))
 
   /** The 4D mesh the render paths draw: [[mesh4D]] with the spec's scale applied (menger#65, #164).
     * The validator keeps the unscaled mesh, whose polytope invariants it checks. */

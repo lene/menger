@@ -19,6 +19,7 @@ import menger.objects.higher_d.Mesh4D
 import menger.objects.higher_d.NdSponge
 import menger.objects.higher_d.PerspectiveChain
 import menger.objects.higher_d.Projection
+import menger.objects.higher_d.RegularPolytope4D
 import menger.objects.higher_d.Rotation
 import menger.spec.Degrees
 import menger.spec.ObjectSpec
@@ -339,17 +340,13 @@ class TesseractEdgeSceneBuilder(
   /** Estimate edge count for quick instance budget checks (no mesh instantiation). */
   private def estimateEdgeCount(spec: ObjectSpec): Long =
     spec.objectType.toLowerCase match
-      case "tesseract"                                     => 32L
-      case "n-cube"                                        => NCubeScene.edgeCount(spec).toLong
-      case "pentachoron"                                   => 10L
-      case "16-cell"                                       => 24L
-      case "24-cell"                                       => 96L
-      case "600-cell"                                      => 720L
-      case "120-cell"                                      => 1200L
+      case "n-cube" => NCubeScene.edgeCount(spec).toLong
       case "tesseract-sponge" =>
         val level = spec.level.map(_.toInt).getOrElse(0)
         spongeEdgeEstimate(level)
-      case _ => 32L
+      case other =>
+        RegularPolytope4D.of(other).map(_.edgeCount.toLong)
+          .getOrElse(Fail.internal(s"no edge count for object type '$other'"))
 
   // Two edges per square face (four, each shared by two faces), so an upper bound of the edges;
   // the faces are the tesseract sponge's, counted exactly.
