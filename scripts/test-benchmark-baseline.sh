@@ -29,6 +29,15 @@ args=("$@")
 for i in "${!args[@]}"; do [ "${args[$i]}" = "--stats-json" ] && stats="${args[$((i + 1))]}"; done
 ms=${FAKE_SCENE_MS:-30}
 case "$*" in *"type=sphere:pos=0,0,0:size=0.3"*) ms=10 ;; esac
+# FAKE_GLASS_MS: glass-sphere's frame times, one per render, the last one repeated.
+if [ -n "${FAKE_GLASS_MS:-}" ]; then
+  case "$*" in *"type=sphere:pos=0,0,0:size=0.5:material=glass"*)
+    echo x >> "$FAKE_GLASS_COUNT"
+    read -ra seq <<< "$FAKE_GLASS_MS"
+    n=$(($(wc -l < "$FAKE_GLASS_COUNT") - 1))
+    ms=${seq[$((n < ${#seq[@]} ? n : ${#seq[@]} - 1))]} ;;
+  esac
+fi
 echo "{\"frameMs\": $ms}" > "$stats"
 EOF
 chmod +x "$WORK/bin/xvfb-run" "$WORK/bin/nvidia-smi" "$WORK/menger-app"
@@ -141,6 +150,45 @@ check "the new file holds only the running GPU" $?
 unset FAKE_NVIDIA_SMI_NAME
 run; status=$?
 expect_exit "a GPU name that cannot be determined is an error, not a skip" 1 $status
+
+# Scenes that are unclear after the first rounds are measured again, once. With 6 rounds one outlier
+# makes a scene unclear; with 12 the interval drops the two outermost values of each side.
+unclear_run() {   # unclear_run <name> <curve baseline> <glass-sphere times> [benchmark.sh option]
+  local dir="$WORK/$1"
+  mkdir "$dir"
+  echo "{ \"GPU A\": { \"glass-sphere\": 3.0, \"curve\": $2 } }" > "$dir/baseline.json"
+  MENGER_BENCH_GPU_NAME="GPU A" MENGER_BENCH_BASELINE="$dir/baseline.json" BENCHMARK_ROUNDS=6 \
+    FAKE_GLASS_MS="$3" FAKE_GLASS_COUNT="$dir/count" \
+    "$SCRIPT" "$WORK/menger-app" "${@:4}" > "$dir/out" 2>&1
+  echo $? > "$dir/status"
+}
+unclear_result() { OUT=$(cat "$WORK/$1/out"); status=$(cat "$WORK/$1/status"); }
+renders() { grep -c "^  $1: .* ms (calibration" <<< "$OUT"; }
+
+unclear_run settles 3.0 "45 30" &
+unclear_run slower 3.0 "30 45" &
+unclear_run noisy 3.0 "45 30 45 30 45 30 45 30 45 30 45 30" &
+unclear_run regressed 1.0 "45 30" &
+unclear_run ratchet 6.0 "45 30" --ratchet &
+wait
+
+unclear_result settles
+expect_exit "an unclear scene that settles in the extra rounds passes" 0 "$status"
+[ "$(renders glass-sphere)" -eq 12 ] && [ "$(renders curve)" -eq 6 ]
+check "only the unclear scene is measured again" $?
+unclear_result slower
+expect_exit "an unclear scene that proves slower in the extra rounds fails" 1 "$status"
+unclear_result noisy
+expect_exit "a scene still unclear after the extra rounds stays inconclusive" 2 "$status"
+[ "$(renders glass-sphere)" -eq 12 ]; check "the extra rounds are added only once" $?
+unclear_result regressed
+expect_exit "a conclusive regression fails" 1 "$status"
+[ "$(renders glass-sphere)" -eq 6 ]; check "a conclusive regression is not measured again" $?
+unclear_result ratchet
+expect_exit "--ratchet with an unclear scene that settles passes" 0 "$status"
+[ "$(grep -c "curve: 0.50x baseline" <<< "$OUT")" -eq 2 ] &&
+  [ "$(MENGER_BENCH_BASELINE="$WORK/ratchet/baseline.json" baseline_value '["GPU A"]["curve"]')" = "3.0" ]
+check "--ratchet lowers a baseline only after the extra rounds" $?
 
 [ "$(sha256sum "$REAL_BASELINE")" = "$REAL_BASELINE_BEFORE" ]
 check "the tests never touched the real perf-baseline.json" $?

@@ -382,8 +382,11 @@
   reads and, with `--update-baseline` and `--ratchet`, writes only the entry of the GPU it runs on
   (`nvidia-smi`'s name); a GPU without an entry is a visible unjudged SKIP (exit 2) that prints the
   measured ratios and the command to record them. The old values are kept under `"legacy"`, which
-  no GPU is judged against. Baselines for both CI GPUs are recorded after the occlusion early exit
-  lands.
+  no GPU is judged against. The RTX 4060 has its baseline; the RTX A1000 is not judged until its own
+  is recorded.
+- `scripts/benchmark.sh` measures the scenes that are unclear after 9 rounds for 9 more, once, and
+  judges them on all 18 (lene/menger#218). On a runner in use, two or three of the 14 scenes were
+  unclear in every CI run, so the check never passed although no scene was slower.
 - The 4D intersection programs of `menger4d`, `sierpinski4d` and `hexadecachoron4d` stop their
   cell walk at the first hit of a ray that carries `OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT`
   (lene/menger#217, with lene/optix-jni#145, which sets the flag on ambient-occlusion rays when

@@ -140,6 +140,8 @@ menger-toplevel's `shared/standards/test-scala/`; edit it there, then `./bootstr
   `perf-trend` suite (`scripts/benchmark.sh`, same concept: each scene bracketed by calibration
   renders, baseline stored as ratios, one entry per GPU model: a GPU without an entry is a SKIP that
   prints the ratios and the `--update-baseline` command; `scripts/test-benchmark-baseline.sh`).
+  Scenes still unclear after 9 rounds, if none failed, are measured for 9 more, once, and judged on
+  all 18.
 
 ---
 

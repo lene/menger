@@ -8,6 +8,9 @@
 # ROUNDS rounds, the median of those ratios (relative to the baseline) and a sign-test
 # confidence interval decide: PASS if the whole interval is within THRESHOLD, FAIL if the whole
 # interval is beyond it, INCONCLUSIVE otherwise or if the interval is too wide to trust.
+# If scenes are inconclusive and none failed, those scenes alone get another ROUNDS rounds, once,
+# and are judged on all of them: on a machine in use, two or three of the 14 scenes were unclear
+# after 9 rounds in every CI run, and different ones from run to run.
 #
 # The scene / calibration ratio depends on the GPU (menger4d-L2 read 3.34x on an RTX A1000 laptop
 # and 1.90x on an RTX 4060 for the same build), so perf-baseline.json keeps one entry per GPU
@@ -117,27 +120,36 @@ echo ""
 
 RAW="$TMPDIR/raw.tsv"   # label, scene ms, calibration ms before, calibration ms after
 : > "$RAW"
-for round in $(seq 1 "$ROUNDS"); do
-  echo "--- Round $round/$ROUNDS ---"
-  cal_before=$(render_ms _calibration "$CALIBRATION")
-  for entry in "${SCENES[@]}"; do
-    label="${entry%%:*}"
-    ms=$(render_ms "$label" "${entry#*:}")
-    cal_after=$(render_ms _calibration "$CALIBRATION")
-    printf '%s\t%s\t%s\t%s\n' "$label" "$ms" "$cal_before" "$cal_after" >> "$RAW"
-    echo "  $label: $ms ms (calibration $cal_before / $cal_after ms)"
-    cal_before=$cal_after
+# Adds ROUNDS rounds of the given SCENES entries to $RAW.
+measure() {
+  local round entry label ms cal_before cal_after
+  for round in $(seq 1 "$ROUNDS"); do
+    echo "--- Round $round/$ROUNDS ---"
+    cal_before=$(render_ms _calibration "$CALIBRATION")
+    for entry in "$@"; do
+      label="${entry%%:*}"
+      ms=$(render_ms "$label" "${entry#*:}")
+      cal_after=$(render_ms _calibration "$CALIBRATION")
+      printf '%s\t%s\t%s\t%s\n' "$label" "$ms" "$cal_before" "$cal_after" >> "$RAW"
+      echo "  $label: $ms ms (calibration $cal_before / $cal_after ms)"
+      cal_before=$cal_after
+    done
   done
-done
-echo ""
+  echo ""
+}
 
-python3 - "$RAW" "$BASELINE_FILE" "$MODE" "$GPU_NAME" "$BINARY" "$THRESHOLD" "$RATCHET_THRESHOLD" "$MAX_SPREAD" << 'PYEOF'
+# Judges every scene from all its rounds in $RAW; the exit status is the script's. With a file
+# name in $1, scenes that are inconclusive while none failed are listed there, and the baseline
+# is left alone: the ratchet waits for the final verdict.
+judge() {
+python3 - "$RAW" "$BASELINE_FILE" "$MODE" "$GPU_NAME" "$BINARY" "$THRESHOLD" "$RATCHET_THRESHOLD" "$MAX_SPREAD" "$1" << 'PYEOF'
 import json, os, sys, tempfile
 from collections import defaultdict
 from math import comb
 
 raw_file, baseline_file, mode, gpu, binary = sys.argv[1:6]
 threshold, ratchet_threshold, max_spread = map(float, sys.argv[6:9])
+unclear_file = sys.argv[9]
 CONFIDENCE = 0.95
 CEILING_P1 = 5000.0   # ms, every scene
 CEILING_P2 = 500.0    # ms, the fast scenes below
@@ -240,6 +252,13 @@ for label, scene_ratios in ratios.items():
         improved[label] = measured[label]
     print(f"  {label}: {med:.2f}x baseline, CI [{low:.2f}, {high:.2f}] -> {verdict}")
 
+if unclear_file and inconclusive and not failed:
+    with open(unclear_file, "w") as f:
+        f.writelines(f"{label}\n" for label in inconclusive)
+    print()
+    print(f"Unclear, measuring again: {', '.join(inconclusive)}")
+    sys.exit(2)
+
 if improved:
     for label, value in improved.items():
         print(f"perf ratchet: {label} improved conclusively, baseline "
@@ -255,3 +274,18 @@ if inconclusive:
     sys.exit(2)
 print("All scenes within limits.")
 PYEOF
+}
+
+measure "${SCENES[@]}"
+UNCLEAR="$TMPDIR/unclear"
+: > "$UNCLEAR"
+status=0
+judge "$UNCLEAR" || status=$?
+[ -s "$UNCLEAR" ] || exit "$status"
+
+unclear_scenes=()
+for entry in "${SCENES[@]}"; do
+  if grep -qxF -- "${entry%%:*}" "$UNCLEAR"; then unclear_scenes+=("$entry"); fi
+done
+measure "${unclear_scenes[@]}"
+judge ""
