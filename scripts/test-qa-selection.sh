@@ -90,6 +90,7 @@ esac
 # scripts/check_shadow_tint.py and its test, menger#195, 2026-11-20).
 for script in scripts/check_shadow_tint.py scripts/test_check_shadow_tint.py scripts/suites/unit.sh \
         scripts/render-cycle.sh scripts/render-cycle-spot.sh scripts/lib/frame-ranges.sh \
+        scripts/benchmark.sh scripts/frame-budget.sh scripts/nvidia-spot.sh \
         scripts/caustics-validation/sponge_caustics.py; do
     case " $(selected_suites "$script") " in
         *" unit "*) report "a diff of only $script selects unit" 0 ;;
