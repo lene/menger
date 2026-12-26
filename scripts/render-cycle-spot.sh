@@ -703,12 +703,15 @@ host_reachable() { # the local transport's "instance is gone" is a file named .g
 # Each local "instance" has a GPU lock of its own, as every real one has its own /tmp.
 # shellcheck disable=SC2029  # the command is meant to expand on this side
 remote_run() {
+  local status=0
   case "$SPOT_TRANSPORT" in
     local)
       host_reachable "$1" || return 255
       # shellcheck disable=SC2016  # the script is for the inner shell
       run_child bash -c 'cd "$1" && shift && exec env "$@"' _ "$1" HOME="$1" GPU_LOCK="$1/gpu.lock" \
-        RUNNER_PROBE=false bash -c "$2" ;;
+        RUNNER_PROBE=false bash -c "$2" || status=$?
+      host_reachable "$1" || return 255   # as ssh does when the instance goes away during the command
+      return "$status" ;;
     *) run_child ssh "${SSH_OPTIONS[@]}" "$SSH_USER@$1" bash -s <<< "$2" ;;
   esac
 }
