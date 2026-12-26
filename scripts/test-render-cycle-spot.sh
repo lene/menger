@@ -2,7 +2,7 @@
 # Tests scripts/render-cycle-spot.sh offline, with no AWS and no GPU: the split of the frames, and
 # whole runs against a fake launcher (instances are directories: SPOT_TRANSPORT=local) and a fake
 # menger-app: the split, the frames brought home, resume after an interruption, the termination on
-# every way out, the assembly. The runs need xvfb-run, ImageMagick and ffmpeg.
+# every way out, the assembly. The runs need ImageMagick and ffmpeg.
 # Run: scripts/test-render-cycle-spot.sh
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPTS/render-cycle-spot.sh"
@@ -58,7 +58,7 @@ expect_equal "the table of frame-budget.sh is a profile too" \
 # ---- the tools the whole runs need: a missing one fails the test, it does not skip it to green ----
 
 missing_tools=""
-for tool in xvfb-run convert ffmpeg rsync flock python3 mkfifo terraform; do
+for tool in convert ffmpeg rsync flock python3 mkfifo terraform; do
     command -v "$tool" > /dev/null || missing_tools+=" $tool"
 done
 if [ -n "$missing_tools" ]; then
@@ -163,6 +163,7 @@ case " $* " in
       trap '[ -e "$state_dir/got-term" ] && exit 143; touch "$state_dir/got-term"
             echo "launcher-got-term $part" >> "$FAKE_DIR/events"; sleep 2
             echo "launcher-stopped $part" >> "$FAKE_DIR/events"; rm -f "$state_dir/launch.pid"; exit 143' TERM
+      echo "launcher-waiting $part" >> "$FAKE_DIR/events"
       sleep "$(cat "$FAKE_DIR/launch_delay")" &
       wait $!
     fi
@@ -179,8 +180,9 @@ esac
 exit 2
 EOF
 # Writes --frames PNGs like the app; FAKE_DIR/error_at, die_at, hang_at (one or more lines), slow_at
-# name a --start-t at which it logs an ERROR (exit 0), takes the instance down for good (once), hangs
-# (hang_for seconds, default 60), or is slow (and says when it ends).
+# name a --start-t at which it logs an ERROR (exit 0), takes the instance down for good (once, when the
+# file named in die_after is there), hangs (hang_for seconds, default 60), or is slow: it goes on when
+# part 0 is terminated, or after a minute (and says when it ends).
 cat > "$FAKE_APP" <<'EOF'
 #!/bin/bash
 frames=""; start=""; end=""; pattern=""
@@ -191,14 +193,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 echo "$start $end $frames" >> "$FAKE_DIR/calls"
-[ ! -e "$FAKE_DIR/clock_advance" ] || echo $(($(cat "$SPOT_NOW_FILE") + $(cat "$FAKE_DIR/clock_advance"))) > "$SPOT_NOW_FILE"   # time passes while it renders
+if [ -e "$FAKE_DIR/clock_advance" ]; then   # time passes while it renders; the parts share the clock, hence the lock
+  ( flock 9
+    now=$(($(cat "$SPOT_NOW_FILE") + $(cat "$FAKE_DIR/clock_advance")))
+    echo "$now" > "$SPOT_NOW_FILE.new"; mv "$SPOT_NOW_FILE.new" "$SPOT_NOW_FILE" ) 9> "$SPOT_NOW_FILE.lock"
+fi
+until_true() { for ((n = 0; n < 600; n++)); do "$@" && return 0; sleep 0.1; done; }   # at most a minute
 write=$frames
 if [ "$start" = "$(cat "$FAKE_DIR/error_at" 2> /dev/null)" ]; then
   echo "10:00:00.000 ERROR x.WithAnimation - frame failed" >&2
   write=0
 fi
 if [ "$start" = "$(cat "$FAKE_DIR/die_at" 2> /dev/null)" ] && [ ! -e "$FAKE_DIR/died" ]; then
-  sleep 3
+  until_true [ -s "$(cat "$FAKE_DIR/die_after")" ]
   touch "$FAKE_DIR/died" "$HOME/.gone"
   kill -TERM -- "-$(cat "$HOME/split/pid")"
   sleep 30
@@ -208,7 +215,7 @@ if grep -qxF -- "$start" "$FAKE_DIR/hang_at" 2> /dev/null; then
   sleep "$(cat "$FAKE_DIR/hang_for" 2> /dev/null || echo 60)" &
   wait
 fi
-if [ "$start" = "$(cat "$FAKE_DIR/slow_at" 2> /dev/null)" ]; then sleep 6; fi
+if [ "$start" = "$(cat "$FAKE_DIR/slow_at" 2> /dev/null)" ]; then until_true grep -q '^terminate 0 ' "$FAKE_DIR/events"; fi
 i=0
 while [ "$i" -lt "$write" ]; do
   convert "$FAKE_DIR/base.png" -set comment "start=$start i=$i" "$(printf "$pattern" "$i")"
@@ -406,7 +413,14 @@ for file in "$FAKE_DIR"/rsync_fail_*; do
 done
 exec "$REAL_RSYNC" "$@"
 EOF
-chmod +x "$FAKE_SPOT" "$FAKE_APP" "$TEST_DIR/bin/aws" "$TEST_DIR/bin/rsync"
+# The fake app needs no display. The real xvfb-run -a fails now and then when several start at once
+# (two pick the same number): here four "instances" share a machine, a real one renders alone.
+cat > "$TEST_DIR/bin/xvfb-run" <<'EOF'
+#!/bin/bash
+[ "$1" != -a ] || shift
+exec "$@"
+EOF
+chmod +x "$FAKE_SPOT" "$FAKE_APP" "$TEST_DIR/bin/aws" "$TEST_DIR/bin/rsync" "$TEST_DIR/bin/xvfb-run"
 convert -size 8x8 xc:red "$FAKE_DIR/base.png"
 
 events() { local n; n="$(grep -c "^$1 " "$FAKE_DIR/events" 2> /dev/null)"; echo "${n:-0}"; }
@@ -428,6 +442,10 @@ wait_until() { # wait_until <seconds> <command...>
 file_has_content() { [ -s "$1" ]; }
 balanced() { [ "$(events launch)" -eq "$(events terminate)" ]; }
 no_live_markers() { ! ls "$1"/spot/part_*.live > /dev/null 2>&1; }
+launched_four() { [ "$(events launch)" -ge 4 ]; }
+waiting_four() { [ "$(events launcher-waiting)" -ge 4 ]; }   # every launcher is in its launch_delay, its TERM trap set
+frames_home() { [ "$(find "$1/frames" -name 'f_*.png' | wc -l)" -ge "$2" ]; }   # frames_home <out dir> <at least>
+nothing_running() { ! pgrep -f "$1" > /dev/null 2>&1; }
 
 run_spot() { # run_spot <out dir> <arguments...>: sets RUN_OUT and RC
     local out_dir="$1"
@@ -540,8 +558,8 @@ holds no_live_markers "$STAMPED"; report "...it is not live any more" $?
 
 # an instance is lost in the middle of its part: the part goes again, for the missing frames only
 reset_fake
-echo "2.400000" > "$FAKE_DIR/die_at"
 LOST="$TEST_DIR/lost"
+echo "2.400000" > "$FAKE_DIR/die_at"; echo "$LOST/frames/f_00023.png" > "$FAKE_DIR/die_after"   # chunk 11's last frame is home
 run_spot "$LOST"
 expect_equal "the instance of part 2 dies during chunk 12: exit 0" "$RC" 0
 expect_equal "...5 launches and 5 terminations" "$(events launch) $(events terminate)" "5 5"
@@ -1110,7 +1128,7 @@ KEEP="$TEST_DIR/keep"
 run_spot "$KEEP" --instances 2 --region eu-west-3
 expect_equal "a run in eu-west-3 with the default 14 days: exit 0" "$RC" 0
 CLOCK_END="$(cat "$SPOT_NOW_FILE")"
-holds [ "$CLOCK_END" -gt "$((T0 + DAY))" ]; report "...(setup: the clock moved while it rendered)" $?
+expect_equal "...(setup: each of the 20 chunks moved the clock, no update was lost)" "$CLOCK_END" "$((T0 + 20 * (DAY + DAY / 10)))"
 first_create="$(grep -n '^aws scheduler create-schedule' "$FAKE_DIR/events" | head -n 1 | cut -d: -f1)"
 snapshot_create="$(grep -n '^aws scheduler create-schedule.*menger-ami-copy-snap-c0ffee1' "$FAKE_DIR/events" | head -n 1 | cut -d: -f1)"
 holds [ "$first_create" -lt "$(event_line '^launch ')" ] && holds [ -n "$snapshot_create" ] && holds [ "$snapshot_create" -lt "$(event_line '^launch ')" ]
@@ -1368,18 +1386,18 @@ echo "1.000000" > "$FAKE_DIR/hang_at"
 SIG="$TEST_DIR/signalled"
 start_spot "$SIG"
 wait_until 60 file_has_content "$FAKE_DIR/hanging"
-sleep 2
+wait_until 60 launched_four
+wait_until 60 frames_home "$SIG" 20
 kill -TERM "$SCRIPT_PID"
 wait "$SCRIPT_PID"
 expect_equal "TERM during the render: exit 143" "$?" 143
 expect_equal "...4 launches, 4 terminations" "$(events launch) $(events terminate)" "4 4"
 holds no_live_markers "$SIG"; report "...no instance is marked live" $?
 grep -qF "the workers end their instances" "$SIG.out"; report "...it says it is stopping" $?
-holds [ "$(find "$SIG/frames" -name 'f_*.png' | wc -l)" -ge 20 ]; report "...the frames of the other parts are home (at least 20)" $?
+holds frames_home "$SIG" 20; report "...the frames of the other parts are home (at least 20)" $?
 grep -q "interrupted" "$SIG/spot/attempts.tsv"; report "...the interrupted attempt is in the summary" $?
 holds [ -s "$SIG/spot/run.log" ]; report "...spot/run.log has the run" $?
-sleep 2
-! pgrep -f "$SIG/spot/tf" > /dev/null 2>&1; report "...nothing of the run is left" $?
+wait_until 30 nothing_running "$SIG/spot/tf"; report "...nothing of the run is left" $?
 
 # INT (SIGINT is ignored by a background job of a non-interactive shell: python hands the script the default)
 reset_fake
@@ -1391,6 +1409,7 @@ SPOT_LAUNCHER="$FAKE_SPOT" python3 -c 'import os, signal, sys; signal.signal(sig
     "$SCRIPT" "$FAKE_APP" Scene --out "$SIGINT_OUT" "${COMMON[@]}" --instances 4 --sync-seconds 1 --retry-delay 0 > "$SIGINT_OUT.out" 2>&1 &
 SCRIPT_PID=$!
 wait_until 60 file_has_content "$FAKE_DIR/hanging"
+wait_until 60 launched_four
 sleep 2
 kill -INT "$SCRIPT_PID"
 wait "$SCRIPT_PID"
@@ -1410,6 +1429,7 @@ SPOT_LAUNCHER="$FAKE_SPOT" "$SCRIPT" "$FAKE_APP" Scene --out "$HUP_OUT" "${COMMO
     --retry-delay 0 > "$TEST_DIR/fifo" 2>&- &
 SCRIPT_PID=$!
 wait_until 60 file_has_content "$FAKE_DIR/hanging"
+wait_until 60 launched_four
 kill -KILL "$READER"
 wait "$READER" 2> /dev/null
 sleep 2
@@ -1425,9 +1445,7 @@ reset_fake
 echo 30 > "$FAKE_DIR/launch_delay"
 LAUNCHING="$TEST_DIR/launching"
 start_spot "$LAUNCHING"
-launched_four() { [ "$(events launch)" -ge 4 ]; }
-wait_until 30 launched_four
-sleep 1
+wait_until 60 waiting_four
 kill -TERM "$SCRIPT_PID"
 wait "$SCRIPT_PID"
 expect_equal "TERM during the launches: exit 143" "$?" 143
@@ -1446,6 +1464,7 @@ KILLED="$TEST_DIR/killed"
 start_spot "$KILLED"
 FIRST_PID="$SCRIPT_PID"
 wait_until 60 file_has_content "$FAKE_DIR/hanging"
+wait_until 60 launched_four
 run_spot "$KILLED"
 expect_equal "a second run on the same --out while the first runs: exit 1" "$RC" 1
 grep -qF "another run uses" <<< "$RUN_OUT"; report "...it names the lock" $?
@@ -1454,9 +1473,9 @@ expect_equal "--reap while a run holds the lock: exit 1" "$?" 1
 holds [ "$(events launch)" -eq 4 ] && holds [ "$(events terminate)" -lt 4 ]; report "...the second run and --reap launched and terminated nothing" $?
 kill -KILL "$FIRST_PID"
 wait "$FIRST_PID" 2> /dev/null
-wait_until 40 balanced
+wait_until 120 balanced
 holds balanced; report "kill -9 of the launcher: the orphaned workers terminate every instance (4 of 4), the render still hanging" $?
-holds no_live_markers "$KILLED"; report "...no instance is marked live" $?
+wait_until 30 no_live_markers "$KILLED"; report "...no instance is marked live" $?
 rm -f "$FAKE_DIR/hang_at" "$FAKE_DIR/hanging" "$FAKE_DIR/hang_for"
 wait_until 60 flock -n "$KILLED/spot/lock" true
 : > "$FAKE_DIR/events"
@@ -1625,8 +1644,7 @@ reset_fake
 echo yes > "$FAKE_DIR/leave_instance"; echo yes > "$FAKE_DIR/launch_fulfilled"; echo 30 > "$FAKE_DIR/launch_delay"
 HALF="$TEST_DIR/half"
 start_spot "$HALF"
-wait_until 30 launched_four
-sleep 1
+wait_until 60 waiting_four
 kill -TERM "$SCRIPT_PID"
 wait "$SCRIPT_PID"
 expect_equal "TERM after fulfilment, before READY: exit 1 (the backstop found untagged instances)" "$?" 1
@@ -1668,8 +1686,10 @@ sync_frames "$UNIT_HOST"
 holds [ -s "$UNIT_OUT/frames/f_00000.png" ]; report "a zero-length local frame is fetched again, --ignore-existing does not keep it" $?
 rm -f "$UNIT_OUT"/frames/f_*.png
 touch "$UNIT_HOST/.gone"
-( sleep 1.5; rm -f "$UNIT_HOST/.gone" ) &
-ensure_frames_home 0 "$UNIT_HOST" > /dev/null
+( naps=0
+  # shellcheck disable=SC2317,SC2329  # called by ensure_frames_home: the instance is back after the second pause
+  nap() { naps=$((naps + 1)); [ "$naps" -lt 2 ] || rm -f "$UNIT_HOST/.gone"; }
+  ensure_frames_home 0 "$UNIT_HOST" > /dev/null )
 expect_equal "an instance that does not answer once or twice is not 'gone': ensure_frames_home: status" "$?" 0
 expect_equal "...it asked again and fetched the 4 frames" "$(find "$UNIT_OUT/frames" -name 'f_*.png' -size +0 | wc -l)" 4
 rm -f "$UNIT_OUT"/frames/f_*.png
@@ -1677,6 +1697,10 @@ touch "$UNIT_HOST/.gone"
 ensure_frames_home 0 "$UNIT_HOST" > /dev/null
 expect_equal "an instance that never answers is given up after 3 tries (status 0: nothing more to fetch)" "$?" 0
 grep -qF "not reachable (3 tries)" "$UNIT_OUT/spot/part_0.log"; report "...and says so" $?
+rm -f "$UNIT_HOST/.gone"
+# shellcheck disable=SC2016  # HOME is the "instance's"
+remote_run "$UNIT_HOST" 'touch "$HOME/.gone"; echo "STATE: died"' > /dev/null
+expect_equal "an instance that goes away while a command runs on it is unreachable (255, like ssh), its answer does not count" "$?" 255
 
 # ---- the dead-man test mode, and a --reap on states a killed run left ----
 
