@@ -93,6 +93,48 @@ class TAnimationCLIOptionsSuite extends AnyFlatSpec with Matchers:
         "--animate", "frames=10:rot-y=0-360"
       ))
 
+  // menger#71 (F95): the preview restarts at --start-t after the last frame.
+  "--loop" should "be off by default" in:
+    SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--preview")).loop() shouldBe false
+
+  it should "be accepted with --preview" in:
+    SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--preview", "--loop")).loop() shouldBe true
+
+  it should "be accepted with --playback every-frame" in:
+    val opts = SafeMengerCLIOptions(
+      Seq("--scene", "glass-sphere", "--playback", "every-frame", "--loop"))
+    opts.loop() shouldBe true
+
+  it should "be rejected without --preview or --playback every-frame, naming both" in:
+    val e = the[ScallopException] thrownBy
+      SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--loop"))
+    e.getMessage should (include("--loop") and include("--preview") and include("every-frame"))
+
+  it should "be rejected with the default real-time playback" in:
+    an[ScallopException] should be thrownBy
+      SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--playback", "realtime", "--loop"))
+
+  it should "need at least 2 frames with --preview" in:
+    val e = the[ScallopException] thrownBy
+      SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--preview", "--loop", "--frames", "1"))
+    e.getMessage should include("--loop needs at least 2 frames and --end-t after --start-t")
+
+  it should "need --end-t after --start-t with --preview" in:
+    val e = the[ScallopException] thrownBy
+      SafeMengerCLIOptions(Seq(
+        "--scene", "glass-sphere", "--preview", "--loop", "--start-t", "2", "--end-t", "2"))
+    e.getMessage should include("--loop needs at least 2 frames and --end-t after --start-t")
+
+  it should "accept 2 frames with --preview" in:
+    noException should be thrownBy
+      SafeMengerCLIOptions(Seq("--scene", "glass-sphere", "--preview", "--loop", "--frames", "2"))
+
+  it should "be rejected with --headless, where there is no window to loop in" in:
+    val e = the[ScallopException] thrownBy
+      SafeMengerCLIOptions(Seq(
+        "--scene", "glass-sphere", "--preview", "--loop", "--headless", "--save-name", "o.png"))
+    e.getMessage should (include("--loop") and include("--headless"))
+
   "--start-t and --end-t" should "have defaults of 0 and 1" in:
     val opts = SafeMengerCLIOptions(Seq(
       "--scene", "glass-sphere",

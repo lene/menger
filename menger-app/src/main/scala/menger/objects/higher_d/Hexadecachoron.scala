@@ -3,12 +3,13 @@ package menger.objects.higher_d
 import menger.common.Vector
 
 /** Hexadecachoron (16-cell) — 4D orthoplex.
-  * 8 vertices: (±s,0,0,0) permutations. 16 tetrahedral cells → 64 triangular faces. */
+  * 8 vertices: (±s,0,0,0) permutations. 16 tetrahedral cells → 64 triangular faces.
+  * `size` is the circumradius (menger#66), so s = size; the edge length is √2·size. */
 case class Hexadecachoron(size: Float = 1f) extends Mesh4D:
   type V = 3
 
   lazy val vertices: Seq[Vector[4]] =
-    val s = size * 0.707106781f  // 1/√2
+    val s = size
     Seq(
       Vector[4]( s, 0f, 0f, 0f), Vector[4](-s, 0f, 0f, 0f),
       Vector[4](0f,  s, 0f, 0f), Vector[4](0f, -s, 0f, 0f),

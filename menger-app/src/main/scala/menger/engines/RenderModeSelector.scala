@@ -28,10 +28,8 @@ object RenderModeSelector:
       TypeRegistry.forType(types.head).get.sceneTypeFactory(specs)
     else
       val hasAnalytical = types.exists(ObjectType.isAnalyticalPrimitive)
-      val hasCubeSponge = types.contains("cube-sponge")
       val hasIFS4D      = types.exists(ObjectType.isIFS4D)
-      val otherTypes    = types.filterNot(t =>
-        ObjectType.isAnalyticalPrimitive(t) || t == "cube-sponge")
+      val otherTypes    = types.filterNot(ObjectType.isAnalyticalPrimitive)
       // SceneGroups.buildOrder gives each IFS fractal type its own group (menger#134).
       val mixable = otherTypes.forall(t => ObjectType.isTriangleMesh(t) || ObjectType.isIFS4D(t))
 
@@ -39,11 +37,8 @@ object RenderModeSelector:
         SceneType.Curves(specs)
       else if types.forall(ObjectType.isTriangleMesh) then
         SceneType.TriangleMeshes(specs)
-      else if (hasAnalytical || hasCubeSponge || hasIFS4D) && mixable then
-        val tag = otherTypes.headOption.getOrElse(
-          if hasCubeSponge then "cube-sponge"
-          else types.find(ObjectType.isAnalyticalPrimitive).get
-        )
+      else if (hasAnalytical || hasIFS4D) && mixable then
+        val tag = otherTypes.headOption.getOrElse(types.find(ObjectType.isAnalyticalPrimitive).get)
         SceneType.SimpleMixed(specs, tag)
       else if types.forall(ObjectType.isMenger4D) then
         SceneType.Menger4D(specs)

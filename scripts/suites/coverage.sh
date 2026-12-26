@@ -22,7 +22,11 @@ REPORT_FILE="menger-app/target/scala-3.8.3/scoverage-report/scoverage.xml"
 
 # Clean separately to avoid ClassNotFoundException with scoverage instrumented classes
 sbt "project mengerApp" clean --warn
-__GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a sbt "project mengerApp" "set coverageEnabled := true" test coverageReport --warn
+# --warn drops ScalaTest's failure lines (it reports them at info level), leaving only the suite name
+# under "Failed tests:". The stderr reporter below prints just the failures and the summary, and
+# sbt shows stderr at --warn.
+SCALATEST_FAILURES_ONLY='set mengerApp / Test / testOptions += Tests.Argument(TestFrameworks.ScalaTest, "-eNCXEHLOPQRM")'
+__GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a sbt "project mengerApp" "set coverageEnabled := true" "$SCALATEST_FAILURES_ONLY" test coverageReport --warn
 COVERAGE_STATUS=$?
 
 if [ "$COVERAGE_STATUS" -ne 0 ]; then

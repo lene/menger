@@ -26,17 +26,18 @@ rendering_flags:
   - --caustics
   - --animate
   - --denoise
-  - --shadows
   - --transparent-shadows
   - --fog
   - --cross
   - --antialiasing
   - --rot-x
   - --accumulation-frames
+  - --ambient
   # menger#93: rendering flags both scripts already exercised, now required too.
   - --aa-max-depth
   - --camera-lookat
   - --camera-pos
+  - --caustics-intensity
   - --caustics-iterations
   - --caustics-photons
   - --cross-length
@@ -75,6 +76,7 @@ flags_exempt:
   - --stats-json            # diagnostics (benchmark.sh)
   - --render-lock-path      # process coordination (WindowLockSuite)
   - --idle-pause-seconds    # interactive window idling, no image
+  - --loop                  # interactive window playback, no image (manual-test.sh)
 
 # Rendering or agent-facing flags that still need an entry in one or both scripts. Remove a flag
 # from here and add it to rendering_flags once both scripts cover it (the suite says when).

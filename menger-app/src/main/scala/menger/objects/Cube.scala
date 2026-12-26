@@ -23,4 +23,4 @@ case class Cube(
       Face(center.x, center.y, center.z + half, scale, Direction.Z),
       Face(center.x, center.y, center.z - half, scale, Direction.negZ)
     ).filterNot(f => excluded.contains(f.normal))
-    TriangleMeshData.merge(faces.map(_.toTriangleMesh))
+    MeshConcat.concatenate(faces.map(_.toTriangleMesh))

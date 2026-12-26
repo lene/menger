@@ -1,6 +1,10 @@
 package menger.dsl
 
+import scala.annotation.tailrec
+
 import menger.common.Const
+import menger.objects.LSystemGrammar
+import menger.objects.higher_d.NdSponge
 
 /** Central resource ceilings, enforced identically wherever a scene can request them: DSL
   * object constructors' `require`s, the CLI `ObjectSpecParser`, and
@@ -14,46 +18,66 @@ object ResourceLimits:
     * level (`require`/`Left`, not just a log line). */
   case class LevelLimit(warnAt: Int, max: Int)
 
-  // One limit per 3D sponge type: they draw the same sponge at very different costs (usability
-  // review 2026-10, session 4, F86). `Const.Engine.cubeSpongeMaxLevel` predates the split and
-  // names the 3D ("cube-based") sponges as a family, not the `cube-sponge` type.
+  // One limit per 3D sponge type (usability review 2026-10, session 4, F86).
+  // `Const.Engine.cubeSpongeMaxLevel` predates the split and names the 3D ("cube-based")
+  // sponges as a family; the `cube-sponge` type it was named after is removed (menger#210).
 
-  /** `sponge-surface`: a mesh of the visible surface only. */
-  val surfaceSpongeLevel: LevelLimit =
-    LevelLimit(Const.Engine.spongeLevelWarningThreshold, Const.Engine.cubeSpongeMaxLevel)
-
-  /** `sponge-volume`: one CPU mesh of the 20^level cubes' visible faces. Level 5 (13.1M
+  /** `sponge`: one CPU mesh of the 20^level cubes' visible faces. Level 5 (13.1M
     * triangles) used to run the render window out of memory while it was merged level by
-    * level; built into one array it opens in about 10 s at about 4.5 GB (measured 2026-10-13). */
-  val volumeSpongeLevel: LevelLimit =
+    * level; written straight into the two mesh arrays, in parallel, the build takes under a second
+    * and needs no more heap than the mesh itself, about 1 GB (measured 2026-11-16, menger#68). */
+  val spongeLevel: LevelLimit =
     LevelLimit(Const.Engine.spongeLevelWarningThreshold, Const.Engine.cubeSpongeMaxLevel)
 
-  /** `cube-sponge` (deprecated, menger#76): one GPU instance per cube, so the instance table is
-    * the ceiling. Level 3 is 8000 instances and level 2.x at most 10800
-    * (`CubeSpongeGenerator.cubeCount`), but any level above 3 needs 216000, more than
-    * `Const.maxInstancesLimit`. It had no limit of its own, and the manifest claimed 5. */
-  val cubeSpongeInstancedMaxLevel = 3
-  val cubeSpongeInstancedLevel: LevelLimit =
-    LevelLimit(Const.Engine.spongeLevelWarningThreshold, cubeSpongeInstancedMaxLevel)
   /** Edge tubes on a 3D mesh sponge (`MeshEdges3D`): one cylinder instance per edge, 22,512
     * at level 3 and 427,728 at level 4, past `Const.maxInstancesLimit`. Checked from the level
     * (`SceneCost`), since counting the edges means building the mesh: refusing a level-4
     * sponge's edges that way took 5 GB (menger#132). A fractional level draws the next level's
     * edges too, so 3.x is over as well. */
   val edgeTubeSpongeMaxLevel = 3
-  val tesseractSpongeVolumeLevel: LevelLimit =
+  val tesseractSpongeLevel: LevelLimit =
     LevelLimit(Const.Engine.tesseractSpongeWarnLevel, Const.Engine.tesseractSpongeMaxLevel)
-  val tesseractSpongeSurfaceLevel: LevelLimit =
-    LevelLimit(Const.Engine.tesseractSponge2WarnLevel, Const.Engine.tesseractSponge2MaxLevel)
+
+  /** Every face of a mesh sponge or n-cube is a square: two triangles. */
+  val TrianglesPerFace = 2L
+
+  /** How many times over the budget the cheap face-count bound may run before an n-sponge level
+    * is refused without counting. The count is exact and free, so this only caps the key array
+    * that a build allocates. */
+  val NdSpongeBoundHeadroom = 4L
+
+  /** The upper limit of an n-sponge's level (`HypercubeSponge.level`) in `n` dimensions at the
+    * default k: the highest level whose cheap bound of faces is within [[NdSpongeBoundHeadroom]]
+    * times the scene's triangle budget and which the build can allocate. It is a limit on what a
+    * constructor accepts, not a promise that the level fits: the bound is up to about 2x above
+    * the true face count, so `SceneCost` decides a scene at load time, counting exactly. At 16M
+    * triangles the limits are 3, 2, 2, 1, 1 (4D to 8D). The highest level offered is no promise
+    * that it fits. `sceneMaxTriangles` is read on every call, so a budget made configurable
+    * (menger#179) moves the limit with it. */
+  def ndSpongeLevel(n: Int): LevelLimit =
+    // ponytail: the 4x headroom lets the exact count in SceneCost decide the levels between the
+    // bound and the budget; it is no promise that a level up to the bound fits.
+    def admitted(level: Int): Boolean =
+      NdSponge.isBuildable(n, level, NdSponge.DefaultMaxCentreCoordinates) &&
+        ndSpongeBoundAdmits(
+          NdSponge.upperBoundFaces(n, level, NdSponge.DefaultMaxCentreCoordinates)
+        )
+    @tailrec
+    def highest(level: Int): Int = if admitted(level + 1) then highest(level + 1) else level
+    val max = highest(0)
+    LevelLimit(max, max)
+
+  /** Whether an n-sponge with at most `upperBoundFaces` faces is within the bound's headroom
+    * over `budget` triangles (`sceneMaxTriangles` unless the engine knows the free GPU memory):
+    * divided, not multiplied, since the bound saturates at Long.MaxValue. */
+  def ndSpongeBoundAdmits(upperBoundFaces: Long, budget: Long = sceneMaxTriangles): Boolean =
+    upperBoundFaces / NdSpongeBoundHeadroom <= budget / TrianglesPerFace
 
   /** Keyed by normalized object-type name (`menger.spec.ObjectType.normalize`). Shared by
     * `InteractiveEngine`'s level table and `ObjectSpecParser.validateSpongeLevel`. */
   val levelLimitByObjectType: Map[String, LevelLimit] = Map(
-    "sponge-volume"            -> volumeSpongeLevel,
-    "sponge-surface"           -> surfaceSpongeLevel,
-    "cube-sponge"              -> cubeSpongeInstancedLevel,
-    "tesseract-sponge-volume"  -> tesseractSpongeVolumeLevel,
-    "tesseract-sponge-surface" -> tesseractSpongeSurfaceLevel,
+    "sponge"                   -> spongeLevel,
+    "tesseract-sponge"         -> tesseractSpongeLevel,
   )
 
   /** `sponge-recursive-ias` accepts levels from `recursiveIasMinLevel` up to (excluding)
@@ -63,11 +87,11 @@ object ResourceLimits:
   val recursiveIasMaxLevel = 13
 
   /** Recursion-depth ceiling shared by all three GPU-projected 4D IFS types (menger4d,
-    * sierpinski4d, hexadecachoron4d, `Instanced4DSceneBuilder`'s `IFS4DType.maxLevel`). Each
-    * shader's own traversal stack (`S4D_MAX_STACK`, `H4D_MAX_STACK`) already guards against
-    * overflow by silently pruning, so this ceiling is about avoiding a pointlessly slow,
-    * silently-truncated-looking render rather than a crash -- same number as menger4d's
-    * pre-existing `MAX_4D_LEVEL` bound, applied uniformly instead of only to one of the three.
+    * sierpinski4d, hexadecachoron4d, `Instanced4DSceneBuilder`'s `IFS4DType.maxLevel`). The
+    * shaders' depth-first stacks are sized for exactly this level at compile time
+    * (`IFS4D_MAX_LEVEL`), so every level the DSL accepts is traversed in full. The dsl layer
+    * may not see menger-geometry, so the number is repeated there (`Ifs4dLevels.Max`) and in the
+    * shaders' header; `Ifs4dTraversalStackSuite` keeps the three equal.
     */
   val ifs4dMaxLevel = 14
 
@@ -83,6 +107,32 @@ object ResourceLimits:
     * re-runs the whole render, caustics included; the corpus goes up to 64. */
   val renderAccumulationMax = 256
 
+  // --- Render output caps (decided by user 2026-12-10: "8K, 36k frames", menger#140) -------------
+  // Enforced by the CLI (`CliValidation`) and mirrored by `docker/scene-validator/render-caps.sh`
+  // (a test holds the two to the same numbers): the render window's host X server is sized from
+  // `--width`/`--height` outside any cgroup, and every frame is a file on a writable mount.
+
+  /** 8K UHD: 7680 x 4320. */
+  val Uhd8kWidth = 7680
+  val Uhd8kHeight = 4320
+
+  /** Either side may be as long as 8K UHD's long one (a portrait render), but together they may
+    * not exceed 8K UHD's pixel count: 7680 x 7680 is within each cap and 1.8 times the pixels. */
+  val renderMaxWidth = Uhd8kWidth
+  val renderMaxHeight = Uhd8kWidth
+  val renderMaxPixels: Long = Uhd8kWidth.toLong * Uhd8kHeight
+
+  /** `--frames` and the total of `--animate`'s `frames=N` parts: 20 minutes at 30 fps. */
+  val renderMaxFrames = 36_000
+
+  /** `Occlusion.samples` / `--ambient occlusion:<samples>` upper bound: the ceiling optix-jni
+    * checks in `setAmbient` (`kMaxAmbientSamples`). The lower bound is 1. */
+  val ambientSamplesMax = 64
+
+  /** `Occlusion.radius` lower bound (world units; infinity is allowed and means unlimited):
+    * optix-jni's `kMinAmbientRadius`. */
+  val ambientRadiusMin = 0.01f
+
   // --- Scene-wide budget (review 2026-10-14, menger#80) -----------------------------------
   // Each limit above caps one field; the budget caps what they multiply into, so a scene with
   // every field inside its own cap still cannot hang or run the host renderer out of memory.
@@ -90,11 +140,20 @@ object ResourceLimits:
   // every engine build.
 
   /** Triangles held at once by all mesh objects, both levels of a fractional one counted. One
-    * level-5 volume sponge (13.1M, about 4.5 GB heap) fits; two -- which ran the render window
-    * out of memory in usability sessions 3 and 4 -- do not. */
+    * level-5 sponge (13.1M, about 4.5 GB heap) fits; two -- which ran the render window
+    * out of memory in usability sessions 3 and 4 -- do not. This is the budget wherever the free
+    * GPU memory is unknown (the scene validator and the manifest, which see no GPU, an engine
+    * before it has a renderer); an engine with a renderer uses what the free GPU memory takes
+    * instead (`VramBudget`, menger#179), which on a bigger GPU is more. */
   val sceneMaxTriangles = 16_000_000L
 
-  /** Whole renders per displayed frame: level-mix worlds (`LevelMix.worlds`) x accumulation. */
+  /** Symbols of expanded L-system strings and control points of curves, all objects together:
+    * what a build of these objects (neither has a triangle mesh) allocates and walks. It is the
+    * longest string one L-system rewrite may reach (`LSystemGrammar.MaxLength`), which that
+    * rewrite already refused one step too late. */
+  val sceneMaxProceduralElements: Long = LSystemGrammar.MaxLength
+
+  /** Whole renders per displayed frame: level-mix worlds (`LevelMix.worldCount`) x accumulation. */
   val sceneMaxRendersPerFrame = 128L
 
   /** Caustics photons traced per displayed frame: photons x iterations x renders per frame.

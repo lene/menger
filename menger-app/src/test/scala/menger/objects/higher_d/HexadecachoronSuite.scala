@@ -11,8 +11,8 @@ class HexadecachoronSuite extends AnyFlatSpec with Matchers with Polytope4DContr
   val expectedE           = 24
   val expectedF           = 32
   val expectedC           = 16
-  val expectedVertexNorm  = (1.0 / math.sqrt(2)).toFloat   // s = 1/√2 for size=1
-  val expectedEdgeLength  = 1.0f                            // s√2 = 1
+  val expectedVertexNorm  = 1.0f                            // circumradius = size (menger#66)
+  val expectedEdgeLength  = math.sqrt(2.0).toFloat          // edge = √2 · size
   val expectedCellShape   = CellShapeContract.assertTetrahedron
 
   registerPolytopeTests()

@@ -16,6 +16,14 @@
 // (little-endian, no padding — every field is 4-byte aligned, 96 bytes total).
 //==============================================================================
 
+// Recursion-depth ceiling of every 4D IFS shape. The Scala side's
+// menger.dsl.ResourceLimits.ifs4dMaxLevel must equal it (Ifs4dTraversalStackSuite).
+#define IFS4D_MAX_LEVEL 14
+
+// Deepest the depth-first traversal stack gets when a node pops and pushes all `children` of
+// them, down to IFS4D_MAX_LEVEL: each level leaves (children - 1) siblings pending.
+#define IFS4D_STACK_CAPACITY(children) (IFS4D_MAX_LEVEL * ((children) - 1) + 1)
+
 struct Menger4DData {
     float pos[3];          // 3D world position of the sponge center (12 bytes)
     float scale;           // World scale (projected coords multiplied by this) (4 bytes)

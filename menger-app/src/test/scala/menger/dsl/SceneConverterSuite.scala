@@ -4,11 +4,12 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 
 class SceneConverterSuite extends AnyFlatSpec with Matchers:
 
-  private val fallbackCaustics = Caustics.Disabled.toCausticsConfig
+  private val fallbackCaustics = CausticsSettings(Caustics.Disabled.toCausticsConfig)
 
   "SceneConverter.convert" should "convert a basic sphere scene" in:
     val scene = Scene(Camera.Default, Sphere(Material.Glass))
@@ -22,6 +23,23 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
     val scene = Scene(Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics.Default)
     val result = SceneConverter.convert(scene, fallbackCaustics)
     result.caustics should not be fallbackCaustics
+
+  it should "carry the intensity of the scene's caustics" in:
+    val scene = Scene(
+      Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics(intensity = 5f))
+    SceneConverter.convert(scene, fallbackCaustics).caustics.intensity shouldBe 5f
+
+  it should "use the fallback intensity for a scene without caustics" in:
+    val scene = Scene(Camera.Default, Sphere(Material.Glass))
+    SceneConverter.convert(scene, fallbackCaustics).caustics.intensity shouldBe 1f
+    SceneConverter.convert(scene, fallbackCaustics.copy(intensity = 3f))
+      .caustics.intensity shouldBe 3f
+
+  it should "prefer the scene's intensity over the fallback" in:
+    val scene = Scene(
+      Camera.Default, List(Sphere(Material.Glass)), List.empty, Caustics(intensity = 5f))
+    SceneConverter.convert(scene, fallbackCaustics.copy(intensity = 3f))
+      .caustics.intensity shouldBe 5f
 
   it should "include lights from the scene" in:
     val light = Directional(Vec3(1f, -1f, -1f))
@@ -43,10 +61,10 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
   "SceneConverter.validateSceneMaterials" should "accept all object types without error" in:
     val sphere = Sphere(Material.Glass)
     val cube = Cube(Material.Gold)
-    val sponge = Sponge(SpongeType.VolumeFilling, 2f, Material.Copper)
+    val sponge = Sponge(SpongeType.Mesh, 2f, Material.Copper)
     val tesseract = Tesseract(material = Some(Material.Glass), edgeMaterial = Some(Material.Gold))
     val tesseractSponge = TesseractSponge(
-      TesseractSpongeType.VolumeRemoving, level = 1f,
+      level = 1f,
       material = Some(Material.Copper), edgeMaterial = Some(Material.Copper)
     )
     val scene = Scene(Camera.Default, List(sphere, cube, sponge, tesseract, tesseractSponge))
@@ -59,16 +77,28 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
     result.denoiseMode shouldBe DenoiseMode.Off
 
   it should "include render config when scene has render set" in:
-    val scene = Scene(Camera.Default, Sphere(Material.Glass)).copy(render = Some(RenderSettings(shadows = true)))
+    val scene = Scene(Camera.Default, Sphere(Material.Glass)).copy(render = Some(RenderSettings(antialiasing = true)))
     val result = SceneConverter.convert(scene, fallbackCaustics)
     result.render shouldBe defined
-    result.render.get.shadows shouldBe true
+    result.render.get.antialiasing shouldBe true
 
   it should "forward denoise mode from render settings" in:
     val scene = Scene(Camera.Default, Sphere(Material.Glass))
       .copy(render = Some(RenderSettings(denoise = DenoiseMode.Final)))
     val result = SceneConverter.convert(scene, fallbackCaustics)
     result.denoiseMode shouldBe DenoiseMode.Final
+
+  it should "leave the ambient model unset when the scene does not choose one" in:
+    val scene = Scene(Camera.Default, Sphere(Material.Glass))
+    SceneConverter.convert(scene, fallbackCaustics).ambient shouldBe None
+    val withRender = scene.copy(render = Some(RenderSettings()))
+    SceneConverter.convert(withRender, fallbackCaustics).ambient shouldBe None
+
+  it should "forward the ambient model from render settings" in:
+    val scene = Scene(Camera.Default, Sphere(Material.Glass))
+      .copy(render = Some(RenderSettings(ambient = Some(Ambient.Occlusion(64, 0.5f)))))
+    SceneConverter.convert(scene, fallbackCaustics).ambient shouldBe
+      Some(Ambient.Occlusion(64, 0.5f))
 
   it should "default envMap to None when scene has no envMap set" in:
     val scene = Scene(Camera.Default, Sphere(Material.Glass))
@@ -118,8 +148,8 @@ class SceneConverterSuite extends AnyFlatSpec with Matchers:
   it should "handle objects without materials" in:
     val sphere = Sphere()
     val cube = Cube()
-    val sponge = Sponge(SpongeType.SurfaceUnfolding, 2f)
+    val sponge = Sponge(SpongeType.Mesh, 2f)
     val tesseract = Tesseract()
-    val tesseractSponge = TesseractSponge(TesseractSpongeType.SurfaceSubdividing, level = 1f)
+    val tesseractSponge = TesseractSponge(level = 1f)
     val scene = Scene(Camera.Default, List(sphere, cube, sponge, tesseract, tesseractSponge))
     noException should be thrownBy SceneConverter.convert(scene, fallbackCaustics)

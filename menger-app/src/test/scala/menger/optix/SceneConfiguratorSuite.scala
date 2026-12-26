@@ -23,6 +23,16 @@ class SceneConfiguratorSuite extends AnyFlatSpec with Matchers with MockFactory:
     (renderer.setCamera _).expects(pos, lookAt, up, *).once()
     configurator().configureCamera(renderer)
 
+  it should "use 45 degrees horizontally unless the scene says otherwise" in:
+    val renderer = mock[OptiXRenderer]
+    (renderer.setCamera _).expects(pos, lookAt, up, 45f).once()
+    configurator().configureCamera(renderer)
+
+  it should "use the scene's horizontal field of view" in:
+    val renderer = mock[OptiXRenderer]
+    (renderer.setCamera _).expects(pos, lookAt, up, 35f).once()
+    new SceneConfigurator(pos, lookAt, up, Array.empty[Light], 35f).configureCamera(renderer)
+
   "configureLights" should "forward an explicit light list via setLights" in:
     val renderer = mock[OptiXRenderer]
     val lights = Array[Light](Light.Directional(Vector[3](-1f, 1f, -1f), Color(1f, 1f, 1f), 1.0f))

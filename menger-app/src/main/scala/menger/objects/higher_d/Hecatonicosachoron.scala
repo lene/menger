@@ -11,7 +11,7 @@ import menger.common.Vector
   *   - each edge              → one pentagonal face (5 cells around each edge)
   *   - each vertex            → one dodecahedral cell (20 cells around each vertex)
   *
-  * Edge length = size/φ² ≈ 0.382·size; circumradius = size. */
+  * Circumradius = size; edge length = size/(√2·φ²) ≈ 0.270·size. */
 case class Hecatonicosachoron(size: Float = 1f) extends Mesh4D:
   type V = 5
 

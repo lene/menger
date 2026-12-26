@@ -40,25 +40,18 @@ class FractionalHoleCapsSuite extends AnyFlatSpec with Matchers:
   private def transparentAndOpaque(mesh: TriangleMeshData): (Seq[Quad], Seq[Quad]) =
     quads(mesh).partition(_.alpha < 1f)
 
-  private def surface(level: Float) = SpongeBySurface(Vector.Zero[3], 1f, level)
-  private def volume(level: Float) = SpongeByVolume(Vector.Zero[3], 1f, level)
+  private def sponge(level: Float) = SpongeMesh(Vector.Zero[3], 1f, level)
 
   Seq(0.5f, 1.5f).foreach { level =>
-    s"A fractional SpongeBySurface at level $level" should
+    s"A fractional SpongeMesh at level $level" should
       "fade no face that lies over an opaque one" in:
-        val (transparent, opaque) = transparentAndOpaque(surface(level).toTriangleMesh)
-        transparent should not be empty
-        transparent.count(t => opaque.exists(overlaps(t, _))) shouldBe 0
-
-    s"A fractional SpongeByVolume at level $level" should
-      "fade no face that lies over an opaque one" in:
-        val (transparent, opaque) = transparentAndOpaque(volume(level).toTriangleMesh)
+        val (transparent, opaque) = transparentAndOpaque(sponge(level).toTriangleMesh)
         transparent should not be empty
         transparent.count(t => opaque.exists(overlaps(t, _))) shouldBe 0
   }
 
-  "The hole caps of SpongeBySurface level 0.5" should "be the centre third of each cube face" in:
-    val (transparent, _) = transparentAndOpaque(surface(0.5f).toTriangleMesh)
+  "The hole caps of SpongeMesh level 0.5" should "be the centre third of each cube face" in:
+    val (transparent, _) = transparentAndOpaque(sponge(0.5f).toTriangleMesh)
     transparent should have size 6
     all(transparent.map(_.alpha)) shouldBe 0.5f
     transparent.foreach { cap =>
@@ -69,5 +62,5 @@ class FractionalHoleCapsSuite extends AnyFlatSpec with Matchers:
     }
 
   they should "count one per exposed level-n face" in:
-    val capCount = transparentAndOpaque(volume(1.25f).toTriangleMesh)._1.size
-    capCount shouldBe volume(1f).toTriangleMesh.numVertices / 4
+    val capCount = transparentAndOpaque(sponge(1.25f).toTriangleMesh)._1.size
+    capCount shouldBe sponge(1f).toTriangleMesh.numVertices / 4

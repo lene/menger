@@ -2,12 +2,13 @@ package menger.engines
 
 import java.util.concurrent.atomic.AtomicReference
 
-import menger.common.CausticsConfig
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.ExecutionConfig
 import menger.config.TAnimationConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.dsl.Scene
@@ -30,8 +31,9 @@ class PreviewEngine(
   initialPreviewConfig: TAnimationConfig,
   executionConfig: ExecutionConfig,
   override val renderConfig: RenderConfig,
-  val causticsConfig: CausticsConfig,
+  val causticsSettings: CausticsSettings,
   denoiseModeOverride: Option[DenoiseMode] = None,
+  ambientOverride: Option[Ambient] = None,
   override val realtime: Boolean = false,
   userSetMaxInstances: Boolean = false,
   // When set (a real `--scene <file.scala>`), the file is watched and an edit that stays an
@@ -40,7 +42,9 @@ class PreviewEngine(
   // Every-frame looping playback instead of real time (`--playback every-frame`, session 4,
   // F95), and the idle pause (menger#75).
   override val everyFrame: Boolean = false,
-  idlePause: Double = 600.0
+  idlePause: Double = 600.0,
+  // `--preview --loop` (menger#71): restart at the start after the last frame.
+  override val loop: Boolean = false
 )(using ProfilingConfig)
     extends BaseEngine(executionConfig.maxInstances)
     with WithPreview
@@ -58,7 +62,7 @@ class PreviewEngine(
   )
 
   private def stateFor(fn: Float => Scene, config: TAnimationConfig): PreviewState =
-    val firstFrame = SceneConverter.convert(fn(config.startT), causticsConfig)
+    val firstFrame = SceneConverter.convert(fn(config.startT), causticsSettings)
     PreviewState(
       fn,
       config,
@@ -67,7 +71,8 @@ class PreviewEngine(
         firstFrame.camera.position,
         firstFrame.camera.lookAt,
         firstFrame.camera.up,
-        firstFrame.lights.toArray
+        firstFrame.lights.toArray,
+        firstFrame.camera.horizontalFov
       )
     )
 
@@ -100,16 +105,27 @@ class PreviewEngine(
   override protected def onStartupFailed(e: Throwable): Unit = startupFailed(e)
   override protected def onFrameFailed(context: String, e: Throwable): Unit = frameFailed(context, e)
   override protected def onFrameSlow(detail: String): Unit = frameSlow(detail)
+  override protected def onFrameDrawn(): Unit = firstFrameDrawn()
 
-  override protected def denoiseMode: DenoiseMode =
-    denoiseModeOverride.getOrElse(firstFrameConfigs.denoiseMode)
+  // The command line's --denoise/--no-denoise wins over the scene's, for every frame.
+  override protected def denoiseModeFor(configs: SceneConverter.SceneConfigs): DenoiseMode =
+    denoiseModeOverride.getOrElse(configs.denoiseMode)
+
+  override protected def denoiseMode: DenoiseMode = denoiseModeFor(firstFrameConfigs)
 
   override protected def accumulationFrames: Int = firstFrameConfigs.accumulationFrames
+
+  // The command line's --ambient wins over the scene's, for every frame.
+  override protected def ambientFor(configs: SceneConverter.SceneConfigs): Option[Ambient] =
+    ambientOverride.orElse(configs.ambient)
+
+  override protected def ambient: Option[Ambient] = ambientFor(firstFrameConfigs)
 
   override protected val cameraState: CameraState = CameraState(
     firstFrameConfigs.camera.position,
     firstFrameConfigs.camera.lookAt,
-    firstFrameConfigs.camera.up
+    firstFrameConfigs.camera.up,
+    firstFrameConfigs.camera.horizontalFov
   )
 
   // Mouse orbit/pan/zoom (usability session 3, F68b). A 4D rotation event has no observer here.
@@ -152,7 +168,8 @@ class PreviewEngine(
       renderer,
       cameraController.currentEye.toVector3,
       cameraController.currentLookAt.toVector3,
-      cameraController.currentUp.toVector3
+      cameraController.currentUp.toVector3,
+      sceneCamera.horizontalFov
     )
 
   override def create(): Unit =
@@ -185,25 +202,33 @@ class PreviewEngine(
     stopWatchingSceneFile()
     super.dispose()
 
+  override protected def showReloadNote(note: Option[String]): Unit =
+    GdxRuntime.postRunnable(() => setReloadNote(note))
+
   // Runs on the watcher's own thread; the swap itself happens on the GL thread. A bad edit is
   // logged and the playing scene keeps running -- it must never kill the window.
   private def startWatchingSceneFile(file: java.io.File): Unit =
-    watchSceneFile(file) { loaded =>
+    watchSceneFile(file) { (loaded, sha) =>
       PreviewEngine.reloadDecision(loaded, previewConfig, realtime, everyFrame) match
         case PreviewEngine.Reload(fn, config) =>
-          GdxRuntime.postRunnable(() => reloadScene(file, fn, config))
-        case PreviewEngine.KindChanged     => kindChanged(file, toAnimated = false)
-        case PreviewEngine.Rejected(failure) => reloadFailed(file, failure)
+          GdxRuntime.postRunnable(() => reloadScene(file, fn, config, sha))
+        case PreviewEngine.KindChanged     => kindChanged(file, toAnimated = false, sha)
+        case PreviewEngine.Rejected(failure) => reloadFailed(file, failure, sha)
     }
 
   // GL thread. The preview takes its camera from the scene on every frame, so a camera edit
   // shows without further handling (F64). The new scene's first frame is checked before the
   // swap (review 2026-10-14, menger#101): a scene that cannot build used to replace the playing
   // one and then fail on every frame.
-  private def reloadScene(file: java.io.File, fn: Float => Scene, config: TAnimationConfig): Unit =
+  private def reloadScene(
+    file: java.io.File, fn: Float => Scene, config: TAnimationConfig, sha: String
+  ): Unit =
     noteActivity() // an edit is not idleness
     val checked = scala.util.Try(stateFor(fn, config)).flatMap(newState =>
-      precheck(newState.firstFrameConfigs.scene.objectSpecs.getOrElse(Nil)).map(_ => newState))
+      precheck(
+        newState.firstFrameConfigs.scene.objectSpecs.getOrElse(Nil),
+        newState.firstFrameConfigs.accumulationFrames
+      ).map(_ => newState))
     checked match
       case scala.util.Success(newState) =>
         def fileProjections(s: PreviewState) =
@@ -211,9 +236,9 @@ class PreviewEngine(
         if fileProjections(state.get()) != fileProjections(newState) then
           offset4D.set(Interactive4DOffset.Zero)
         state.set(newState)
-        reloaded("animated scene", s"duration ${config.endT}s")
+        reloaded("animated scene", s"duration ${config.endT}s", sha)
         requestRedraw()
-      case scala.util.Failure(e) => reloadFailed(file, SceneFailure.of(e))
+      case scala.util.Failure(e) => reloadFailed(file, SceneFailure.of(e), sha)
 
 object PreviewEngine:
 

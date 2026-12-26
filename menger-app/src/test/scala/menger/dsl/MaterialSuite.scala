@@ -72,6 +72,27 @@ class MaterialSuite extends AnyFlatSpec with Matchers:
     copper.color.r should be > copper.color.g
     copper.color.g should be > copper.color.b
 
+  it should "have Steel exactly as the dimension ladder decided it (menger#169, #172)" in:
+    Material.Steel shouldBe Material.metal(Color(0.62f, 0.64f, 0.67f)).copy(roughness = 0.25f)
+
+  it should "have a satin Steel: metallic, rougher than Chrome, darker than Chrome" in:
+    val steel = Material.Steel
+    steel.metallic shouldBe 1f
+    steel.roughness should be > Material.Chrome.roughness
+    steel.color.r should be < Material.Chrome.color.r
+    steel.validate() shouldBe empty
+
+  it should "have Ruby as a red, absorbing, dispersive gem of IOR 1.77 (menger#67)" in:
+    val ruby = Material.Ruby
+    ruby.ior shouldBe 1.77f
+    ruby.dispersion should be > 0f
+    ruby.dispersion should be > Material.DiamondDispersive.dispersion  // less dispersive: higher Abbe
+    ruby.color.r should be > ruby.color.g
+    ruby.color.r should be > ruby.color.b
+    ruby.color.a should be < 1f
+    ruby.metallic shouldBe 0f
+    ruby.roughness shouldBe 0f
+
   "Material factory methods" should "create matte materials" in:
     val m = Material.matte(Color.Red)
     m.roughness shouldBe 1f

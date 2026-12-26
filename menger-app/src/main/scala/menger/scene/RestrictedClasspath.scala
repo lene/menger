@@ -150,6 +150,11 @@ object RestrictedClasspath extends LazyLogging:
     * layout the container actually runs). */
   val ScenePackages = Set("dsl", "objects", "video", "common", "spec")
 
+  /** The same packages, fully qualified and sorted: the manifest's `compileSurface` and the
+    * packages [[ScenePolicy]] lets a scene reference. One definition for both, so the allowlist
+    * cannot drift from what the agent is told (msa#28). */
+  val CompileSurface: List[String] = ScenePackages.toList.sorted.map("menger." + _)
+
   /** Whether a classpath-relative path (`menger/dsl/Sphere.class`) is part of the scene view.
     * Root-package types are never part of it: the root package is empty (menger#84). */
   private[scene] def isSceneEntry(relativePath: String): Boolean =

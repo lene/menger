@@ -3,6 +3,7 @@ package menger.engines.scene
 import menger.cli.ObjectSpecParser
 import menger.spec.ObjectSpec
 import menger.spec.Projection4DSpec
+import menger.spec.ProjectionSpec
 import menger.common.ProfilingConfig
 import menger.common.Vector
 import org.scalatest.flatspec.AnyFlatSpec
@@ -28,19 +29,55 @@ class TesseractEdgeSceneBuilderSuite extends AnyFlatSpec with Matchers:
   // absent one projects identically, but (Some, None) was always rejected as incompatible.
   // `parse` fills in the default projection; only a DSL object without `projection` gives None.
   private def withoutProjection =
-    ObjectSpecParser.parse("type=tesseract").toOption.get.copy(projection4D = None)
+    ObjectSpecParser.parse("type=tesseract").toOption.get.copy(projection = None)
 
   "isCompatible" should "treat an explicit default projection like an absent one" in:
     val absent = withoutProjection
-    val explicitDefault = absent.copy(projection4D = Some(Projection4DSpec.default))
+    val explicitDefault = absent.copy(projection = Some(Projection4DSpec.default))
     builder.isCompatible(explicitDefault, absent) shouldBe true
     builder.isCompatible(absent, explicitDefault) shouldBe true
 
   // menger#52: each 4D object is projected with its own projection.
   it should "accept a projection that differs from the default" in:
     val absent = withoutProjection
-    val rotated = absent.copy(projection4D = Some(Projection4DSpec(rotXW = 20f)))
+    val rotated = absent.copy(projection = Some(Projection4DSpec(rotXW = 20f)))
     builder.isCompatible(rotated, absent) shouldBe true
+
+  // menger#164: a zero factor collapses an axis, so its edges have no length: no tube for them.
+  "edgeEndpoints" should "draw no tube for an edge a collapsed axis left without length" in:
+    val flat = ObjectSpec("tesseract", scale = Some(IndexedSeq(1f, 1f, 1f, 0f)))
+    val edges = MeshFactory.renderMesh4D(flat).get.edges.toIndexedSeq
+    edges.count((from, to) => from == to) shouldBe 8
+    val legacy = TesseractEdgeSceneBuilder.edgeEndpoints(flat, edges)
+    legacy should have size edges.size.toLong
+    legacy.flatten should have size 12
+    val lifted = flat.copy(projection = Some(ProjectionSpec(5)))
+    TesseractEdgeSceneBuilder.edgeEndpoints(lifted, edges).flatten should have size 12
+
+  // menger#66: the view is in units of size, so an object of size s has edges s times those of
+  // the unit object, perspective included.
+  it should "put the edges of an object of size s at s times those of size 1" in:
+    val view = Some(Projection4DSpec(eyeW = 2f, screenW = 1f, rotXW = 35f, rotYW = 20f))
+    val unitEdges = MeshFactory.renderMesh4D(ObjectSpec("tesseract")).get.edges.toIndexedSeq
+    // the same edges, in the same order, scaled to the size
+    def endpoints(size: Float): Seq[Float] =
+      val spec = ObjectSpec("tesseract", size = size, projection = view)
+      val edges = unitEdges.map((from, to) => (from * size, to * size))
+      TesseractEdgeSceneBuilder.edgeEndpoints(spec, edges).flatten.flatMap { case (p0, p1) =>
+        Seq(p0(0), p0(1), p0(2), p1(0), p1(1), p1(2))
+      }
+    val unit = endpoints(1f)
+    unit should not be empty
+    Seq(0.5f, 2f, 3f).foreach { size =>
+      val scaled = endpoints(size)
+      scaled should have size unit.size.toLong
+      scaled.zip(unit).foreach { (a, u) => a should be(u * size +- 2e-4f * size) }
+    }
+
+  it should "draw every edge of an unscaled tesseract" in:
+    val plain = ObjectSpec("tesseract")
+    val edges = MeshFactory.renderMesh4D(plain).get.edges.toIndexedSeq
+    TesseractEdgeSceneBuilder.edgeEndpoints(plain, edges).flatten should have size 32
 
   "isClippedByEyeW" should "not clip a vertex safely inside eyeW" in:
     builder.isClippedByEyeW(Vector[4](0f, 0f, 0f, 0f), eyeW = 3.0f) shouldBe false

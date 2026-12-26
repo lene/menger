@@ -1,0 +1,9 @@
+# The build context is this directory after build.sh has added stage/ and optix-sdk/ (see
+# Dockerfile). The Dockerfile COPYs exactly three things from it: stage/, optix-sdk/ and
+# container-deadline.sh. Everything else stays out of the context, and so of the build cache and
+# the daemon's reach: the wrappers, the test and the hostile scenes (which are, by design, code
+# that attacks the image).
+*
+!stage
+!optix-sdk
+!container-deadline.sh

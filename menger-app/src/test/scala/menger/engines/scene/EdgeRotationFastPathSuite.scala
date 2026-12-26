@@ -79,8 +79,9 @@ class EdgeRotationFastPathSuite extends AnyFlatSpec with Matchers with BeforeAnd
     if specs.nonEmpty then buildTracked(specs)
     render()
 
+  // Size 0.5: a 24-cell's circumradius is its size (menger#66); it was 0.5 at size 1 before.
   private def matte(rotXW: Int, x: Float): ObjectSpec =
-    spec(s"type=24-cell:size=1:pos=$x,0,0:material=matte:edge-material=matte:" +
+    spec(s"type=24-cell:size=0.5:pos=$x,0,0:material=matte:edge-material=matte:" +
       s"edge-radius=0.02:rot-xw=$rotXW")
 
   private def pixels(image: Array[Byte]): IndexedSeq[Seq[Int]] =
@@ -295,6 +296,20 @@ class EdgeRotationFastPathSuite extends AnyFlatSpec with Matchers with BeforeAnd
     tracks.head.faces shouldBe TesseractEdgeSceneBuilder.FaceTrack.Cpu
 
     TesseractEdgeSceneBuilder.updateProjection(List(sponge(10)), List(sponge(20)), tracks, renderer) shouldBe false
+
+  // menger#192: the faces of a coloured object are a CPU mesh, so nothing is moved in place.
+  it should "decline for a coloured object, moving nothing" in:
+    val colour = Some(menger.spec.ColouringSpec.EyeDistances(_ => menger.common.Color(1f, 1f, 1f, 1f)))
+    val before = polytope(30).copy(colouring = colour)
+    val after = polytope(40).copy(colouring = colour)
+    val tracks = buildTracked(List(before))
+
+    TesseractEdgeSceneBuilder.updateProjection(List(before), List(after), tracks, renderer) shouldBe false
+    // the same pair without the colouring is moved, so it is the colouring that declines
+    val plainTracks = buildTracked(List(polytope(30)))
+    TesseractEdgeSceneBuilder.updateProjection(
+      List(polytope(30)), List(polytope(40)), plainTracks, renderer
+    ) shouldBe true
 
   it should "decline when anything but the projection changed" in:
     val tracks = buildTracked(List(polytope(30)))

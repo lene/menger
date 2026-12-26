@@ -47,14 +47,13 @@ class HoleCaps4DSpec extends AnyFlatSpec with Matchers:
       Seq(1f, 1f, 0f, 0f, 2f, 1f, 0f, 0f, 2f, 2f, 0f, 0f, 1f, 2f, 0f, 0f)
 
   it should "lie inside its own source face (detector self-check)" in:
-    val sponge = TesseractSponge2(1)
+    val sponge = TesseractSponge(1)
     val faces = faceQuads(sponge)
     capQuads(sponge).zip(faces).count { case (cap, face) => overlaps(cap, face) } shouldBe faces.size
 
   Seq(
     ("TesseractSponge 0 -> 1", TesseractSponge(0), TesseractSponge(1)),
-    ("TesseractSponge2 0 -> 1", TesseractSponge2(0), TesseractSponge2(1)),
-    ("TesseractSponge2 1 -> 2", TesseractSponge2(1), TesseractSponge2(2))
+    ("TesseractSponge 1 -> 2", TesseractSponge(1), TesseractSponge(2))
   ).foreach { case (name, current, next) =>
     it should s"leave no cap over a next-level face ($name)" in:
       val nextFaces = faceQuads(next)

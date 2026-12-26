@@ -56,16 +56,23 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     registerCustomGeometry(ptxBytes, "__intersection__hexadecachoron4d", "__closesthit__hexadecachoron4d",
       "__closesthit__hexadecachoron4d_shadow", "__anyhit__hexadecachoron4d_shadow")
 
+  /** Registers the three 4D types now rather than at the first instance of each. Registration
+    * compiles the types' shader module, which takes seconds on a cold OptiX cache: done here it
+    * can happen before a window opens (menger#146) instead of on its first frame. */
+  def registerAllGeometryTypes(): Unit =
+    val _ = (menger4dType, sierpinski4dType, hexadecachoron4dType)
+
   // Immutable per-instance fields, kept so a projection update can rebuild the blob
   // (only eye/screen/rotation change per frame). lastWord is the struct's trailing
   // 4 bytes: dist_threshold (int) for menger4d, hit_bias (float bits) for the others.
   private val instanceState = TrieMap[InstanceId, InstanceState]()
 
-  // Fractional-level objects drawn as their two whole levels; every frame mixes them.
+  // Objects drawn as alternatives (their two whole levels, or also a plain side); every frame
+  // mixes them.
   private val levelMixes = new AtomicReference(List.empty[LevelMix])
 
-  /** Registers a fractional-level object drawn as its two whole levels. From now on each frame
-    * renders every combination of the registered objects' levels and mixes the images
+  /** Registers an object drawn as alternatives. From now on each frame renders every
+    * combination of the registered objects' alternatives and mixes the images
     * ([[LevelMix]]); `clearAllInstances` and `reinitialize` forget the registrations. */
   def addLevelMix(mix: LevelMix): Unit =
     val _ = levelMixes.updateAndGet(_ :+ mix)
@@ -74,7 +81,14 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     * in-place level animation; nothing happens for an instance of no level mix. */
   def setLevelMixFraction(instanceId: InstanceId, fraction: Float): Unit =
     val _ = levelMixes.updateAndGet(_.map(mix =>
-      if mix.contains(instanceId) then mix.copy(fraction = fraction) else mix))
+      if mix.contains(instanceId) then mix.withFraction(fraction) else mix))
+
+  /** The fraction and the refractive share of the registered object one of whose alternatives
+    * contains `instanceId`, for an in-place animation of a material that moves through the band
+    * of the refractive switch; the instances stay as registered. */
+  def setLevelMix(instanceId: InstanceId, fraction: Float, share: Float): Unit =
+    val _ = levelMixes.updateAndGet(_.map(mix =>
+      if mix.contains(instanceId) then mix.copy(fraction = fraction, share = share) else mix))
 
   def levelMixCount: Int = levelMixes.get().size
 
@@ -90,16 +104,15 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     val mixes = levelMixes.get()
     if mixes.isEmpty then super.renderWithStats(size) else renderLevelMixes(size, mixes)
 
-  // One render per level combination (LevelMix.worlds), each showing one level of every mixed
-  // object, mixed with the combinations' weights -- in one native call (optix-jni's renderMix,
-  // menger#85), which keeps the passes' images on the native side.
+  // One render per combination of alternatives (LevelMix.alternativeWorlds), each showing one
+  // alternative of every mixed object, mixed with the combinations' weights -- in one native
+  // call (optix-jni's renderMix, menger#85), which keeps the passes' images on the native side.
   private def renderLevelMixes(size: ImageSize, mixes: List[LevelMix]): Optional[RenderResult] =
-    val ids = mixes.flatMap(m => m.lower ++ m.upper).toArray
-    val passes = LevelMix.worlds(mixes.map(_.fraction).toVector).map { (upper, weight) =>
-      val visible = mixes.zip(upper).flatMap { (mix, showUpper) =>
-        mix.lower.map(_ => !showUpper) ++ mix.upper.map(_ => showUpper)
-      }
-      MixPass(visible.toArray, weight)
+    val ids = mixes.flatMap(_.instances).toArray
+    val passes = LevelMix.alternativeWorlds(mixes.map(_.alternatives.map(_._2)).toVector).map {
+      (chosen, weight) =>
+        val visible = mixes.zip(chosen).flatMap((mix, alternative) => mix.visibility(alternative))
+        MixPass(visible.toArray, weight)
     }
     renderMix(size, ids, passes.toArray)
 
@@ -147,6 +160,7 @@ class MengerRenderer extends OptiXRenderer with LazyLogging:
     eyeW: Float, screenW: Float, rotXW: Float, rotYW: Float, rotZW: Float,
     material: Material
   ): InstanceId =
+    Ifs4dLevels.requireWithinCeiling(level)
     val rotation = composeRotationXwYwZw(rotXW, rotYW, rotZW)
     val blob = packBlob(position, scale, rotation, eyeW, screenW, level, lastWord)
     // Conservative AABB: the projected fractal stays within `scale` of its centre.

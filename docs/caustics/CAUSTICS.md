@@ -72,6 +72,7 @@ struct CausticsParams {
 --caustics-iterations N    PPM iterations (default: 10, max: 1000)
 --caustics-radius F        Initial gather radius (default: 0.1, max: 10.0)
 --caustics-alpha F         Radius reduction factor (default: 0.7, range: 0-1)
+--caustics-intensity F     Caustic radiance factor before tone mapping (default: 1.0, range: above 0 up to 100)
 ```
 
 ### A note on visibility vs. photon budget

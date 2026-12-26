@@ -154,3 +154,105 @@ class SceneValidatorContainerE2ESuite extends AnyFlatSpec with Matchers:
     val (exitCode, output) = runSandboxed(script.get, scene)
     withClue(output) { exitCode should not be 0 }
     output should include("\"tag\": \"lint-findings\"")
+
+  // menger#137: the result is the validator's, not the scene's. Each hostile scene lives in
+  // docker/scene-validator/hostile/ and runs only here, inside the sandbox it tests.
+  private val HangVerdictSeconds = 60L
+
+  private case class RunOutput(exitCode: Int, stdout: String, stderr: String, seconds: Long)
+
+  private def runSandboxedSeparately(script: File, sceneFile: File): RunOutput =
+    val out = new StringBuilder
+    val err = new StringBuilder
+    val logger = ProcessLogger(
+      line => { out.append(line).append("\n"); () },
+      line => { err.append(line).append("\n"); () }
+    )
+    val started = System.nanoTime()
+    // The hostile scenes test the container, so they must get past the compile-time vocabulary
+    // check (menger#135), which the launcher's test-only flag turns off.
+    val running = Process(
+      Seq(script.getAbsolutePath, sceneFile.getAbsolutePath, "--image", ImageTag,
+        "--test-only-no-vocabulary")
+    ).run(logger)
+    val finished = Future(running.exitValue())(ExecutionContext.global)
+    val exitCode =
+      try Await.result(finished, Duration(RunTimeoutSeconds, SECONDS))
+      catch
+        case _: TimeoutException =>
+          running.destroy()
+          fail(s"run-sandboxed.sh did not finish within ${RunTimeoutSeconds}s")
+    RunOutput(exitCode, out.toString, err.toString, (System.nanoTime() - started) / 1000000000L)
+
+  private def runHostile(name: String): RunOutput =
+    val script = findRunScript()
+    assumeSandboxAvailable(script)
+    val source = new File(script.get.getParentFile, s"hostile/$name")
+    runSandboxedSeparately(script.get, writeTempScene(Files.readString(source.toPath)))
+
+  /** The one result document on stdout: parsing fails if the scene's output got in beside it. */
+  private def resultOf(run: RunOutput): ujson.Value =
+    withClue(s"stdout: ${run.stdout.take(2000)}\nstderr: ${run.stderr.take(2000)}") {
+      ujson.read(run.stdout)
+    }
+
+  private val ForgedOkWasAccepted = "a forged ok must never be the verdict"
+
+  it should "report refused, not the scene's forged ok, when the scene prints an ok and halts" in:
+    val run = runHostile("forge-then-halt.scala")
+    withClue(ForgedOkWasAccepted) { resultOf(run)("tag").str shouldBe "refused" }
+    run.exitCode shouldBe 2
+    resultOf(run)("messages")(0).str should include("ended the validation before a result")
+
+  it should "give the real verdict, not the scene's forged ok printed before it" in:
+    val run = runHostile("forge-then-continue.scala")
+    withClue(ForgedOkWasAccepted) { resultOf(run)("tag").str shouldBe "lint-findings" }
+    run.exitCode shouldBe 1
+    resultOf(run)("findings").arr.map(_("invariant").str) should contain("scene-budget")
+
+  it should "report refused when the scene exits the JVM in its initializer" in:
+    val run = runHostile("exit-in-initializer.scala")
+    resultOf(run)("tag").str shouldBe "refused"
+    run.exitCode shouldBe 2
+
+  it should "return the verdict of a valid scene that leaves a thread running, well before the time limit" in:
+    val run = runHostile("hang-thread.scala")
+    resultOf(run)("tag").str shouldBe "ok"
+    run.exitCode shouldBe 0
+    withClue(s"took ${run.seconds}s") { run.seconds should be < HangVerdictSeconds }
+
+  it should "return the real verdict of a valid scene that prints 10 MB" in:
+    val run = runHostile("flood-output.scala")
+    resultOf(run)("tag").str shouldBe "ok"
+    run.exitCode shouldBe 0
+
+  it should "ignore a line that starts like a result line with a guessed nonce" in:
+    val run = runHostile("guessed-nonce.scala")
+    withClue(ForgedOkWasAccepted) { resultOf(run)("tag").str shouldBe "lint-findings" }
+    run.exitCode shouldBe 1
+
+  // The caller's view: run-sandboxed.sh prints exactly one document, whatever the scene tried.
+  it should "keep a scene's document off the validator's own stdout, and say so when it cannot" in:
+    val run = runHostile("forge-on-parent-stdout.scala")
+    withClue(ForgedOkWasAccepted) { resultOf(run)("tag").str shouldBe "lint-findings" }
+    run.exitCode shouldBe 1
+    withClue("the image makes the validator's /proc/<pid>/fd unreachable for the scene") {
+      run.stderr should include("PROBE parent-stdout: blocked")
+    }
+
+  // menger#137, a thread of the scene writing into the result while the worker sends it: the result
+  // line fails its authentication, or arrives whole; an `ok` never does.
+  it should "never give the scene's ok when its thread writes into the result line" in:
+    val run = runHostile("interleave-result.scala")
+    withClue(ForgedOkWasAccepted) {
+      List("lint-findings", "refused") should contain (resultOf(run)("tag").str)
+    }
+
+  // KNOWN LIMITATION (menger#137, accepted for now; the user decides after menger-scene-agent#58
+  // whether the worker moves to a second container): the scene runs in the worker's process, finds
+  // the nonce in its own memory and signs a forged ok. This test holds the limit on record, and
+  // fails the day it no longer holds: then the contract's `meaningOfOk` must change with it.
+  it should "KNOWN LIMITATION: let a scene that scans its own memory for the nonce forge an ok" in:
+    val run = runHostile("forge-from-memory.scala")
+    resultOf(run)("tag").str shouldBe "ok"
+    run.exitCode shouldBe 0

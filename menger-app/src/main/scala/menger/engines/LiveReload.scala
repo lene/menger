@@ -1,6 +1,7 @@
 package menger.engines
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 import scala.util.Try
@@ -27,17 +28,36 @@ trait LiveReload extends LazyLogging:
   protected def eventsFor: Option[File]
 
   private lazy val events: Option[WindowEvents] =
-    eventsFor.map(f => WindowEvents(WindowEvents.pathFor(f)))
+    eventsFor.map(f => WindowEvents(WindowEvents.pathFor(f), WindowEvents.stdoutRequested()))
 
-  private def emit(kind: WindowEvents.Kind, detail: String): Unit =
-    events.foreach(_.emit(kind, detail))
+  private def emit(
+    kind: WindowEvents.Kind, detail: String, sceneSha256: String = "",
+    firstFrameFollows: Boolean = false
+  ): Unit = events.foreach(_.emit(kind, detail, sceneSha256, firstFrameFollows))
 
-  /** Starts watching `file`; `onLoaded` runs on the watcher's thread with the loader's result. */
-  protected def watchSceneFile(file: File)(onLoaded: Either[LoadError, LoadedScene] => Unit): Unit =
-    val watcher = new SceneFileWatcher(file)(() => onLoaded(SceneLoader.load(file.getPath)))
+  private val firstFrameReported = new AtomicBoolean(false)
+
+  /** Starts watching `file`; `onLoaded` runs on the watcher's thread with the loader's result and
+    * the hex SHA-256 of the source it was compiled from, which the reload's events carry. */
+  protected def watchSceneFile(
+    file: File
+  )(onLoaded: (Either[LoadError, LoadedScene], String) => Unit): Unit =
+    val watcher = new SceneFileWatcher(file)(() =>
+      LiveReload.loadingSource(file)(SceneLoader.load(file.getPath)) match
+        case Some((loaded, sha)) => onLoaded(loaded, sha)
+        case None => logger.info(s"${file.getPath} changed while it was loaded; reloading again")
+    )
     fileWatcher.set(Some(watcher))
     logger.info(s"Watching scene file for live reload: ${file.getPath} (${HeapUsage.describe()})")
-    emit(WindowEvents.Kind.Up, "")
+    // `up` is the watcher starting, before any frame is drawn: `first_frame` follows it.
+    emit(WindowEvents.Kind.Up, "", firstFrameFollows = true)
+
+  /** The first frame is on screen (msa#64: it can take a minute, the OptiX cold start, and the
+    * window says nothing in between). Reported once per window, whichever engine draws it. */
+  protected def firstFrameDrawn(): Unit =
+    if firstFrameReported.compareAndSet(false, true) then
+      logger.info(s"First frame drawn (${HeapUsage.describe()})")
+      emit(WindowEvents.Kind.FirstFrame, "")
 
   /** The first scene could not be built: the window exits non-zero after this. */
   protected def startupFailed(cause: Throwable): Unit =
@@ -52,34 +72,53 @@ trait LiveReload extends LazyLogging:
   protected def stopWatchingSceneFile(): Unit = fileWatcher.get().foreach(_.close())
 
   /** Everything that can refuse `specs` without touching the renderer: the scene budget and
-    * the builders' own checks. A reload that fails here leaves the current scene untouched. */
-  protected def precheck(specs: List[ObjectSpec]): Try[Unit] =
-    withinBudget(specs).flatMap { _ =>
+    * the builders' own checks, for a scene of `accumulation` frames per image (the candidate's:
+    * the engine still holds the previous scene's). A reload that fails here leaves the current
+    * scene untouched. */
+  protected def precheck(specs: List[ObjectSpec], accumulation: Int): Try[Unit] =
+    withinBudget(specs, accumulation).flatMap { _ =>
       BuildPrecheck.problems(specs)(using profilingConfig) match
         case Nil      => scala.util.Success(())
         case problems => scala.util.Failure(IllegalArgumentException(problems.mkString("; ")))
     }
 
-  protected def reloaded(what: String, detail: String): Unit =
+  /** The window's title note about the last reload, `None` when there is nothing to say. Called
+    * on the watcher's thread or the GL thread: an implementation posts to the GL thread. */
+  protected def showReloadNote(note: Option[String]): Unit
+
+  protected def reloaded(what: String, detail: String, sceneSha256: String): Unit =
     logger.info(s"Reloaded $what from file ($detail; ${HeapUsage.describe()})")
-    emit(WindowEvents.Kind.Reloaded, detail)
+    emit(WindowEvents.Kind.Reloaded, detail, sceneSha256)
+    showReloadNote(None)
 
   /** A frame took long enough to look frozen (usability review 2026-10, session 5, F125). */
   protected def frameSlow(detail: String): Unit =
     logger.info(s"Slow frame: $detail")
     emit(WindowEvents.Kind.FrameSlow, detail)
 
-  protected def reloadFailed(file: File, failure: SceneFailure): Unit =
+  protected def reloadFailed(file: File, failure: SceneFailure, sceneSha256: String): Unit =
     logger.warn(s"Failed to reload ${file.getPath}, keeping the current scene: ${failure.describe}")
-    emit(WindowEvents.Kind.ReloadFailed, failure.describe)
+    emit(WindowEvents.Kind.ReloadFailed, failure.describe, sceneSha256)
+    showReloadNote(Some(ReloadNote.failed(failure)))
 
-  protected def kindChanged(file: File, toAnimated: Boolean): Unit =
+  protected def kindChanged(file: File, toAnimated: Boolean, sceneSha256: String): Unit =
     val (now, window) = if toAnimated then ("an animated", "this static window")
                         else ("a static", "this animated window")
     val message = s"${file.getPath} changed to $now scene, which $window cannot show -- " +
       "restart the window to pick it up"
     logger.warn(message)
-    emit(WindowEvents.Kind.KindChanged, message)
+    emit(WindowEvents.Kind.KindChanged, message, sceneSha256)
+    showReloadNote(Some(ReloadNote.kindChanged(toAnimated)))
+
+object LiveReload:
+
+  /** `load`, and the hex SHA-256 of `file` as it was read before. The hash is of the source
+    * `load` compiled only if the file did not change meanwhile: if it did, nothing (the change
+    * has its own reload coming), so an event never names a version the window did not show. */
+  def loadingSource[A](file: File)(load: => A): Option[(A, String)] =
+    val before = WindowEvents.sha256Of(file)
+    val loaded = load
+    Option.when(WindowEvents.sha256Of(file) == before)((loaded, before))
 
 /** The JVM heap in the window's log: a window the kernel kills writes nothing itself (usability
   * review 2026-10, session 5, F113, menger#130), so the last line before it says how full the

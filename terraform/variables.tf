@@ -66,3 +66,33 @@ variable "menger_branch" {
   type        = string
   default     = "main"
 }
+
+variable "run_id" {
+  description = "Tag MengerRun on every resource: a caller that launches several instances finds its leftovers by it"
+  type        = string
+  default     = "none"
+}
+
+variable "max_minutes" {
+  description = "Dead-man timer: the instance shuts itself down this many minutes after boot (0 = none). Set in user-data, so it exists without any ssh."
+  type        = number
+  default     = 0
+}
+
+variable "spot_valid_minutes" {
+  description = "The spot request expires this many minutes after it was made if not fulfilled (0 = never): an orphaned request cannot start an instance hours later"
+  type        = number
+  default     = 0
+}
+
+variable "allow_subnet_creation" {
+  description = "Create the fixed-CIDR fallback subnet when the default VPC has none. Several instances at once would collide on it: callers set false."
+  type        = bool
+  default     = true
+}
+
+variable "build_menger" {
+  description = "Clone menger and build it on the instance at boot (sbt stage, about 30 minutes). Set false when the caller ships a build."
+  type        = bool
+  default     = true
+}

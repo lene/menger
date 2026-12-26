@@ -38,7 +38,29 @@ package menger.failure.planted:
   object PlantedFailure:
     def leak(scene: menger.dsl.Scene): Unit = ()
 
+package menger.assets.planted:
+  object PlantedAssets:
+    def leak(engine: menger.engines.RenderEngine): Unit = ()
+
+package menger.optix.planted:
+  object PlantedOptix:
+    def leak(scene: menger.dsl.Scene): Unit = ()
+
+package menger.engines.planted:
+  object PlantedEngines:
+    def leak(options: menger.cli.MengerCLIOptions): Unit = ()
+
+package menger.tools.planted:
+  object PlantedTools:
+    def leak(options: menger.cli.MengerCLIOptions): Unit = ()
+
 // Not a layer: the sys.error rule applies to every production class.
 package menger.planted.syserror:
   object PlantedSysError:
     def leak(): Nothing = sys.error("planted: a bare RuntimeException")
+
+// Not a layer: only CausticsSetup may set the renderer's caustics.
+package menger.planted.caustics:
+  object PlantedCaustics:
+    def leak(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+      renderer.setCausticsConfig(menger.common.CausticsConfig.Disabled)

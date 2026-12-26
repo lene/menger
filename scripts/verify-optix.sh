@@ -64,8 +64,13 @@ echo ""
 # 1. Check NVIDIA Driver
 print_header "1. NVIDIA Driver"
 if command -v nvidia-smi &> /dev/null; then
+    # nvidia-smi prints its "couldn't communicate with the NVIDIA driver" error on stdout, so only
+    # a dotted number is a version; a driver installed but not yet loaded (before the first
+    # reboot, as on the AMI build instance) is a GPU check, a warning under --no-gpu.
     DRIVER_VERSION=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1)
-    if [ -n "$DRIVER_VERSION" ]; then
+    if ! [[ "$DRIVER_VERSION" =~ ^[0-9]+\. ]]; then
+        gpu_fail "NVIDIA driver installed but not loaded (it loads after a reboot)"
+    elif [ -n "$DRIVER_VERSION" ]; then
         print_success "NVIDIA driver installed: version $DRIVER_VERSION"
 
         # Try to get GPU name
@@ -76,12 +81,11 @@ if command -v nvidia-smi &> /dev/null; then
 
         # Check driver version for OptiX compatibility
         DRIVER_MAJOR=$(echo "$DRIVER_VERSION" | cut -d. -f1)
-        if [ "$DRIVER_MAJOR" -ge 520 ]; then
-            print_success "Driver version $DRIVER_VERSION supports OptiX 8.x"
-        elif [ "$DRIVER_MAJOR" -ge 450 ]; then
-            print_warning "Driver version $DRIVER_VERSION supports OptiX 7.x but not 8.x"
+        # OptiX 9.0 and the CUDA 13 runtime need R580 (optix-jni README).
+        if [ "$DRIVER_MAJOR" -ge 580 ]; then
+            print_success "Driver version $DRIVER_VERSION supports OptiX 9.0"
         else
-            print_fail "Driver version $DRIVER_VERSION is too old (need 450+)"
+            print_fail "Driver version $DRIVER_VERSION is too old for OptiX 9.0 (need 580+)"
         fi
     else
         print_fail "NVIDIA driver found but failed to query version"

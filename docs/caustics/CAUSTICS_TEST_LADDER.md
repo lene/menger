@@ -605,6 +605,33 @@ cp canonical-caustics-reference.png ../../../../src/test/resources/
 - PBRT LTE-Orb scenes (spherical geometry)
 - Jensen's original photon mapping paper images
 
+### Step 8b: Directional light through a sponge (menger#150)
+
+**Goal:** The energy of a caustic, not only its shape, and a directional light (the rungs above
+use a point light over spheres).
+
+**Validation:** a level-2 `sponge` (size 0.6, glass IOR 1.5) under
+`--light directional:0.3,-1,0.6` over a floor at y -0.5. Per floor pixel
+`T = (glass - opaque) / (bare - opaque)`; the fraction of the light the opaque sponge blocks that
+the glass returns, inside the shadow footprint (`fp`) and over the whole floor (`all`), must match
+pbrt-v4 (BDPT) within the tolerance in `scripts/caustics-validation/sponge-directional-reference.txt`
+and never exceed 1 (caustics plus direct light cannot exceed the bare floor).
+
+**Run:** `scripts/caustics-validation/compare-sponge-caustics.sh` renders both sides and prints the
+table; `... gate` is the rung `integration-tests.sh` runs (menger against the committed pbrt
+fractions, no pbrt needed). See `scripts/caustics-validation/README.md`.
+
+**Without caustics (optix-jni#132):** the gate also renders the glass with plain shadows and
+with `--transparent-shadows` and compares the footprint fraction `fp` (only that one: the light
+the glass bends out of its shadow has nowhere to land without photons) with pbrt's 0.393 within
+`fp_tolerance_no_caustics` (0.15, decided by user 2026-11-19), so the same scene with and without caustics has comparably dark glass
+shadows. The approximation is one constant (`GlassShadowConstants::RETENTION` in optix-jni); it
+is fixed at 0.6 (accepted by user 2026-11-19), fits the sponge and a cube, not a lens (use `--caustics`), see the
+reference file.
+
+**Analytic companion:** a flat glass slab does not focus, so it must return the share its Fresnel
+loss leaves (0.9 at 45 degrees): optix-jni's `CausticsFlatGlassSuite`.
+
 ---
 
 ## Test Execution Order

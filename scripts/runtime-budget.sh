@@ -15,7 +15,7 @@ MAX_RATIO="${RUNTIME_BUDGET_MAX_RATIO:?set RUNTIME_BUDGET_MAX_RATIO}"
 ROUNDS="${RUNTIME_BUDGET_ROUNDS:-5}"
 APP=./menger-app/target/universal/stage/bin/menger-app
 REFERENCE_CMD="${RUNTIME_BUDGET_REFERENCE_CMD:-xvfb-run -a $APP --help}"
-SUBJECT_CMD="${RUNTIME_BUDGET_SUBJECT_CMD:-xvfb-run -a $APP --objects type=sponge-volume:level=1 --timeout 0.1}"
+SUBJECT_CMD="${RUNTIME_BUDGET_SUBJECT_CMD:-xvfb-run -a $APP --objects type=sponge:level=1 --timeout 0.1}"
 
 TIMES="$(mktemp)"
 trap 'rm -f "$TIMES"' EXIT

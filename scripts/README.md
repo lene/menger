@@ -12,7 +12,7 @@ Infrastructure-as-code scripts for AWS GPU development workflow and local enviro
 ./nvidia-spot.sh --menger-branch feature/my-branch
 
 # Run a render non-interactively and retrieve the output
-./nvidia-spot.sh --command "menger-app --objects type=cube-sponge:level=3 --headless --save-name out.png" --retrieve "*.png"
+./nvidia-spot.sh --command "menger-app --objects type=sponge:level=3 --headless --save-name out.png" --retrieve "*.png"
 
 # See all AMIs built for this project
 ./nvidia-spot.sh --list-amis
@@ -144,6 +144,33 @@ Infrastructure-as-code scripts for AWS GPU development workflow and local enviro
   - Estimates build costs and time
   - **Use when**: Before running `build-ami.sh` to catch issues early
 
+### Rendering Tools
+
+Both run the staged launcher (`menger-app/target/universal/stage/bin/menger-app`) headless under
+`flock /tmp/menger-gpu.lock`, with a timeout, and share `lib/render-lock.sh` with
+`frame-budget.sh`. Offline tests: `test-experiment-sheet.sh`, `test-render-cycle.sh` (fake
+launchers, no GPU; part of the unit suite).
+
+- `experiment-sheet.sh BIN --out DIR --at T1,T2 --scenes A,B` (menger#186) - a contact sheet:
+  one still per (scene, t) cell, `DIR/sheet.png` with the scenes as rows and the moments as
+  columns, and `DIR/times.md` with the render time of every cell. A cell that fails keeps its log
+  and shows as a grey tile; a rerun keeps the cells that exist, `--force` renders all again.
+- `render-cycle.sh BIN SCENE --seconds T --out DIR [--video FILE]` (menger#185) - the canonical
+  render of a looping animation: the frames in chunks, resumable, stopping at the first bad
+  chunk with its log named, then an optional ffmpeg video. `--frames FROM:TO` renders a range of
+  the cycle's frames only; `--assemble` checks that all frames exist and makes the video.
+- `render-cycle-spot.sh BIN SCENE --seconds T --out DIR [--instances 4] [--video FILE]`
+  (menger#189) - the same cycle on N spot instances at once: the frames split into contiguous
+  parts, each rendered by `render-cycle.sh` on an instance that gets the locally staged build and
+  the map by rsync (no build on the instance), the frames brought home every minute, a part
+  whose instance is lost goes again for its missing frames, every instance terminated on every
+  way out (workers end their own; `--reap` and an AWS-side check by run tag after a hard kill; a
+  lock per `--out`; `--deadman-test` verifies the instances' own shutdown timer), the video
+  made locally. `--dry-run` prints the plan and
+  the estimates. Offline test: `test-render-cycle-spot.sh` (fake launcher and app, no AWS).
+  `nvidia-spot.sh` has `--launch-only`, `--no-build` and `NVIDIA_SPOT_TERRAFORM_DIR` (one
+  terraform state per instance) for it.
+
 ## Usage Patterns
 
 ### First-Time Setup
@@ -178,7 +205,7 @@ AWS_PROFILE=personal ./nvidia-spot.sh --menger-branch feature/my-branch
 
 # Run a render and retrieve output images
 AWS_PROFILE=personal ./nvidia-spot.sh \
-  --command "menger-app --objects type=cube-sponge:level=3 --headless --save-name out.png" \
+  --command "menger-app --objects type=sponge:level=3 --headless --save-name out.png" \
   --retrieve "*.png"
 # Output saved to ./artifacts/out.png
 

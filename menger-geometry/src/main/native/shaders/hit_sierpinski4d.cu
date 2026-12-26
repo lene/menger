@@ -45,7 +45,10 @@ static __constant__ float sierpinski4d_generators[5][4] = {
     { 0.f,  0.f,  0.f,  8.f * S4D_R5},   // G[4]
 };
 
-static __constant__ int sierpinski4d_generator_count = 5;
+#define S4D_GENERATOR_COUNT 5
+static_assert(sizeof(sierpinski4d_generators) / sizeof(sierpinski4d_generators[0])
+                  == S4D_GENERATOR_COUNT,
+              "S4D_GENERATOR_COUNT must match the generator table");
 
 // ---- 10 triangular faces — all C(5,3) triples of vertices 0-4 ----
 static __device__ __constant__ int SIERPINSKI4D_TRIS[10][3] = {
@@ -63,7 +66,12 @@ struct S4DEntry {
     int   depth;
 };
 
-#define S4D_MAX_STACK 128
+// Holds the deepest depth-first walk at the level ceiling: no push is ever skipped.
+#define S4D_MAX_STACK IFS4D_STACK_CAPACITY(S4D_GENERATOR_COUNT)
+// The worst case spelled out apart from the macro: the root's entry, and per level all children
+// pushed for the one entry popped.
+static_assert(S4D_MAX_STACK >= 1 + IFS4D_MAX_LEVEL * S4D_GENERATOR_COUNT - IFS4D_MAX_LEVEL,
+              "the sierpinski4d traversal stack cannot hold the worst case at IFS4D_MAX_LEVEL");
 
 // Project vertex i (0-4) of 4D pentachoron cell at (ox,oy,oz,ow) into 3D world space.
 // Vertex i is at: center + G[i] * half  (in IFS / pre-scale space).
@@ -136,6 +144,7 @@ extern "C" __global__ void __intersection__sierpinski4d() {
     float3 best_normal = make_float3(0.f, 1.f, 0.f);
 
     while (top > 0) {
+        if (first_hit_ray_can_stop(best_t, ray_tmax, s.hit_bias)) break;
         S4DEntry e = stack[--top];
 
         float3 bmin, bmax;
@@ -179,24 +188,22 @@ extern "C" __global__ void __intersection__sierpinski4d() {
             }
         } else {
             // Push all 5 children (pentachoron: no threshold filter)
-            if (top + sierpinski4d_generator_count <= S4D_MAX_STACK) {
-                for (int g = 0; g < sierpinski4d_generator_count; g++) {
-                    float gx = sierpinski4d_generators[g][0];
-                    float gy = sierpinski4d_generators[g][1];
-                    float gz = sierpinski4d_generators[g][2];
-                    float gw = sierpinski4d_generators[g][3];
-                    float ch = e.half / 2.f;
-                    // child_center = parent_center + G[g] * child_half
-                    // G[g] already encodes the factor-2, so no extra multiplier.
-                    stack[top++] = {
-                        e.ox + gx * ch,
-                        e.oy + gy * ch,
-                        e.oz + gz * ch,
-                        e.ow + gw * ch,
-                        ch,
-                        e.depth + 1
-                    };
-                }
+            for (int g = 0; g < S4D_GENERATOR_COUNT; g++) {
+                float gx = sierpinski4d_generators[g][0];
+                float gy = sierpinski4d_generators[g][1];
+                float gz = sierpinski4d_generators[g][2];
+                float gw = sierpinski4d_generators[g][3];
+                float ch = e.half / 2.f;
+                // child_center = parent_center + G[g] * child_half
+                // G[g] already encodes the factor-2, so no extra multiplier.
+                stack[top++] = {
+                    e.ox + gx * ch,
+                    e.oy + gy * ch,
+                    e.oz + gz * ch,
+                    e.ow + gw * ch,
+                    ch,
+                    e.depth + 1
+                };
             }
         }
     }

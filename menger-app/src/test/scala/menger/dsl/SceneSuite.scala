@@ -4,11 +4,12 @@ import scala.language.implicitConversions
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import menger.config.CausticsSettings
 import menger.engines.SceneConverter
 
 class SceneSuite extends AnyFlatSpec with Matchers:
 
-  private val fallback = Caustics.Disabled.toCausticsConfig
+  private val fallback = CausticsSettings(Caustics.Disabled.toCausticsConfig)
   private def sceneConf(scene: Scene) = SceneConverter.convert(scene, fallback).scene
   private def cameraConf(scene: Scene) = SceneConverter.convert(scene, fallback).camera
 
@@ -88,13 +89,13 @@ class SceneSuite extends AnyFlatSpec with Matchers:
     cameraConfig.lookAt(2) shouldBe 6f
 
   "Scene with sponges" should "convert correctly" in:
-    val sponge = Sponge(VolumeFilling, level = 2f, Material.Chrome)
+    val sponge = Sponge(Mesh, level = 2f, Material.Chrome)
     val scene = Scene(Camera.Default, List(sponge))
     val config = sceneConf(scene)
 
     val specs = config.objectSpecs.get
     specs should have length 1
-    specs(0).objectType shouldBe "sponge-volume"
+    specs(0).objectType shouldBe "sponge"
     specs(0).level shouldBe Some(2f)
 
   "Scene.render" should "default to None" in:
@@ -102,12 +103,12 @@ class SceneSuite extends AnyFlatSpec with Matchers:
     val scene = Scene(Camera.Default, sphere)
     scene.render shouldBe None
 
-  it should "accept Some(RenderSettings(shadows = true))" in:
+  it should "accept Some(RenderSettings(antialiasing = true))" in:
     val sphere = Sphere(Material.Glass)
-    val settings = RenderSettings(shadows = true)
+    val settings = RenderSettings(antialiasing = true)
     val scene = Scene(Camera.Default, List(sphere), render = Some(settings))
     scene.render shouldBe Some(settings)
-    scene.render.get.shadows shouldBe true
+    scene.render.get.antialiasing shouldBe true
 
   it should "be None when constructed via convenience apply methods" in:
     val sphere = Sphere(Material.Glass)

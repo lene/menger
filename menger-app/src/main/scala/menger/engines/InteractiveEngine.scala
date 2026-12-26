@@ -10,21 +10,23 @@ import scala.util.Try
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
 import io.github.lene.optix.MeshSlot
-import menger.common.Const
 import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.config.CameraConfig
+import menger.config.CausticsSettings
 import menger.config.EnvironmentConfig
 import menger.config.LevelConfig
 import menger.config.OptiXEngineConfig
+import menger.dsl.Ambient
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.dsl.ResourceLimits
+import menger.engines.scene.InstanceCapacity
 import menger.engines.scene.InstanceId
 import menger.engines.scene.Instanced4DSceneBuilder
 import menger.engines.scene.SceneBuilder
+import menger.engines.scene.SceneCost
 import menger.engines.scene.TesseractEdgeSceneBuilder
-import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
 import menger.engines.scene.TriangleMeshSceneBuilder
 import menger.failure.Fail
@@ -38,13 +40,11 @@ import menger.input.Vector3Extensions.toGdxVector3
 import menger.input.Vector3Extensions.toVector3
 import menger.objects.higher_d.Projection
 import menger.objects.higher_d.RotationProjectionParameters
-import menger.objects.higher_d.TesseractSponge2Mesh
-import menger.objects.higher_d.TesseractSpongeMesh
 import menger.optix.CameraState
 import menger.optix.SceneConfigurator
 import menger.spec.Degrees
 import menger.spec.ObjectSpec
-import menger.spec.Projection4DSpec
+import menger.spec.ProjectionLike
 
 class InteractiveEngine(
   config: OptiXEngineConfig,
@@ -67,17 +67,18 @@ class InteractiveEngine(
   override protected def textureDir: String = execution.textureDir
 
   /** Renderer-visible scene state F5's live reload swaps without touching the camera or 4D
-    * rotation state: everything `applyRendererState` sets, plus render/denoise/accumulation
+    * rotation state: everything `restoreRendererState` sets, plus render/denoise/accumulation
     * config and the lights baked into `SceneConfigurator`. `environment.envMap`/`envMapVideo`
     * are carried through unchanged across a reload -- re-uploading a changed environment map
     * isn't supported yet (see CHANGELOG). */
   private case class ReloadableSceneState(
     environment: EnvironmentConfig,
     renderConfig: menger.common.RenderConfig,
-    caustics: menger.common.CausticsConfig,
+    caustics: CausticsSettings,
     sceneConfigurator: SceneConfigurator,
     denoiseMode: DenoiseMode,
-    accumulationFrames: Int
+    accumulationFrames: Int,
+    ambient: Option[Ambient]
   )
 
   private val reloadable: AtomicReference[ReloadableSceneState] = new AtomicReference(
@@ -86,10 +87,12 @@ class InteractiveEngine(
       renderConfig = config.render,
       caustics = config.caustics,
       sceneConfigurator = SceneConfigurator(
-        camera.position, camera.lookAt, camera.up, config.environment.lights.toArray
+        camera.position, camera.lookAt, camera.up, config.environment.lights.toArray,
+        camera.horizontalFov
       ),
       denoiseMode = config.denoiseMode,
-      accumulationFrames = config.accumulationFrames
+      accumulationFrames = config.accumulationFrames,
+      ambient = config.ambient
     )
   )
 
@@ -99,6 +102,7 @@ class InteractiveEngine(
   override protected def renderConfig: menger.common.RenderConfig = reloadable.get().renderConfig
   override protected def denoiseMode: DenoiseMode = reloadable.get().denoiseMode
   override protected def accumulationFrames: Int = reloadable.get().accumulationFrames
+  override protected def ambient: Option[Ambient] = reloadable.get().ambient
 
   // Required by TimeoutSupport trait
   override def timeout: Float = execution.timeout
@@ -139,11 +143,17 @@ class InteractiveEngine(
   // to. It returned to the first load's specs, undoing every reload.
   private val lastFileSpecs = new AtomicReference(objectSpecs)
 
+  // What the window holds of the 4D view, for the tests.
+  private[engines] def eyeWSteps: Int = interactive4DOffset.get().eyeWSteps
+  private[engines] def shownSpecs: Option[List[ObjectSpec]] = currentObjectSpecs.get()
+
   // Keyboard handler for 4D rotation (initialized in finalizeCreate)
   private val keyHandler = new AtomicReference[Option[OptiXKeyHandler]](None)
 
-  // Track if we have 4D objects (projected triangle mesh OR menger4d OR sierpinski4d OR hexadecachoron4d) that need rebuild on rotation
-  private lazy val has4DObjects: Boolean =
+  // Whether the scene shown has 4D objects (projected triangle mesh OR menger4d OR sierpinski4d
+  // OR hexadecachoron4d) that need a rebuild on rotation. Asked at every event, not once: a
+  // reload can change it, and Shift+drag was then ignored or rebuilt per drag event (menger#108).
+  private[engines] def has4DObjects: Boolean =
     currentObjectSpecs.get().exists(_.exists(spec => TypeRegistry.is4DFastPathType(spec.objectType)))
 
   /** Per-spec instanceId mapping for the instanced-4D (IFS) rotation fast path.
@@ -169,7 +179,7 @@ class InteractiveEngine(
     new AtomicReference(Scene4DCache.Empty)
 
   override protected val cameraState: CameraState =
-    CameraState(camera.position, camera.lookAt, camera.up)
+    CameraState(camera.position, camera.lookAt, camera.up, camera.horizontalFov)
 
   private lazy val cameraController: OptiXCameraHandler =
     OptiXCameraHandler(rendererWrapper, cameraState, renderResources,
@@ -182,9 +192,9 @@ class InteractiveEngine(
       s"Received rotation event: rotXW=${event.rotXW}, rotYW=${event.rotYW}, rotZW=${event.rotZW}"
     )
     if has4DObjects then
-      val updatedSpecs = currentObjectSpecs.get().map(_.map { spec =>
-        if TypeRegistry.is4DFastPathType(spec.objectType) then
-          val currentProj = spec.projection4D.getOrElse(Projection4DSpec.default)
+      val previousSpecs = currentObjectSpecs.get()
+      val updatedSpecs = previousSpecs.map(_.map { spec =>
+        Interactive4DOffset.rotate(spec) { currentProj =>
           // A rotation-only event has no eyeW and leaves it unchanged.
           val newEyeW = event.eyeW.fold(currentProj.eyeW) { _ =>
             (Projection(currentProj.eyeW, currentProj.screenW) + event.projection).eyeW
@@ -199,40 +209,55 @@ class InteractiveEngine(
             s"Updated 4D object: rotXW=${newProj.rotXW}, rotYW=${newProj.rotYW}, " +
             s"rotZW=${newProj.rotZW}, eyeW=${newProj.eyeW}"
           )
-          spec.copy(projection4D = Some(newProj))
-        else
-          spec
+          newProj
+        }
       })
-      currentObjectSpecs.set(updatedSpecs)
-      show4DState(updatedSpecs)
-      val _ = interactive4DOffset.updateAndGet(
-        _.plus(event.rotXW, event.rotYW, event.rotZW)
-      )
-
-      val fastPathTaken = updatedSpecs.exists(specs =>
+      // Nothing to move when no spec changed (every 4D object has a ProjectionSpec): not a
+      // rebuild of the CPU mesh for an unchanged view.
+      val fastPathTaken = updatedSpecs == previousSpecs || updatedSpecs.exists(specs =>
         tryRotation4DFastPath(specs, rendererWrapper.renderer) ||
         tryInstanced4DFastPath(specs, rendererWrapper.renderer) ||
         tryEdgeFastPath(specs, rendererWrapper.renderer)
       )
-      if !fastPathTaken then
-        rebuildOrReport()
+      // The view is what the renderer shows: a rotation a refused rebuild did not draw is not
+      // kept (menger#138).
+      if fastPathTaken || rebuildOrReport(specs = updatedSpecs).isSuccess then
+        currentObjectSpecs.set(updatedSpecs)
+        show4DState(updatedSpecs)
+        // The whole event: a Shift+scroll notch of eye-w is part of the offset too, or a live
+        // reload loses it (menger#139).
+        val _ = interactive4DOffset.updateAndGet(_.plus(event))
       renderResources.markNeedsRender()
       GdxRuntime.requestRendering()
     else
-      setTitle(s"${GdxRuntime.DefaultWindowTitle} | ${Window4DState.NoObject}")
+      setState4D(Window4DState.NoObject)
 
-  // The title without the rendering note, which comes and goes around every render.
-  private val title = new AtomicReference[String](GdxRuntime.DefaultWindowTitle)
+  // The title's notes, composed by `WindowTitle.interactive`; the rendering note comes and goes
+  // around every render.
+  private val state4D = new AtomicReference[Option[String]](None)
 
-  private def setTitle(value: String): Unit =
-    title.set(value)
-    GdxRuntime.setWindowTitle(value)
+  // A rejected live reload or a scene of the other kind, until the next good reload (menger#148).
+  private val reloadNote = new AtomicReference[Option[String]](None)
+
+  private def titleWith(rendering: Boolean): String =
+    WindowTitle.interactive(
+      GdxRuntime.DefaultWindowTitle, reloadNote.get(), state4D.get(), rendering)
+
+  private def shownTitle: String = titleWith(rendering = false)
+
+  private def setState4D(state: String): Unit =
+    state4D.set(Some(state))
+    GdxRuntime.setWindowTitle(shownTitle)
+
+  override protected def showReloadNote(note: Option[String]): Unit =
+    GdxRuntime.postRunnable { () =>
+      reloadNote.set(note)
+      GdxRuntime.setWindowTitle(shownTitle)
+    }
 
   // The 4D view state in the title (usability review 2026-10, session 5, F116, menger#131).
   private def show4DState(specs: Option[List[ObjectSpec]]): Unit =
-    Window4DState.describe(specs.getOrElse(Nil)).foreach(state =>
-      setTitle(s"${GdxRuntime.DefaultWindowTitle} | $state")
-    )
+    Window4DState.describe(specs.getOrElse(Nil)).foreach(setState4D)
 
   /** Per-mesh GPU 4D-projection update path. Mirrors `WithAnimation.tryAnim4DFastPath`.
     * Returns true iff every spec is 4D-projected, slot mapping is cached, and the
@@ -288,24 +313,12 @@ class InteractiveEngine(
   // Level ceilings are ResourceLimits' single source (usability review 2026-09, T1#3); only
   // the triangle-count estimator (this engine's own slowness-warning heuristic) stays local.
   private val levelConfigs: Map[String, LevelConfig] = Map(
-    "sponge-volume"      -> LevelConfig(
-      ResourceLimits.volumeSpongeLevel.warnAt, ResourceLimits.volumeSpongeLevel.max,
-      menger.objects.SpongeByVolume.triangleCount),
-    "sponge-surface"     -> LevelConfig(
-      ResourceLimits.surfaceSpongeLevel.warnAt, ResourceLimits.surfaceSpongeLevel.max,
-      lvl => math.pow(Const.Engine.trianglesPerCube, lvl).toLong * 6 * 2),
-    "tesseract-sponge"        -> LevelConfig(
-      ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
-      TesseractSpongeMesh.estimatedTriangles),
-    "tesseract-sponge-volume" -> LevelConfig(
-      ResourceLimits.tesseractSpongeVolumeLevel.warnAt, ResourceLimits.tesseractSpongeVolumeLevel.max,
-      TesseractSpongeMesh.estimatedTriangles),
-    "tesseract-sponge-2"       -> LevelConfig(
-      ResourceLimits.tesseractSpongeSurfaceLevel.warnAt, ResourceLimits.tesseractSpongeSurfaceLevel.max,
-      TesseractSponge2Mesh.estimatedTriangles),
-    "tesseract-sponge-surface" -> LevelConfig(
-      ResourceLimits.tesseractSpongeSurfaceLevel.warnAt, ResourceLimits.tesseractSpongeSurfaceLevel.max,
-      TesseractSponge2Mesh.estimatedTriangles),
+    "sponge"             -> LevelConfig(
+      ResourceLimits.spongeLevel.warnAt, ResourceLimits.spongeLevel.max,
+      menger.objects.SpongeMesh.triangleCount),
+    "tesseract-sponge"   -> LevelConfig(
+      ResourceLimits.tesseractSpongeLevel.warnAt, ResourceLimits.tesseractSpongeLevel.max,
+      SceneCost.tesseractSpongeTriangles),
   )
 
   private def warnIfHighLevel(spec: ObjectSpec): Unit =
@@ -319,7 +332,7 @@ class InteractiveEngine(
         // (review 2026-10-14, menger#107).
         require(level <= cfg.maxLevel,
           s"${spec.objectType} level $level exceeds hard maximum ${cfg.maxLevel} " +
-          s"(~${triangles / 1000}K triangles). Use the surface variant or lower the level."
+          s"(~${triangles / 1000}K triangles). Lower the level."
         )
       }
     }
@@ -337,15 +350,17 @@ class InteractiveEngine(
     show4DState(currentObjectSpecs.get())
     val renderer = rendererWrapper.renderer
     // Resize the native instance buffer up-front when auto-adjust says we need
-    // more than the constructor-time budget — otherwise large cube-sponge / mixed
+    // more than the constructor-time budget — otherwise large mixed
     // scenes silently drop instances past the cap. Only for a scene within budget: counting
     // edge tubes builds the mesh, and the build below refuses an over-budget scene anyway (a
     // level-5 sponge with edges took 9 GB to be refused, menger#132).
     val requiredMax =
-      if withinBudget(objectSpecs).isSuccess then requiredMaxInstancesFor(objectSpecs)
+      if withinBudget(objectSpecs, accumulationFrames).isSuccess
+      then requiredMaxInstancesFor(objectSpecs)
       else execution.maxInstances
-    if requiredMax > execution.maxInstances then
-      renderer.reinitialize(requiredMax)
+    val capacityBefore = renderer.maxInstances
+    val sized = Try:
+      if requiredMax > execution.maxInstances then InstanceCapacity.grow(renderer, requiredMax)
     // Lights/planes/camera are configured AFTER the scene builds, not before. Some builders
     // (TesseractEdgeSceneBuilder, for edge-heavy 4D objects) call renderer.reinitialize()
     // themselves when their own instance-count check exceeds 64 — reinitialize disposes and
@@ -355,25 +370,13 @@ class InteractiveEngine(
     // `--plane` was on the command line (Sprint 36 H2.1). Ordering after the build means
     // whichever reinitialize actually runs last — this one or a builder's — is always
     // followed by the plane/light/camera setup that has to survive it.
-    buildScene4DTrackedOrFallback(objectSpecs, renderer)
+    sized
+      .flatMap(_ => buildScene4DTrackedOrFallback(objectSpecs, renderer))
       .flatMap { _ =>
         Try {
           PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
           sceneConfigurator.configureCamera(renderer)
-          applyRendererState(renderer)
-          environment.envMap.foreach { path =>
-            TextureManager.uploadFile(renderer, config.execution.textureDir, path) match
-              case Right(idx)   => renderer.setEnvironmentMap(idx)
-              case Left(reason) => logger.error(s"Failed to load environment map: $path: $reason")
-          }
-          environment.envMapVideo.foreach { envMapVideo =>
-            TextureManager.loadInitialEnvMapVideo(
-              envMapVideo,
-              renderer,
-              config.execution.textureDir,
-              renderT
-            ).foreach(renderer.setEnvironmentMap)
-          }
+          restoreRendererState(renderer, capacityBefore, settingsChanged = true)
           if crossVisible.get then addCrossGeometry(renderer)
           finalizeCreate()
         }
@@ -390,23 +393,29 @@ class InteractiveEngine(
 
   override protected def eventsFor: Option[java.io.File] = watchScenePath
 
-  /** Renderer state a builder's `renderer.reinitialize` discards (TesseractEdgeSceneBuilder
-    * reinitializes when it needs more than 64 instances). Applied after the initial build and
-    * again after every rebuild -- a rebuild that skipped it lost the lights, so interactive 4D
-    * rotation of edge-rendered objects turned the scene dark (usability review 2026-09, F22). */
-  private def applyRendererState(renderer: io.github.lene.optix.OptiXRenderer): Unit =
+  /** What a build leaves the renderer without or with stale values of: set by the one restore
+    * every engine uses ([[ReinitRestore]]) after the initial build and after every rebuild -- a
+    * rebuild that skipped it lost the lights, so interactive 4D rotation of edge-rendered
+    * objects turned the scene dark (usability review 2026-09, F22), and the sky of a live reload
+    * (menger#139). `settingsChanged` is a reload, which brings new values of the settings, the
+    * caustics and the lighting; otherwise they are set only if a builder's `reinitialize` (see
+    * `capacityBefore`) dropped them. The lights, background and fog are cheap and always set:
+    * the lights are the window's `SceneConfigurator`'s, which a reload replaces. */
+  private def restoreRendererState(
+    renderer: io.github.lene.optix.OptiXRenderer, capacityBefore: Int, settingsChanged: Boolean
+  ): Unit =
+    val firstSky = skyApplied.isEmpty
+    restoreAfterBuild(
+      renderer, ReinitRestore.Held.of(environment, reloadable.get().caustics),
+      engineFrameSettings, capacityBefore, force = settingsChanged
+    ) { reinitialized =>
+      // The video's texture is gone with the renderer that was recreated.
+      if reinitialized || firstSky then
+        IblSetup.uploadEnvMapVideo(renderer, textureDir, environment.envMapVideo, renderT)
+    }
     sceneConfigurator.configureLights(renderer)
-    renderer.setRenderConfig(renderConfig)
-    renderer.setCausticsConfig(reloadable.get().caustics)
-    configureOutputMode(renderer)
     environment.background.foreach(sceneConfigurator.setBackgroundColor(renderer, _))
     environment.fog.foreach(sceneConfigurator.setFog(renderer, _))
-    if environment.iblEnabled then
-      renderer.setIBL(
-        enabled  = true,
-        strength = environment.iblStrength,
-        samples  = environment.iblSamples
-      )
 
   private def addCrossGeometry(renderer: io.github.lene.optix.OptiXRenderer): Unit =
     val length    = config.cross.length
@@ -433,18 +442,21 @@ class InteractiveEngine(
       val _ = renderer.addConeInstance(coneApex, p1, CrossConeRadius, mat)
     }
 
-  private def toggleCross(): Unit =
-    crossVisible.set(!crossVisible.get)
-    rebuildOrReport()
+  private[engines] def crossShown: Boolean = crossVisible.get
+
+  private[engines] def toggleCross(): Unit =
+    val toggled = !crossVisible.get
+    if rebuildOrReport(cross = toggled).isSuccess then crossVisible.set(toggled)
     renderResources.markNeedsRender()
     GdxRuntime.requestRendering()
 
   private def resetTo4DDefaults(): Unit =
     logger.debug("Resetting 4D view to initial state")
-    currentObjectSpecs.set(Some(lastFileSpecs.get()))
-    show4DState(currentObjectSpecs.get())
-    interactive4DOffset.set(Interactive4DOffset.Zero)
-    rebuildOrReport()
+    val defaults = Some(lastFileSpecs.get())
+    if rebuildOrReport(specs = defaults).isSuccess then
+      currentObjectSpecs.set(defaults)
+      show4DState(defaults)
+      interactive4DOffset.set(Interactive4DOffset.Zero)
     renderResources.markNeedsRender()
     GdxRuntime.requestRendering()
 
@@ -467,10 +479,10 @@ class InteractiveEngine(
     * logged and the current scene keeps running -- it must never kill the window. */
   private def startWatchingSceneFile(file: java.io.File): Unit =
     watchSceneFile(file) {
-      case Right(LoadedScene.Static(newScene)) =>
-        GdxRuntime.postRunnable(() => reloadScene(file, newScene))
-      case Right(LoadedScene.Animated(_)) => kindChanged(file, toAnimated = true)
-      case Left(error) => reloadFailed(file, SceneFailure.Load(error))
+      case (Right(LoadedScene.Static(newScene)), sha) =>
+        GdxRuntime.postRunnable(() => reloadScene(file, newScene, sha))
+      case (Right(LoadedScene.Animated(_)), sha) => kindChanged(file, toAnimated = true, sha)
+      case (Left(error), sha) => reloadFailed(file, SceneFailure.Load(error), sha)
     }
 
   /** Everything a reload replaces, so a failed rebuild can put the previous scene back. */
@@ -478,7 +490,7 @@ class InteractiveEngine(
     reloadable: ReloadableSceneState,
     specs: Option[List[ObjectSpec]],
     fileSpecs: List[ObjectSpec],
-    fileProjections: List[Option[Projection4DSpec]],
+    fileProjections: List[Option[ProjectionLike]],
     offset: Interactive4DOffset
   )
 
@@ -495,6 +507,11 @@ class InteractiveEngine(
     lastFileProjections.set(point.fileProjections)
     interactive4DOffset.set(point.offset)
 
+  /** A reload converts the scene as a fresh start would: a scene without `Caustics` gets what the
+    * command line says, not what the scene loaded before had. */
+  private[engines] def convertForReload(dslScene: menger.dsl.Scene): SceneConverter.SceneConfigs =
+    SceneConverter.convert(dslScene, config.fallbackCaustics)
+
   /** Applies a freshly reloaded static scene: geometry, lights, planes, background, fog, IBL
     * and render/denoise/accumulation settings all update. The camera stays unless the file moved
     * it, and the 4D rotation added in the window is applied to the new specs again unless the
@@ -505,24 +522,27 @@ class InteractiveEngine(
     * builders) and the current one is torn down only if that passes; if the build still fails,
     * the previous state is restored and rebuilt. It used to clear the instances first, so a
     * failed build left a black window whose state claimed the new scene. */
-  private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene): Unit =
-    val converted = Try(SceneConverter.convert(dslScene, reloadable.get().caustics))
+  private def reloadScene(file: java.io.File, dslScene: menger.dsl.Scene, sha: String): Unit =
+    val converted = Try(convertForReload(dslScene))
     val checked = converted.flatMap { configs =>
-      precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty))).map(_ => configs)
+      precheck(sceneSpecs(configs.scene.objectSpecs.getOrElse(List.empty)),
+        configs.accumulationFrames).map(_ => configs)
     }
     checked match
-      case Failure(e) => reloadFailed(file, SceneFailure.of(e))
+      case Failure(e) => reloadFailed(file, SceneFailure.of(e), sha)
       case Success(configs) =>
         val previous = reloadPoint
         applyReloaded(configs)
-        rebuildScene() match
+        rebuildScene(settingsChanged = true) match
           case Success(_) =>
             applyFileCameraIfChanged(configs.camera)
-            reloaded("scene", s"${configs.scene.objectSpecs.map(_.size).getOrElse(0)} object(s)")
+            reloaded(
+              "scene", s"${configs.scene.objectSpecs.map(_.size).getOrElse(0)} object(s)", sha)
           case Failure(e) =>
             restore(previous)
-            rebuildScene().failed.foreach(again => frameFailed("restoring the previous scene", again))
-            reloadFailed(file, SceneFailure.of(e).prefixed("the new scene did not build"))
+            rebuildScene(settingsChanged = true).failed.foreach(again =>
+              frameFailed("restoring the previous scene", again))
+            reloadFailed(file, SceneFailure.of(e).prefixed("the new scene did not build"), sha)
         renderResources.markNeedsRender()
         GdxRuntime.requestRendering()
 
@@ -534,7 +554,7 @@ class InteractiveEngine(
     val offset = if projectionsChanged then Interactive4DOffset.Zero else interactive4DOffset.get()
     offset.applyTo(fileSpecs)
 
-  private def applyReloaded(configs: SceneConverter.SceneConfigs): Unit =
+  private[engines] def applyReloaded(configs: SceneConverter.SceneConfigs): Unit =
     val prevEnvironment = reloadable.get().environment
     reloadable.set(ReloadableSceneState(
       environment = EnvironmentConfig(
@@ -546,15 +566,18 @@ class InteractiveEngine(
         envMapVideo = prevEnvironment.envMapVideo,
         iblEnabled = configs.iblEnabled,
         iblStrength = configs.iblStrength,
-        iblSamples = configs.iblSamples
+        iblSamples = configs.iblSamples,
+        iblSunExclusion = configs.iblSunExclusion
       ),
       renderConfig = configs.render.getOrElse(reloadable.get().renderConfig),
       caustics = configs.caustics,
       sceneConfigurator = SceneConfigurator(
-        camera.position, camera.lookAt, camera.up, configs.lights.toArray
+        camera.position, camera.lookAt, camera.up, configs.lights.toArray,
+        configs.camera.horizontalFov
       ),
       denoiseMode = configs.denoiseMode,
-      accumulationFrames = configs.accumulationFrames
+      accumulationFrames = configs.accumulationFrames,
+      ambient = configs.ambient
     ))
     val fileSpecs = configs.scene.objectSpecs.getOrElse(List.empty)
     val specs = sceneSpecs(fileSpecs)
@@ -575,10 +598,10 @@ class InteractiveEngine(
   private def applyFileCameraIfChanged(fileCamera: CameraConfig): Unit =
     if lastFileCamera.getAndSet(fileCamera) != fileCamera then
       logger.info("Scene file moved the camera; applying it")
-      cameraController.setCamera(
-        fileCamera.position.toGdxVector3,
-        fileCamera.lookAt.toGdxVector3,
-        fileCamera.up.toGdxVector3
+      // The angle goes in before the view: `cameraController.setCamera` ends in an update that
+      // uses the state's current angle (`CameraState.adoptFileCamera`).
+      cameraState.adoptFileCamera(fileCamera)((eye, lookAt, up) =>
+        cameraController.setCamera(eye.toGdxVector3, lookAt.toGdxVector3, up.toGdxVector3)
       )
 
   /** Build the initial scene with builder from [[GeometryRegistry.builderFor]] — the single
@@ -591,7 +614,7 @@ class InteractiveEngine(
     // This engine builds through its own 4D-tracking builders, not `buildSceneFromSpecs`, so
     // the scene budget is checked here too: an over-budget first scene opened the window and
     // ran it out of memory (found by the WP-F startup check, review 2026-10-14, menger#80).
-    withinBudget(specs).flatMap(_ => buildTrackedOrFallback(specs, renderer))
+    building(specs, accumulationFrames)(buildTrackedOrFallback(specs, renderer))
 
   private def buildTrackedOrFallback(
     specs: List[ObjectSpec],
@@ -678,34 +701,52 @@ class InteractiveEngine(
     )
     result.map(_ => ())
 
-  private def rebuildOrReport(): Unit =
-    rebuildScene().failed.foreach(e => frameFailed("rebuild after 4D rotation", e))
+  private def rebuildOrReport(
+    specs: Option[List[ObjectSpec]] = currentObjectSpecs.get(), cross: Boolean = crossVisible.get
+  ): Try[Unit] =
+    val rebuilt = rebuildScene(specs = specs, cross = cross)
+    rebuilt.failed.foreach(e => frameFailed("rebuild after 4D rotation", e))
+    rebuilt
 
-  private def rebuildScene(): Try[Unit] =
-    currentObjectSpecs.get() match
+  /** Rebuilds the scene from the current specs, as one transaction (menger#138): the budget is
+    * asked before anything is cleared, so a scene it refuses leaves the one on the screen (and
+    * its fast-path cache) as it was, and the configuring after the build is in the `Try` too.
+    * Only the budget: a rotation or the cross changes no spec the builders refused before, and
+    * their own check counts the edges, which is slow (the reload runs it, [[precheck]]). */
+  private[engines] def rebuildScene(
+    settingsChanged: Boolean = false,
+    specs: Option[List[ObjectSpec]] = currentObjectSpecs.get(),
+    cross: Boolean = crossVisible.get
+  ): Try[Unit] =
+    specs match
       case Some(specs) =>
         val renderer    = rendererWrapper.renderer
+        val capacityBefore = renderer.maxInstances
         val savedEye    = cameraController.currentEye
         val savedLookAt = cameraController.currentLookAt
         val savedUp     = cameraController.currentUp
         logger.debug(
           s"Rebuilding scene with updated rotation; camera: eye=$savedEye, lookAt=$savedLookAt"
         )
-        val built = Try { renderer.clearAllInstances() }
-          .flatMap(_ => buildScene4DTrackedOrFallback(specs, renderer))
-        built.fold(
-          _ => scene4DCache.set(Scene4DCache.Empty),
-          _ => {
+        val rebuilt = FrameRebuild.run(
+          precheck = withinBudget(specs, accumulationFrames),
+          clear = clearScene(renderer),
+          build = buildScene4DTrackedOrFallback(specs, renderer),
+          configure = {
             // Planes are now real IAS instances (Sprint 36 H3.1) — clearAllInstances above
             // wiped them too, so they must be re-added on every rebuild, not just at create().
             PlaneConfigurer.configurePlanes(renderer, environment.planes.toArray)
-            applyRendererState(renderer)
-            if crossVisible.get then addCrossGeometry(renderer)
-            cameraState.updateCamera(renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)
+            restoreRendererState(renderer, capacityBefore, settingsChanged)
+            if cross then addCrossGeometry(renderer)
+            cameraState.updateCamera(
+              renderer, savedEye.toVector3, savedLookAt.toVector3, savedUp.toVector3)
             logger.debug("Scene rebuild complete")
           }
         )
-        built
+        // What the cache tracked is gone with the scene that was cleared.
+        if rebuilt.cleared && rebuilt.result.isFailure then
+          scene4DCache.set(Scene4DCache.Empty)
+        rebuilt.result
       case None =>
         logger.warn("Cannot rebuild single-object scene interactively")
         Success(())
@@ -728,11 +769,13 @@ class InteractiveEngine(
       if renderResources.needsRender then
         val size = ImageSize(width, height)
         // The render blocks the window; a first frame or caustics can take minutes (menger#133).
-        GdxRuntime.setWindowTitle(s"${title.get()} | ${WithPreview.RenderingNote}")
+        GdxRuntime.setWindowTitle(titleWith(rendering = true))
         val maybeBytes = maybeRenderWithStats(width, height)
-        GdxRuntime.setWindowTitle(title.get())
+        GdxRuntime.setWindowTitle(shownTitle)
         maybeBytes match
-          case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
+          case Some(rgbaBytes) =>
+            renderResources.renderToScreen(rgbaBytes, width, height)
+            firstFrameDrawn()
           case None => () // render failed (logged); keep needsRender=true → retry next frame
       else
         renderResources.redrawExisting(width, height)

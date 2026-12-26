@@ -3,11 +3,13 @@ package menger.objects.higher_d
 import menger.common.Vector
 
 /** Icositetrachoron (24-cell) — self-dual 4D polytope.
-  * 24 vertices, 24 octahedral cells → 192 triangular Face4D[3] faces. */
+  * 24 vertices, 24 octahedral cells → 192 triangular Face4D[3] faces.
+  * `size` is the circumradius (menger#66): the 8 axial vertices are (±size, 0, 0, 0)
+  * permutations, the 16 others (±size/2, ±size/2, ±size/2, ±size/2); the edge length is `size`. */
 case class Icositetrachoron(size: Float = 1f) extends Mesh4D:
   type V = 3
 
-  private val s = size * 0.5f
+  private val s = size
   private val h = s * 0.5f
 
   // 8 axial: all signed permutations of (s, 0, 0, 0)

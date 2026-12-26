@@ -1,9 +1,9 @@
 package menger.engines
 
 import menger.cli.ObjectSpecParser
-import menger.common.CausticsConfig
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.ExecutionConfig
 import menger.config.TAnimationConfig
 import menger.dsl.Camera
@@ -33,7 +33,7 @@ class AnimationEngineSuite extends AnyFlatSpec with Matchers:
     animConfig = TAnimationConfig(startT = 0f, endT = 1f, frames = 2, savePattern = "f-%d.png"),
     executionConfig = ExecutionConfig(),
     renderConfig = RenderConfig.Default,
-    causticsConfig = CausticsConfig.Disabled,
+    causticsSettings = CausticsSettings.Disabled,
     userSetMaxInstances = userSet
   ):
     def forEdges: Int =

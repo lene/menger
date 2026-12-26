@@ -5,6 +5,47 @@
 set -u
 . ./standards/hooks/lib.sh
 
+# Offline and fast, so it runs before (and independent of) the Scala/native skip below.
+echo "=== Script tests ==="
+if ! scripts/test-fetch-kiara-hdri.sh; then
+  suite_fail unit 1 "test-fetch-kiara-hdri.sh"
+  exit 1
+fi
+if ! scripts/test-frame-budget.sh; then
+  suite_fail unit 1 "test-frame-budget.sh"
+  exit 1
+fi
+if ! scripts/test-experiment-sheet.sh; then
+  suite_fail unit 1 "test-experiment-sheet.sh"
+  exit 1
+fi
+if ! scripts/test-render-cycle.sh; then
+  suite_fail unit 1 "test-render-cycle.sh"
+  exit 1
+fi
+if ! scripts/test-render-cycle-spot.sh; then
+  suite_fail unit 1 "test-render-cycle-spot.sh"
+  exit 1
+fi
+if ! scripts/test-sponge-caustics.sh; then
+  suite_fail unit 1 "test-sponge-caustics.sh"
+  exit 1
+fi
+if ! scripts/test-check-shadow-tint.sh; then
+  suite_fail unit 1 "test-check-shadow-tint.sh"
+  exit 1
+fi
+
+if ! scripts/test-benchmark-baseline.sh; then
+  suite_fail unit 1 "test-benchmark-baseline.sh"
+  exit 1
+fi
+
+if ! scripts/test-qa-selection.sh; then
+  suite_fail unit 1 "test-qa-selection.sh"
+  exit 1
+fi
+
 if [ "${HAS_SCALA:-0}" -eq 0 ] && [ "${HAS_NATIVE:-0}" -eq 0 ]; then
   suite_skip unit "no Scala or native changes"
   exit 0
@@ -24,7 +65,10 @@ fi
 
 LOG=$(mktemp)
 echo "=== Tests ==="
-{ __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a sbt test --warn 2>&1; echo "SBT_TEST_RC=$?"; } | tee "$LOG"
+# --warn drops ScalaTest's failure lines (it reports them at info level), which the parser below
+# reads. The stderr reporter prints just the failures and the summary, and sbt shows stderr at --warn.
+SCALATEST_FAILURES_ONLY='set mengerApp / Test / testOptions += Tests.Argument(TestFrameworks.ScalaTest, "-eNCXEHLOPQRM")'
+{ __GL_THREADED_OPTIMIZATIONS=0 xvfb-run -a sbt "$SCALATEST_FAILURES_ONLY" test --warn 2>&1; echo "SBT_TEST_RC=$?"; } | tee "$LOG"
 
 # sbt's last write before exiting is often a bare ANSI erase-to-end-of-line sequence with no
 # trailing newline (e.g. \x1b[0J), which then glues onto the front of the marker echo on the

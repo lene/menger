@@ -11,11 +11,13 @@ import ch.qos.logback.classic.Logger
 import com.badlogic.gdx.ApplicationListener
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
+import menger.assets.EnvMapSuns
 import menger.cli.LightSpec
 import menger.cli.MengerCLIOptions
 import menger.cli.MengerExitException
 import menger.common.Const
 import menger.common.FogConfig
+import menger.common.ImageSize
 import menger.common.ProfilingConfig
 import menger.common.RenderConfig
 import menger.config.CameraConfig
@@ -28,6 +30,7 @@ import menger.config.TAnimationConfig
 import menger.dsl.DenoiseMode
 import menger.dsl.LoadedScene
 import menger.engines.AnimationEngine
+import menger.engines.BaseEngine
 import menger.engines.CliAnimationEngine
 import menger.engines.InteractiveEngine
 import menger.engines.PreviewEngine
@@ -37,6 +40,7 @@ import menger.engines.SceneConverter
 import menger.engines.SceneFailure
 import menger.engines.VideoEngine
 import menger.failure.Fail
+import menger.optix.OptiXWarmUp
 import menger.scene.RestrictedClasspath
 import menger.tools.SceneValidator
 import org.slf4j.LoggerFactory
@@ -85,7 +89,7 @@ object Main:
     rendering match
       case _: InteractiveEngine => !opts.headless()
       // A real-time looping preview is an open-ended window session too, not a batch render.
-      case p: PreviewEngine if p.realtime || p.everyFrame => !opts.headless()
+      case p: PreviewEngine if p.realtime || p.everyFrame || p.loop => !opts.headless()
       case _ => false
 
   /** A run that opens a window for the user rather than rendering a fixed set of frames or a
@@ -114,16 +118,48 @@ object Main:
 
   private def launchInProcess(opts: MengerCLIOptions): Unit =
     val config = getConfig(opts)
+    // A scene may take the sun from its env map (Sun.fromEnvMap) while it is built: it needs to
+    // know where the maps are, and a render needs them to be there. Here, not in createEngine:
+    // the setting is process-wide, and a test that creates an engine must not switch it for
+    // every other test of its JVM.
+    EnvMapSuns.configure(opts.textureDir(), strict = true)
     val rendering = createEngine(opts)
     rendering match
       case app: ApplicationListener =>
+        // The warm-up runs inside the lock where there is one (the interactive window and the
+        // real-time preview); a batch engine holds none and renders on the GPU unlocked too.
+        def open(): Unit = openWindow(rendering, opts, () => Lwjgl3Application(app, config))
         acquireLockIfNeeded(rendering, opts) match
           case Some(Left(reason)) => reportRefusedAndExit(reason)
           case Some(Right(lock)) =>
-            try Lwjgl3Application(app, config)
+            try open()
             finally lock.close()
-          case None => Lwjgl3Application(app, config)
+          case None => open()
       case _ => Fail.internal("Engine must implement ApplicationListener")
+
+  /** menger#146: the OptiX shaders compile in `warmUp`, before `start` opens the window -- done
+    * on the window's GL thread, a cold compile (34-40 s) makes the desktop declare the window
+    * "not responding" and take its input. A headless run opens no visible window and is left
+    * as it was. Both steps are parameters so the order is unit-testable without a GPU or a
+    * display. */
+  def startWindow(opts: MengerCLIOptions, warmUp: () => Unit, start: () => Unit): Unit =
+    if !opts.headless() then warmUp()
+    start()
+
+  /** `launchInProcess`'s way to a window: the warm-up for `rendering`'s frames (its denoising,
+    * the window's size) and then `start`. The warm-up is a parameter only so a test can see what
+    * it was given; the default is the one that runs. */
+  def openWindow(
+    rendering: RenderEngine, opts: MengerCLIOptions, start: () => Unit,
+    warmUp: (Boolean, ImageSize) => Unit = warmUpOptiX
+  ): Unit =
+    val denoise = rendering match
+      case engine: BaseEngine => engine.framesDenoiseMode == DenoiseMode.Final
+      case _ => false
+    startWindow(opts, () => warmUp(denoise, ImageSize(opts.width(), opts.height())), start)
+
+  private def warmUpOptiX(denoise: Boolean, windowSize: ImageSize): Unit =
+    OptiXWarmUp.run(denoise, windowSize, notice = System.err.println)
 
   /** Reuses `SceneValidator`'s SA-AD-5 tagged-result JSON shape rather than inventing a second
     * "refused" contract -- one tagged-result vocabulary across the validation gauntlet and
@@ -283,10 +319,13 @@ object Main:
           initialPreviewConfig = animConfig,
           executionConfig = buildExecutionConfig(opts),
           renderConfig    = opts.renderConfig,
-          causticsConfig  = opts.causticsConfig,
+          causticsSettings = opts.causticsSettings,
           denoiseModeOverride = cliDenoiseOverride(opts),
+          ambientOverride = opts.ambient.toOption,
           userSetMaxInstances = opts.userSetMaxInstances,
-          watchScenePath = sceneFileToWatch(opts, sceneName)
+          watchScenePath = sceneFileToWatch(opts, sceneName),
+          idlePause       = opts.idlePauseSeconds().toDouble,
+          loop            = opts.loop()
         )
 
       case Right(LoadedScene.Animated(fn)) if opts.tFrames.isSupplied =>
@@ -303,11 +342,12 @@ object Main:
             animConfig = animConfig,
             executionConfig = buildExecutionConfig(opts),
             renderConfig = opts.renderConfig,
-            causticsConfig = opts.causticsConfig,
+            causticsSettings = opts.causticsSettings,
             videoOutputPath = opts.video(),
             videoQuality = opts.videoQuality(),
             keepFrames = opts.keepFrames(),
             denoiseModeOverride = cliDenoiseOverride(opts),
+            ambientOverride = opts.ambient.toOption,
             userSetMaxInstances = opts.userSetMaxInstances
           )
         else
@@ -316,8 +356,9 @@ object Main:
             animConfig = animConfig,
             executionConfig = buildExecutionConfig(opts),
             renderConfig = opts.renderConfig,
-            causticsConfig = opts.causticsConfig,
+            causticsSettings = opts.causticsSettings,
             denoiseModeOverride = cliDenoiseOverride(opts),
+            ambientOverride = opts.ambient.toOption,
             userSetMaxInstances = opts.userSetMaxInstances
           )
 
@@ -326,7 +367,7 @@ object Main:
         // The scene declares its duration in seconds: play it looping, in real time or (with
         // `--playback every-frame`) rendering every frame -- what the scene agent's render
         // window needs to show an animation at all.
-        val everyFrame = opts.playback() == "every-frame"
+        val everyFrame = opts.playback() == MengerCLIOptions.EveryFramePlayback
         val duration = animated.duration.getOrElse(0f)
         PreviewEngine(
           initialSceneFunction = fn,
@@ -340,8 +381,9 @@ object Main:
           ),
           executionConfig = buildExecutionConfig(opts),
           renderConfig    = opts.renderConfig,
-          causticsConfig  = opts.causticsConfig,
+          causticsSettings = opts.causticsSettings,
           denoiseModeOverride = cliDenoiseOverride(opts),
+          ambientOverride = opts.ambient.toOption,
           realtime        = !everyFrame,
           userSetMaxInstances = opts.userSetMaxInstances,
           watchScenePath = sceneFileToWatch(opts, sceneName),
@@ -369,7 +411,7 @@ object Main:
     opts: MengerCLIOptions, dslScene: menger.dsl.Scene, renderT: Float = 0f,
     watchScenePath: Option[java.io.File] = None
   )(using ProfilingConfig): InteractiveEngine =
-    val configs = SceneConverter.convert(dslScene, opts.causticsConfig)
+    val configs = SceneConverter.convert(dslScene, opts.causticsSettings)
     val mergedRender = opts.renderConfigOver(configs.render.getOrElse(RenderConfig.Default)).copy(
       toneMappingOperator = configs.toneMappingOperator,
       toneMappingExposure = configs.toneMappingExposure,
@@ -390,14 +432,17 @@ object Main:
         envMapVideo = configs.envMapVideo,
         iblEnabled = configs.iblEnabled,
         iblStrength = configs.iblStrength,
-        iblSamples = configs.iblSamples
+        iblSamples = configs.iblSamples,
+        iblSunExclusion = configs.iblSunExclusion
       ),
       execution = buildExecutionConfig(opts),
       render = mergedRender,
       caustics = configs.caustics,
+      fallbackCaustics = opts.causticsSettings,
       cross = opts.crossConfig,
       denoiseMode = mergedDenoise,
-      accumulationFrames = mergedAccumulation
+      accumulationFrames = mergedAccumulation,
+      ambient = opts.ambientOver(configs.ambient)
     )
     InteractiveEngine(engineConfig, opts.userSetMaxInstances, renderT, watchScenePath)
 
@@ -421,10 +466,12 @@ object Main:
       ),
       execution = buildExecutionConfig(opts),
       render = opts.renderConfig,
-      caustics = opts.causticsConfig,
+      caustics = opts.causticsSettings,
+      fallbackCaustics = opts.causticsSettings,
       cross = opts.crossConfig,
       denoiseMode = opts.denoiseMode,
-      accumulationFrames = opts.accumulationFrames()
+      accumulationFrames = opts.accumulationFrames(),
+      ambient = opts.ambient.toOption
     )
     opts.animate.toOption match
       case Some(animSpec) =>

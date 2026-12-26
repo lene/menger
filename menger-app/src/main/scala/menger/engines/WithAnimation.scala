@@ -11,24 +11,24 @@ import scala.util.Try
 
 import com.badlogic.gdx.graphics.GL20
 import com.typesafe.scalalogging.LazyLogging
+import com.typesafe.scalalogging.Logger
 import io.github.lene.optix.MeshSlot
 import io.github.lene.optix.OptiXRenderer
 import io.github.lene.optix.TextureIndex
-import menger.common.CausticsConfig
+import menger.assets.AssetPaths
 import menger.common.ImageSize
 import menger.common.RenderConfig
+import menger.config.CausticsSettings
 import menger.config.PlaneConfig
 import menger.config.TAnimationConfig
 import menger.dsl.Scene
-import menger.engines.scene.AssetPaths
 import menger.engines.scene.TextureManager
 import menger.engines.scene.TrackedEdges4D
+import menger.engines.scene.TrackedMeshes
 import menger.engines.scene.TrackedMixed4D
-import menger.engines.scene.TriangleMeshSceneBuilder
 import menger.geometry.VideoLoader
 import menger.input.GdxRuntime
 import menger.spec.ObjectSpec
-import menger.spec.ObjectType
 import menger.video.AnimationTimeRange
 import menger.video.EnvMapVideo
 import menger.video.VideoPlayback
@@ -41,23 +41,20 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   protected def sceneFunction: Float => Scene
   protected def animConfig: TAnimationConfig
   protected def renderConfig: RenderConfig
-  protected def causticsConfig: CausticsConfig
+  protected def causticsSettings: CausticsSettings
   protected def firstFrameConfigs: SceneConverter.SceneConfigs
 
   protected val frameCounter: AtomicInteger = new AtomicInteger(0)
 
-  /** Cached state for the GPU 4D-projection animation fast path: when the only
-    * frame-to-frame change is `Projection4DSpec` on 4D-projected specs, we
-    * call `renderer.updateMesh4DProjection` instead of clearAllInstances+rebuild.
-    * Set only when the scene is purely 4D-projected triangle meshes. */
-  private val anim4DState: AtomicReference[Option[WithAnimation.Anim4DState]] =
-    new AtomicReference(None)
+  /** The triangle-mesh scene the renderer holds with its handles, for the frames that change
+    * only a level's fraction, a material, a pose or a 4D view (`FrameChange.InPlace`): those are
+    * set on the instances instead of clearAllInstances + rebuild (menger#191). Set only for a
+    * scene `TrackedMeshes.isTrackable` takes. */
+  private val tracked = TrackedStates[TrackedMeshes.State]()
   // The same for an edge-rendered 4D scene: its cylinders move in place (menger#129).
-  private val animEdgesState: AtomicReference[Option[TrackedEdges4D.State]] =
-    new AtomicReference(None)
+  private def animEdgesState = tracked.edges
   // And for a 4D scene with edges on some objects only (session 6, menger#129).
-  private val animMixedState: AtomicReference[Option[TrackedMixed4D.State]] =
-    new AtomicReference(None)
+  private def animMixedState = tracked.mixed
   // Planes are instances, re-added only after a rebuild: a frame whose planes changed is rebuilt.
   private val lastPlanes: AtomicReference[List[PlaneConfig]] = new AtomicReference(List.empty)
   // The geometry the renderer holds, after a frame that built it successfully (menger#86).
@@ -85,10 +82,11 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
         Failure(e)
     }.get
     renderer.setRenderConfig(renderConfig)
-    renderer.setCausticsConfig(firstFrameConfigs.caustics)
+    CausticsSetup(renderer, firstFrameConfigs.caustics)
     configureOutputMode(renderer)
     PlaneConfigurer.configurePlanes(renderer, firstFrameConfigs.planes.toArray)
-    configureStaticEnvironmentMap(firstFrameConfigs, renderer)
+    // The static map first: an env-map video, set next, replaces it as the background.
+    applyFirstSky(renderer, firstFrameConfigs.envMap)
     configureEnvMapVideoForFrame(
       firstFrameConfigs,
       firstSpecs,
@@ -97,7 +95,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     ).recover { case e: Exception =>
       logger.error(s"Failed to load environment-map video: ${e.getMessage}", e)
     }
-    configureIBL(renderer, firstFrameConfigs)
+    IblSetup.applySceneIBL(renderer, firstFrameConfigs)
     GdxRuntime.setContinuousRendering(true)
 
   abstract override def render(): Unit =
@@ -109,36 +107,24 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     if width > 0 && height > 0 && frame < animConfig.frames then
       val t = animConfig.tForFrame(frame)
       logger.info(s"Rendering frame ${frame + 1}/${animConfig.frames} (t=$t)")
-      Try(sceneFunction(t)) match
+      // The conversion and everything that configures the renderer are in the Try with the scene
+      // function: a scene that is invalid only at this t skips the frame, it does not end the
+      // export (menger#138).
+      val buildStart = System.nanoTime()
+      val prepared = FrameRebuild.configsAt(sceneFunction, t, causticsSettings).flatMap(configs =>
+        Try(prepareFrame(configs, t, ImageSize(width, height))))
+      val buildNanos = System.nanoTime() - buildStart
+      prepared match
         case Failure(e) =>
           logger.error(
             FrameBuildFailure.message(s"frame ${frame + 1}/${animConfig.frames} (t=$t)", e), e
           )
           frameCounter.incrementAndGet()
-        case scala.util.Success(dslScene) =>
-          val configs  = SceneConverter.convert(dslScene, causticsConfig)
-          val renderer = rendererWrapper.renderer
-          configs.render.foreach(renderer.setRenderConfig)
-          renderer.setDenoisingEnabled(configs.denoiseMode == menger.dsl.DenoiseMode.Final)
-          if configs.accumulationFrames > 1 then
-            renderer.setAccumulationFrames(configs.accumulationFrames)
-          // A frame with the geometry of the last one built (only the view moved) touches no
-          // instance (menger#86); a frame that failed to build is never that base.
-          val geometry = FrameChange.Geometry.of(configs)
-          if FrameChange.classify(lastGeometry.get, geometry) == FrameChange.Rebuild then
-            val built = updateFrameGeometry(configs, geometry.specs, renderer, t, frame)
-            lastGeometry.set(Option.when(built)(geometry))
-          sceneConfigurator.configureLights(renderer, configs.lights.toArray)
-          configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
-          configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
-          cameraState.updateCamera(
-            renderer,
-            configs.camera.position,
-            configs.camera.lookAt,
-            configs.camera.up
-          )
-          cameraState.updateCameraAspectRatio(renderer, ImageSize(width, height))
-          rendererWrapper.renderScene(ImageSize(width, height)) match
+        case Success(_) =>
+          val renderStart = System.nanoTime()
+          val rendered = rendererWrapper.renderScene(ImageSize(width, height))
+          WithAnimation.logFrameTiming(frame + 1, buildNanos, System.nanoTime() - renderStart)
+          rendered match
             case Some(rgbaBytes) => renderResources.renderToScreen(rgbaBytes, width, height)
             case None            => () // render failed (logged); skip this frame
           saveImage()
@@ -153,6 +139,54 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     replaceVideoTextureState(None)
     replaceEnvMapVideoState(None)
     super.dispose()
+
+  /** Brings the renderer to the frame: its settings, its geometry unless that is the last one
+    * built (menger#86; a frame that failed to build is never that base), its lights, background,
+    * fog and camera. */
+  private[engines] def prepareFrame(
+    configs: SceneConverter.SceneConfigs, t: Float, size: ImageSize
+  ): Unit =
+    val renderer = rendererWrapper.renderer
+    frameSettingsFor(configs).applyTo(renderer)
+    val geometry = FrameChange.Geometry.of(configs)
+    val change = FrameChange.classify(lastGeometry.get, geometry)
+    WithAnimation.timingLogger.debug(s"Frame change: $change")
+    if change != FrameChange.Unchanged then
+      // Not the base for the next frame until it is built and its state restored: a restore
+      // that throws must not leave the previous geometry's claim on a renderer that changed.
+      lastGeometry.set(None)
+      // A frame that cannot be built is a failed frame, not one saved with this frame's camera
+      // on the previous frame's geometry: the render loop reports and skips it (menger#138).
+      // One that was to be moved in place and cannot be is built as any other.
+      if !(change == FrameChange.InPlace && moveTrackedMeshes(tracked, geometry.specs, renderer))
+      then
+        updateFrameGeometry(configs, geometry.specs, renderer, t).get
+      lastGeometry.set(Some(geometry))
+    sceneConfigurator.configureLights(renderer, configs.lights.toArray)
+    configs.background.foreach(c => sceneConfigurator.setBackgroundColor(renderer, c))
+    configs.fog.foreach(f => sceneConfigurator.setFog(renderer, f))
+    cameraState.applySceneCamera(renderer, configs.camera)
+    cameraState.updateCameraAspectRatio(renderer, size)
+
+  /** `rebuild` with what a reinitialize in it drops set again (`BaseEngine.restoring`), and the
+    * env-map video, which the renderer's recreation orphaned, uploaded into the new renderer. */
+  private[engines] def restoringAfter[A](
+    renderer: OptiXRenderer,
+    configs: SceneConverter.SceneConfigs,
+    newSpecs: List[ObjectSpec],
+    t: Float
+  )(rebuild: => A): A =
+    restoring(renderer, ReinitRestore.Held.of(configs), frameSettingsFor(configs)) {
+      reinitialized =>
+        // The video's texture index belongs to the renderer that was recreated.
+        replaceEnvMapVideoState(
+          WithAnimation.envMapVideoStateAfter(envMapVideoState.get, reinitialized)
+        )
+        configureEnvMapVideoForFrame(configs, newSpecs, renderer, t).recover {
+          case e: Exception =>
+            logger.error(s"Failed to update environment-map video for t=$t: ${e.getMessage}", e)
+        }
+    }(rebuild)
 
   private def tryVideoFastPath(
     configs: SceneConverter.SceneConfigs,
@@ -229,27 +263,6 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   private def resolveVideoPath(path: String): Path =
     AssetPaths.resolveOrThrow(textureDir, path)
 
-  private def configureStaticEnvironmentMap(
-    configs: SceneConverter.SceneConfigs,
-    renderer: OptiXRenderer
-  ): Unit =
-    configs.envMap.foreach { path =>
-      TextureManager.uploadFile(renderer, textureDir, path) match
-        case Right(idx)   => renderer.setEnvironmentMap(idx)
-        case Left(reason) => logger.error(s"Failed to load environment map: $path: $reason")
-    }
-
-  private def configureIBL(
-    renderer: OptiXRenderer,
-    configs: SceneConverter.SceneConfigs
-  ): Unit =
-    if configs.iblEnabled || configs.envMapVideo.nonEmpty then
-      renderer.setIBL(
-        enabled  = configs.iblEnabled,
-        strength = configs.iblStrength,
-        samples  = configs.iblSamples,
-      )
-
   private def configureEnvMapVideoForFrame(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
@@ -319,7 +332,7 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
     val frameData = state.source.frameAt(t, AnimationTimeRange(animConfig.startT, animConfig.endT))
     renderer.updateTexture(state.textureIndex, frameData, state.source.width, state.source.height)
     renderer.setEnvironmentMap(state.textureIndex)
-    configureIBL(renderer, configs)
+    IblSetup.applySceneIBL(renderer, configs)
 
   private def buildSceneTrackingVideoTextures(
     configs: SceneConverter.SceneConfigs,
@@ -426,38 +439,39 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       }
     }
 
-  /** Moves the scene to this frame in place when it can, rebuilds it otherwise. True when the
-    * renderer then holds this frame's geometry. */
-  private def updateFrameGeometry(
+  /** Moves the scene to this frame in place when it can, rebuilds it otherwise. A failure is the
+    * frame's: the caller does not render or save it as if it were fine (menger#138). */
+  private[engines] def updateFrameGeometry(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
     renderer: OptiXRenderer,
-    t: Float,
-    frame: Int
-  ): Boolean =
+    t: Float
+  ): Try[Unit] =
     val videoSourcesPresent = WithAnimation.hasVideoSources(configs, newSpecs)
-    val planesChanged = lastPlanes.getAndSet(configs.planes) != configs.planes
+    val previousPlanes = lastPlanes.getAndSet(configs.planes)
+    val planesChanged = previousPlanes != configs.planes
     val videoFastPathTaken =
       !planesChanged && tryVideoFastPath(configs, newSpecs, renderer, t)
     val geometryFastPathTaken =
       if planesChanged || (videoSourcesPresent && !videoFastPathTaken) then false
-      else tryAnim4DFastPath(newSpecs, renderer)
-    if videoFastPathTaken || geometryFastPathTaken then true
+      else tryEdgedFastPath(newSpecs, renderer)
+    if videoFastPathTaken || geometryFastPathTaken then Success(())
     else
-      renderer.clearAllInstances()
-      val built = buildAnim4DTrackedOrFallback(configs, newSpecs, renderer)
-        .flatMap(_ => updateTrackedVideoTexturesForFrame(renderer, t))
-      built.failed.foreach(e =>
-        logger.error(FrameBuildFailure.message(s"frame $frame (t=$t)", e), e))
-      configureEnvMapVideoForFrame(configs, newSpecs, renderer, t).recover {
-        case e: Exception =>
-          logger.error(s"Failed to update environment-map video for t=$t: ${e.getMessage}", e)
-      }
-      // Planes are real IAS instances (Sprint 36 H3.1) — only re-add them when
-      // clearAllInstances above actually ran; the fast paths leave existing
-      // instances (including previously added planes) untouched.
-      PlaneConfigurer.configurePlanes(renderer, configs.planes.toArray)
-      built.isSuccess
+      // The budget is asked before the scene is cleared: a frame over it leaves the scene, and
+      // the states tracking it, as they were (menger#138).
+      val rebuilt = restoringAfter(renderer, configs, newSpecs, t):
+        FrameRebuild.run(
+          precheck = withinBudget(newSpecs, configs.accumulationFrames),
+          clear = clearSceneForgetting(renderer, tracked),
+          build = buildAnim4DTrackedOrFallback(configs, newSpecs, renderer)
+            .flatMap(_ => updateTrackedVideoTexturesForFrame(renderer, t)),
+          // Planes are real IAS instances (Sprint 36 H3.1): re-added only when the instances
+          // were cleared; the fast paths leave the existing ones (planes too) untouched.
+          configure = PlaneConfigurer.configurePlanes(renderer, configs.planes.toArray)
+        )
+      // The planes the renderer holds are the previous frame's until a rebuild adds these.
+      if rebuilt.result.isFailure then lastPlanes.set(previousPlanes)
+      rebuilt.result
 
   private def replaceEnvMapVideoState(next: Option[WithAnimation.EnvMapVideoState]): Unit =
     val previous = envMapVideoState.getAndSet(next)
@@ -466,37 +480,26 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
       if !retained then state.source.close()
     }
 
-  /** If conditions are met, drive frame N from frame N−1 via per-mesh
-    * `updateMesh4DProjection` calls and return true. Otherwise return false
-    * and let the caller take the rebuild path, which also resets the tracked states. A move
-    * that throws takes the rebuild path too: it used to escape `render()` and end the
-    * animation (menger#103). */
-  private def tryAnim4DFastPath(newSpecs: List[ObjectSpec], renderer: OptiXRenderer): Boolean =
-    anim4DState.get match
-      case None =>
-        val edgesMoved = animEdgesState.get.flatMap(
-          InPlaceMove.attempt(_)(TrackedEdges4D.update(_, newSpecs, renderer))
-        )
-        edgesMoved.foreach(state => animEdgesState.set(Some(state)))
-        // At most one of the two is tracked: each build clears the other.
-        val mixedMoved = animMixedState.get.flatMap(
-          InPlaceMove.attempt(_)(TrackedMixed4D.update(_, newSpecs, renderer))
-        )
-        mixedMoved.foreach(state => animMixedState.set(Some(state)))
-        edgesMoved.isDefined || mixedMoved.isDefined
-      case Some(prev) =>
-        val moved = InPlaceMove.attempt(prev) { state =>
-          Option.when(RotationFastPath.tryFastPath(
-            newSpecs, renderer, state.specs, state.slotsPerSpec, RotationFastPath.meshSlotUpdater
-          ))(state.copy(specs = newSpecs))
-        }
-        moved.foreach(state => anim4DState.set(Some(state)))
-        moved.isDefined
+  /** If conditions are met, drive frame N from frame N−1 via the edge cylinders' or the mixed
+    * 4D scene's in-place updates and return true. Otherwise return false and let the caller
+    * take the rebuild path, which also resets the tracked states. A move that throws takes the
+    * rebuild path too (menger#103). */
+  private def tryEdgedFastPath(newSpecs: List[ObjectSpec], renderer: OptiXRenderer): Boolean =
+    val edgesMoved = animEdgesState.get.flatMap(
+      InPlaceMove.attempt(_)(TrackedEdges4D.update(_, newSpecs, renderer))
+    )
+    edgesMoved.foreach(state => animEdgesState.set(Some(state)))
+    // At most one of the two is tracked: each build clears the other.
+    val mixedMoved = animMixedState.get.flatMap(
+      InPlaceMove.attempt(_)(TrackedMixed4D.update(_, newSpecs, renderer))
+    )
+    mixedMoved.foreach(state => animMixedState.set(Some(state)))
+    edgesMoved.isDefined || mixedMoved.isDefined
 
-  /** Rebuild path: when the scene is 4D-only triangle-mesh, build via a
-    * recorder-equipped TriangleMeshSceneBuilder so subsequent frames can attempt
-    * the fast path. Otherwise fall back to the generic `buildSceneFromConfigs`
-    * path and clear any cached fast-path state. */
+  /** Rebuild path: when the scene is triangle meshes (and what some other builder takes whole),
+    * build via a recorder-equipped TriangleMeshSceneBuilder so subsequent frames can be updated
+    * in place. Otherwise fall back to the generic `buildSceneFromConfigs` path and clear any
+    * cached fast-path state. */
   private def buildAnim4DTrackedOrFallback(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
@@ -504,38 +507,17 @@ trait WithAnimation extends RenderEngine with SavesScreenshots with LazyLogging:
   ): Try[Unit] =
     // The tracked 4D build does not pass through `buildSceneFromConfigs`, which checks the
     // budget, so it is checked here (menger#80).
-    withinBudget(newSpecs).flatMap(_ => buildAnim4DWithinBudget(configs, newSpecs, renderer))
+    building(newSpecs, configs.accumulationFrames)(
+      buildAnim4DWithinBudget(configs, newSpecs, renderer))
 
   private def buildAnim4DWithinBudget(
     configs: SceneConverter.SceneConfigs,
     newSpecs: List[ObjectSpec],
     renderer: OptiXRenderer
   ): Try[Unit] =
-    anim4DState.set(None)
-    animEdgesState.set(None)
-    animMixedState.set(None)
-    if WithAnimation.is4DOnlyTriangleMeshScene(newSpecs) then
-      val slotsBuf: scala.collection.mutable.Map[Int, ArrayBuffer[MeshSlot]] =
-        scala.collection.mutable.Map.empty
-      val builder = TriangleMeshSceneBuilder(
-        textureDir,
-        mesh4DRecorder = (specIdx: Int, slot: MeshSlot) =>
-          slotsBuf.getOrElseUpdate(specIdx, ArrayBuffer.empty[MeshSlot]) += slot
-      )(using profilingConfig)
-      val effectiveMaxInstances = computeEffectiveMaxInstances(builder, newSpecs)
-      val result = buildWithVideoTextureTracking(newSpecs):
-        builder.validateAndBuild(newSpecs, renderer, effectiveMaxInstances)
-      result.foreach { _ =>
-        if slotsBuf.size == newSpecs.size then
-          val slotsPerSpec = newSpecs.indices.map(i =>
-            slotsBuf.getOrElse(i, ArrayBuffer.empty[MeshSlot]).toVector
-          ).toVector
-          anim4DState.set(Some(WithAnimation.Anim4DState(newSpecs, slotsPerSpec)))
-        else
-          anim4DState.set(None)
-      }
-      val recovered = result.recover { case _ => anim4DState.set(None) }
-      recovered
+    if TrackedMeshes.isTrackable(newSpecs) then
+      buildWithVideoTextureTracking(newSpecs):
+        buildTrackedMeshes(tracked, newSpecs, renderer)
     else if TrackedEdges4D.isEdgeScene(newSpecs) then
       buildWithVideoTextureTracking(newSpecs):
         TrackedEdges4D.build(newSpecs, renderer, textureDir,
@@ -588,24 +570,35 @@ object WithAnimation:
 
     override def close(): Unit = loader.close()
 
-  /** Eligibility: every spec is a 4D-projected type (tesseract, tesseract-sponge,
-    * tesseract-sponge-2). Recursive-IAS sponges and non-4D meshes block the
-    * fast path because their slot mapping isn't 1:1. */
-  def is4DOnlyTriangleMeshScene(specs: List[ObjectSpec]): Boolean =
-    specs.nonEmpty && specs.forall(s =>
-      // Edge tubes are not part of the in-place mesh path (TriangleMeshSceneBuilder ignores
-      // them): an edged scene takes the full build, which has them (session 4, F97).
-      ObjectType.isProjected4D(s.objectType) && !s.hasEdgeRendering
+  /** Where the split of a frame's cost into building and rendering goes, at debug level, so that
+    * it can be switched on alone: `menger.engines.frame-timing` (menger#191). */
+  private[engines] val timingLogger = Logger("menger.engines.frame-timing")
+
+  private val NanosPerMilli = 1e6
+
+  private[engines] def logFrameTiming(frame: Int, buildNanos: Long, renderNanos: Long): Unit =
+    timingLogger.debug(
+      f"Frame $frame: build ${buildNanos / NanosPerMilli}%.1f ms, " +
+        f"render ${renderNanos / NanosPerMilli}%.1f ms"
     )
 
   /** True iff the two spec lists have the same length and differ at most in
     * `Projection4DSpec`. Identical lists are true: a frame that changed nothing (the hold phase
     * of an animation) has nothing to update; it was rebuilt, 1.1 s for an edged sponge (session
-    * 6, menger#129). */
+    * 6, menger#129). A `ProjectionSpec` has no in-place update: a changed one is a rebuild
+    * (menger#162). */
   def specsDifferAtMostIn4DProjection(prev: List[ObjectSpec], next: List[ObjectSpec]): Boolean =
-    // A w-scale change is a different mesh, not a re-projection (menger#65).
+    // A scale change is a different mesh, not a re-projection (menger#65, #164).
     prev.length == next.length &&
-      prev.lazyZip(next).forall((a, b) => a.withoutView == b.withoutView)
+      prev.lazyZip(next).forall((a, b) =>
+        a == b || (a.isLegacyView && b.isLegacyView && a.withoutView == b.withoutView)
+      )
+
+  /** The env-map video's state after a frame's build: a reinitialize recreated the renderer, so
+    * the texture index the state holds names nothing, and the state is dropped, which uploads
+    * the video again into a live slot (menger#198). */
+  def envMapVideoStateAfter[S](state: Option[S], reinitialized: Boolean): Option[S] =
+    if reinitialized then None else state
 
   def specsCanReuseVideoTextureSlots(prev: List[ObjectSpec], next: List[ObjectSpec]): Boolean =
     prev == next && prev.exists(_.videoTexture.nonEmpty)

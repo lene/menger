@@ -18,6 +18,10 @@ on:
     # No `ref` input: a manual run already checks out the branch it was dispatched on, and
     # feeding user-supplied text into actions/checkout's `ref:` is a ref-injection footgun.
 
+# Read-only token: the job needs nothing from the GitHub API beyond checking out the repository.
+permissions:
+  contents: read
+
 concurrency:
   # The image tag and the GPU are both singletons on this runner.
   group: scene-validator-sandbox
@@ -37,7 +41,7 @@ jobs:
       RENDER_IMAGE_TAG: menger-render-window:ci
       MENGER_RENDER_IMAGE: menger-render-window:ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Add CUDA to PATH
         run: echo "/usr/local/cuda/bin" >> "$GITHUB_PATH"
@@ -82,7 +86,8 @@ jobs:
 
       # ... and runs a hostile scene through both images, which must block every probe
       # (network, DNS, the user's home, files next to the scene, writes, credentials, the
-      # Docker socket). The render window is checked only where an X display is reachable;
-      # the script says so when it is not.
-      - name: Run the hostile probe scene through both containers
+      # Docker socket), then hostile scenes that use up the resource bounds (time, processes,
+      # memory, disk; menger#78). The render window is checked only where an X display is
+      # reachable; the script says so when it is not.
+      - name: Run the hostile probe scenes through both containers
         run: ./docker/scene-validator/test-containment.sh live

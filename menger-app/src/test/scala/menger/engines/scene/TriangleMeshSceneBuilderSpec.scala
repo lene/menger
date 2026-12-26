@@ -4,9 +4,6 @@ import menger.cli.ObjectSpecParser
 import menger.spec.ObjectSpec
 import menger.common.Material
 import menger.common.ProfilingConfig
-import menger.common.Vector
-import menger.objects.Cube
-import menger.objects.HoleCaps
 import menger.spec.ObjectType
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -30,11 +27,6 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     val spec2 = ObjectSpecParser.parse("type=tesseract-sponge:level=1:rot-xw=45:rot-yw=30").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
-  it should "allow tesseract-sponge and tesseract-sponge-2 with matching projection" in:
-    val spec1 = ObjectSpecParser.parse("type=tesseract-sponge:level=1").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=tesseract-sponge-2:level=1").toOption.get
-    builder.isCompatible(spec1, spec2) shouldBe true
-
   // menger#52: each 4D spec is projected with its own parameters.
   it should "allow 4D types with different projection parameters" in:
     val spec1 = ObjectSpecParser.parse("type=tesseract:rot-xw=45").toOption.get
@@ -48,7 +40,7 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
 
   it should "allow cube + sponge (TD-5: distinct triangle-mesh types coexist)" in:
     val spec1 = ObjectSpecParser.parse("type=cube").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=1").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=1").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow multiple cubes" in:
@@ -57,13 +49,13 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow sponges of same level" in:
-    val spec1 = ObjectSpecParser.parse("type=sponge-volume:level=2").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=2").toOption.get
+    val spec1 = ObjectSpecParser.parse("type=sponge:level=2").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=2").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
   it should "allow sponges of different levels" in:
-    val spec1 = ObjectSpecParser.parse("type=sponge-volume:level=1").toOption.get
-    val spec2 = ObjectSpecParser.parse("type=sponge-volume:level=2").toOption.get
+    val spec1 = ObjectSpecParser.parse("type=sponge:level=1").toOption.get
+    val spec2 = ObjectSpecParser.parse("type=sponge:level=2").toOption.get
     builder.isCompatible(spec1, spec2) shouldBe true
 
   // === ObjectType classification for 4D types ===
@@ -72,12 +64,11 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     // Issue 1: Rotation detection uses this
     ObjectType.isProjected4D("tesseract") shouldBe true
     ObjectType.isProjected4D("tesseract-sponge") shouldBe true
-    ObjectType.isProjected4D("tesseract-sponge-2") shouldBe true
 
   it should "not classify non-4D types" in:
     ObjectType.isProjected4D("sphere") shouldBe false
     ObjectType.isProjected4D("cube") shouldBe false
-    ObjectType.isProjected4D("sponge-volume") shouldBe false
+    ObjectType.isProjected4D("sponge") shouldBe false
 
   // === Validation Tests ===
 
@@ -121,6 +112,70 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
     val spec = ObjectSpecParser.parse("type=sponge-recursive-ias:level=2").toOption.get
     builder.calculateInstanceCount(List(spec)) shouldBe 1L
 
+  // The band of the refractive switch (LevelMixing): a plain and a refractive drawing.
+  private def bandSponge(level: String) =
+    ObjectSpecParser.parse(s"type=sponge:level=$level:material=glass:ior=1.06").toOption.get
+
+  it should "count the plain and the two refractive levels of a fractional sponge in the band" in:
+    builder.calculateInstanceCount(List(bandSponge("1.5"))) shouldBe 3L
+
+  it should "count the plain and the refractive drawing of a whole-level sponge in the band" in:
+    builder.calculateInstanceCount(List(bandSponge("2"))) shouldBe 2L
+
+  it should "count both sides of a fractional 4D sponge in the band" in:
+    val spec = ObjectSpecParser.parse(
+      "type=tesseract-sponge:level=1.5:material=glass:ior=1.06").toOption.get
+    builder.calculateInstanceCount(List(spec)) shouldBe 4L
+
+  it should "count a fractional sponge above the band as its two levels" in:
+    val spec = ObjectSpecParser.parse("type=sponge:level=1.5:material=glass").toOption.get
+    builder.calculateInstanceCount(List(spec)) shouldBe 2L
+
+  // What `buildScene` uploads and registers for a sponge in the band: the drawings by role.
+  private def drawings(definition: String, mixed: Boolean = true) =
+    val spec = ObjectSpecParser.parse(definition).toOption.get
+    builder.drawingsOf(spec, MaterialExtractor.extract(spec), mixed)
+
+  private val glass106 = "material=glass:ior=1.06"
+
+  "TriangleMeshSceneBuilder.drawingsOf" should "draw a fractional sponge in the band as three" in:
+    val ops = drawings(s"type=sponge:level=1.5:$glass106")
+    ops.map(_.role) shouldBe List(
+      Some(builder.LevelRole.Plain), Some(builder.LevelRole.Upper), Some(builder.LevelRole.Lower))
+    ops.head.material.ior shouldBe LevelMixing.RefractiveIor
+    ops.tail.map(_.material.ior) shouldBe List(1.06f, 1.06f)
+
+  it should "draw a whole-level sponge in the band as plain and lower" in:
+    val ops = drawings(s"type=sponge:level=2:$glass106")
+    ops.map(_.role) shouldBe List(Some(builder.LevelRole.Plain), Some(builder.LevelRole.Lower))
+    LevelMixing.isRefractive(ops.head.material) shouldBe false
+    LevelMixing.isRefractive(ops.last.material) shouldBe true
+
+  it should "draw a fractional 4D sponge's plain side as level n + 1 and level n's caps" in:
+    val ops = drawings(s"type=tesseract-sponge:level=1.5:$glass106")
+    ops.map(_.role) shouldBe List(
+      Some(builder.LevelRole.Plain), Some(builder.LevelRole.Plain),
+      Some(builder.LevelRole.Upper), Some(builder.LevelRole.Lower))
+    ops.map(_.isHoleCaps) shouldBe List(false, true, false, false)
+
+  it should "draw a fractional glass sponge outside the band as its two levels, as before" in:
+    drawings("type=sponge:level=1.5:material=glass").map(_.role) shouldBe
+      List(Some(builder.LevelRole.Upper), Some(builder.LevelRole.Lower))
+
+  it should "draw a sponge that is not mixed as one mesh, with no role" in:
+    drawings(s"type=sponge:level=1.5:$glass106", mixed = false).map(_.role) shouldBe List(None)
+
+  it should "draw as many meshes as calculateInstanceCount counts instances" in:
+    List(
+      s"type=sponge:level=1.5:$glass106", s"type=sponge:level=2:$glass106",
+      s"type=tesseract-sponge:level=1.5:$glass106", s"type=tesseract-sponge:level=2:$glass106",
+      "type=tesseract-sponge:level=1.5:material=glass", "type=sponge:level=1.5:material=glass",
+      "type=sponge:level=1.5:material=matte"
+    ).foreach: definition =>
+      val spec = ObjectSpecParser.parse(definition).toOption.get
+      withClue(definition):
+        drawings(definition).size.toLong shouldBe builder.calculateInstanceCount(List(spec))
+
   // === validate: instance count ===
 
   "TriangleMeshSceneBuilder.validate" should "reject too many instances" in:
@@ -133,28 +188,24 @@ class TriangleMeshSceneBuilderSpec extends AnyFlatSpec with Matchers:
 
   // Usability review 2026-09, session 2 (F35 leftover): a fractional recursive-IAS sponge laid
   // the whole coarse level over the fine one at alpha 1 - frac; only its hole caps should fade.
-  private val cube = Cube(center = Vector.Zero[3], scale = 1f).toTriangleMesh
+  import TriangleMeshSceneBuilder.RecursiveIASInstance
 
   "TriangleMeshSceneBuilder.recursiveIASInstances" should
-    "add the fine level on the cube and fade only the coarse level's hole caps" in:
-      val instances = TriangleMeshSceneBuilder.recursiveIASInstances(1.25f, cube, Material.Film)
+    "add the fine level and fade only the coarse level's hole caps" in:
+      val instances = TriangleMeshSceneBuilder.recursiveIASInstances(1.25f, Material.Film)
       instances should have size 2
-      val (fineLeaf, fineLevel, fineMaterial, fineCoverage) = instances.head
-      fineLeaf shouldBe cube
-      fineLevel shouldBe 2
-      fineMaterial shouldBe Material.Film
-      fineCoverage shouldBe 1f
-      val (coarseLeaf, coarseLevel, coarseMaterial, coarseCoverage) = instances(1)
-      coarseLeaf.vertices.toSeq shouldBe HoleCaps.of(cube).vertices.toSeq
-      coarseLevel shouldBe 1
+      instances.head shouldBe RecursiveIASInstance.faces(2, Material.Film)
+      val caps = instances(1)
+      caps.level shouldBe 1
+      caps.holeCaps shouldBe true
       // menger#56: the caps fade by instance coverage and keep their material, so a refractive
       // material keeps its absorption (scaling alpha could not fade glass or film caps).
-      coarseMaterial shouldBe Material.Film
-      coarseCoverage shouldBe (0.75f +- 1e-6f)
+      caps.material shouldBe Material.Film
+      caps.coverage shouldBe (0.75f +- 1e-6f)
 
-  it should "add only the plain cube for an integer level" in:
-    TriangleMeshSceneBuilder.recursiveIASInstances(2f, cube, Material.Film) shouldBe
-      List((cube, 2, Material.Film, 1f))
+  it should "add only the faces for an integer level" in:
+    TriangleMeshSceneBuilder.recursiveIASInstances(2f, Material.Film) shouldBe
+      List(RecursiveIASInstance.faces(2, Material.Film))
 
   "TriangleMeshSceneBuilder.holeCapsCoverage" should "be 1 minus the fractional part" in:
     TriangleMeshSceneBuilder.holeCapsCoverage(1.25f) shouldBe (0.75f +- 1e-6f)

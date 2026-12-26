@@ -23,7 +23,7 @@ object PulsingSponge:
       objects = List(
         Sponge(
           pos = Vec3(0f, 0f, 0f),
-          spongeType = VolumeFilling,
+          spongeType = Mesh,
           level = clampedLevel,
           material = Material.Gold,
           size = 1.5f

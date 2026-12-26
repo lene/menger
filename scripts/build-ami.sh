@@ -413,6 +413,11 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y fish
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   xauth x11-apps libx11-dev libxext-dev libxrender-dev libxtst-dev libxi-dev xvfb
 
+# FFmpeg headers and libraries: menger-geometry's native video decoding links them (its CMake
+# fails without them, so `sbt stage` at boot fails)
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
 # Configure X11 forwarding
 sudo sed -i 's/#X11Forwarding yes/X11Forwarding yes/' /etc/ssh/sshd_config
 sudo sed -i 's/#X11DisplayOffset 10/X11DisplayOffset 10/' /etc/ssh/sshd_config
@@ -480,7 +485,7 @@ set -x OPTIX_ROOT /opt/optix
 FISHSKELEOF
 
 # Java
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openjdk-17-jdk
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openjdk-21-jdk
 
 # sbt
 echo 'deb https://repo.scala-sbt.org/scalasbt/debian all main' | sudo tee /etc/apt/sources.list.d/sbt.list

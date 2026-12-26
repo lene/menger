@@ -16,9 +16,8 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
   it should "recognize all standard types" in:
     ObjectType.isValid("sphere") shouldBe true
     ObjectType.isValid("cube") shouldBe true
-    ObjectType.isValid("sponge-volume") shouldBe true
-    ObjectType.isValid("sponge-surface") shouldBe true
-    ObjectType.isValid("cube-sponge") shouldBe true
+    ObjectType.isValid("sponge") shouldBe true
+    ObjectType.isValid("sponge-recursive-ias") shouldBe true
 
   it should "reject invalid types" in:
     ObjectType.isValid("invalid") shouldBe false
@@ -39,9 +38,8 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
     ObjectType.isProjected4D("sphere") shouldBe false
 
   it should "not classify sponge types as hypercube" in:
-    ObjectType.isProjected4D("sponge-volume") shouldBe false
-    ObjectType.isProjected4D("sponge-surface") shouldBe false
-    ObjectType.isProjected4D("cube-sponge") shouldBe false
+    ObjectType.isProjected4D("sponge") shouldBe false
+    ObjectType.isProjected4D("sponge-recursive-ias") shouldBe false
 
   "ObjectType.isSponge" should "not classify tesseract as sponge" in:
     ObjectType.isSponge("tesseract") shouldBe false
@@ -50,11 +48,9 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
     ObjectType.validTypesString should include("tesseract")
 
   it should "include all valid types" in:
-    val typesString = ObjectType.validTypesString
-    typesString should include("sphere")
-    typesString should include("cube")
-    typesString should include("tesseract")
-    typesString should include("sponge-volume")
+    // whole tokens: include("sponge") is satisfied by "tesseract-sponge"
+    val listed = ObjectType.validTypesString.split(", ").toSet
+    listed should contain allOf ("sphere", "cube", "tesseract", "sponge")
 
   "ObjectType.isTriangleMesh" should "return true for cube" in:
     ObjectType.isTriangleMesh("cube") shouldBe true
@@ -62,11 +58,8 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
   it should "return true for parametric" in:
     ObjectType.isTriangleMesh("parametric") shouldBe true
 
-  it should "return true for sponge-volume" in:
-    ObjectType.isTriangleMesh("sponge-volume") shouldBe true
-
-  it should "return true for sponge-surface" in:
-    ObjectType.isTriangleMesh("sponge-surface") shouldBe true
+  it should "return true for sponge" in:
+    ObjectType.isTriangleMesh("sponge") shouldBe true
 
   it should "return true for sponge-recursive-ias" in:
     ObjectType.isTriangleMesh("sponge-recursive-ias") shouldBe true
@@ -74,14 +67,11 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
   it should "return true for tesseract" in:
     ObjectType.isTriangleMesh("tesseract") shouldBe true
 
-  it should "return true for tesseract-sponge-volume" in:
-    ObjectType.isTriangleMesh("tesseract-sponge-volume") shouldBe true
+  it should "return true for tesseract-sponge" in:
+    ObjectType.isTriangleMesh("tesseract-sponge") shouldBe true
 
   it should "return false for sphere" in:
     ObjectType.isTriangleMesh("sphere") shouldBe false
-
-  it should "return false for cube-sponge" in:
-    ObjectType.isTriangleMesh("cube-sponge") shouldBe false
 
   "ObjectType.TRIANGLE_MESH_TYPES" should "contain cube" in:
     ObjectType.TRIANGLE_MESH_TYPES should contain ("cube")
@@ -94,9 +84,6 @@ class ObjectTypeSuite extends AnyFlatSpec with Matchers:
 
   it should "not contain sphere" in:
     ObjectType.TRIANGLE_MESH_TYPES should not contain "sphere"
-
-  it should "not contain cube-sponge" in:
-    ObjectType.TRIANGLE_MESH_TYPES should not contain "cube-sponge"
 
   "ObjectType.isTriangleMesh" should "return true for tetrahedron" in:
     ObjectType.isTriangleMesh("tetrahedron") shouldBe true

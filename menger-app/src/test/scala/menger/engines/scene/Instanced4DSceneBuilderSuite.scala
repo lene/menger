@@ -66,7 +66,9 @@ class Instanced4DSceneBuilderSuite extends AnyFlatSpec with Matchers with MockFa
   IFS4DType.all.foreach { ifsType =>
     s"Instanced4DSceneBuilder(${ifsType.name}).validate" should "reject level above max (14)" in:
       val builder = Instanced4DSceneBuilder(ifsType)
-      val result = builder.validate(List(spec(s"type=${ifsType.name}:level=15")), maxInstances = 10)
+      // the parser refuses level 15 itself (menger#142), so the builder's own guard gets it by copy
+      val tooDeep = spec(s"type=${ifsType.name}:level=1").copy(level = Some(15f))
+      val result = builder.validate(List(tooDeep), maxInstances = 10)
       result shouldBe a[Left[String, Unit]]
       result.left.getOrElse("") should include("[0, 14]")
 

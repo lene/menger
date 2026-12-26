@@ -168,8 +168,11 @@ class ArchitectureSpec extends AnyFlatSpec with Matchers:
       .should(noScalaTypesInSignature)
       .check(optixJniClasses)
 
+  // WindowEvents' stdout lines are the contained window's event protocol, not logging: the
+  // launcher splits them off into the events file (menger-scene-agent#64, menger#78).
   "production code" should "not write to standard streams (use SLF4J instead)" in:
     noClasses().that().haveNameNotMatching(".*Main.*")
+      .and().haveNameNotMatching("menger\\.engines\\.WindowEvents.*")
       .should().accessClassesThat()
         .haveFullyQualifiedName("java.io.PrintStream")
       .check(allClasses)

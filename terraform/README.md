@@ -40,6 +40,7 @@ user_public_key  = "ssh-ed25519 AAAA... your-key"
 auto_terminate   = true
 availability_zone = ""  # Optional, defaults to cheapest AZ
 menger_branch    = "main"
+build_menger     = true   # false: no clone and no sbt stage at boot (a caller ships a build)
 ```
 
 ## Manual Terraform Usage

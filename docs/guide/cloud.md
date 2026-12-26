@@ -144,13 +144,48 @@ back to your local machine:
 
 ```bash
 AWS_PROFILE=personal ./scripts/nvidia-spot.sh \
-  --command "menger-app --objects type=cube-sponge:level=3 --headless --save-name out.png" \
+  --command "menger-app --objects type=sponge:level=3 --headless --save-name out.png" \
   --retrieve "*.png"
 ```
 
 Output files are saved to `./artifacts/` (override with `--retrieve-to DIR`).
 
 After the command completes, the instance auto-terminates.
+
+### A whole render cycle on several instances
+
+`scripts/render-cycle-spot.sh` renders one cycle (`scripts/render-cycle.sh`, menger#185) on N
+instances at once (default 4) and brings every frame home. The staged build
+(`menger-app/target/universal/stage`, with the optix-jni jar in its `lib/`) and the HDRI are
+shipped by rsync: nothing is built on the instance.
+
+```bash
+AWS_PROFILE=personal scripts/render-cycle-spot.sh \
+  menger-app/target/universal/stage/bin/menger-app examples.dsl.ladder.DimensionLadder \
+  --seconds 180 --texture-dir /path/to/menger --hdri assets/hdri/kiara_4_mid-morning_8k.hdr \
+  --out out/ladder --video ladder.mp4 --dry-run
+```
+
+`--dry-run` prints the parts, the estimated wall time and cost, and launches nothing; leave it
+out to render. `--hdri` is required. Needs a spot quota of N x 4 vCPUs for G instances in the
+region (the script warns if it can read a smaller one). The frames are fetched every minute, a
+part whose instance was interrupted goes again on a new instance for its missing frames only, and
+every instance is terminated however the run ends: a part that ends terminates its own, a worker
+that dies terminates its own, Ctrl-C and a closed terminal (INT, TERM, HUP) end all of them and
+look AWS-side for anything tagged with the run (`MengerRun`). Every instance also shuts itself
+down after twice its estimate and an hour (`--max-minutes`), armed in user-data. A second run on
+the same `--out` is refused while the first holds `out/ladder/spot/lock`; a rerun after a crash
+first terminates the leftovers of the earlier one. After a `kill -9` or a power loss the workers
+end their instances when they next look (at most a sync period, or the launch in progress); `scripts/render-cycle-spot.sh --reap --out out/ladder` does it
+by hand and checks AWS-side. If the frames of an instance cannot be brought home it is kept (they
+are the only copy), named in red, and `--reap --discard-stranded` ends it once you fetched them.
+The script checks the AWS credentials (`aws sts get-caller-identity`, with the profile) before it
+launches anything, and `--terminate` of `nvidia-spot.sh` ends an instance by its id, taken from the
+state, in the region the state was launched in (from its `terraform.tfvars`).
+Once, before the first real render, check that the timer ends a one-time spot instance (about
+$0.05): `scripts/render-cycle-spot.sh --deadman-test 10 --out /tmp/deadman`.
+`--cost-profile` takes the table of `frame-budget.sh` so that the parts cost the same instead of
+having the same number of frames; `--availability-zones a,b,c` spreads the parts over zones.
 
 ### Interactive session
 

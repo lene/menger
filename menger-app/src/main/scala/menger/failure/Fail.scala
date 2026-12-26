@@ -18,6 +18,12 @@ object Fail:
   @SuppressWarnings(Array("org.wartremover.warts.Throw"))
   def configuration(message: String): Nothing = throw ConfigurationException(message)
 
+  /** As [[configuration]], naming the configuration key (the DSL parameter) at fault, which a
+    * seam can tell the failure by. */
+  @SuppressWarnings(Array("org.wartremover.warts.Throw"))
+  def configuration(message: String, configKey: String): Nothing =
+    throw ConfigurationException(message, Some(configKey))
+
   /** A string the program reads (a wire value, an option) is not one of the known forms. */
   @SuppressWarnings(Array("org.wartremover.warts.Throw"))
   def parse(message: String, input: String, expected: String): Nothing =

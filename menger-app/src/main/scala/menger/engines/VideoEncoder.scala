@@ -22,10 +22,18 @@ object VideoEncoder extends LazyLogging:
       s"Unsupported video format for '$outputPath'. Supported extensions: .mp4 (H.264/libx264), .mkv (HEVC/hevc_nvenc)"
     )
 
-  /** Build the ffmpeg argument list. Separated from encode() for testability. */
+  /** The input is a numbered frame pattern on disk, never a URL: a pattern that names `http:` or
+    * `concat:` would make ffmpeg read from the network or another file (menger#140). */
+  private val InputProtocols = "file,pipe"
+
+  /** Build the ffmpeg argument list. Separated from encode() for testability.
+    *
+    * `-y` stays on purpose: a render written again replaces its video as it replaces its frame
+    * files, and without it ffmpeg waits on a prompt nobody answers and fails the second run. */
   def buildArgs(inputPattern: String, outputPath: String, fps: Int, quality: Int): List[String] =
     val codec = codecForPath(outputPath)
-    List("ffmpeg", "-y", "-framerate", fps.toString, "-i", inputPattern) ++
+    List("ffmpeg", "-y", "-protocol_whitelist", InputProtocols) ++
+      List("-framerate", fps.toString, "-i", inputPattern) ++
       List("-c:v", codec.name, "-qp", quality.toString) ++
       codec.extraArgs ++
       List(outputPath)

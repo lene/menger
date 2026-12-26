@@ -44,16 +44,21 @@ object SceneLoader extends LazyLogging:
     * First attempts registry lookup (always returns Static), then tries reflection.
     *
     * @param sceneName Simple name or fully-qualified class name
+    * @param vocabulary whether a `.scala` file is compiled against [[ScenePolicy]]. By default
+    *                   what the window's launcher asks for: on in the sandbox, off for the scene
+    *                   of a person at the keyboard on the host.
     * @return Either why it could not be loaded or the loaded LoadedScene
     */
-  def load(sceneName: String): Either[LoadError, LoadedScene] =
+  def load(
+    sceneName: String, vocabulary: SceneVocabulary = SceneVocabulary.ofWindow()
+  ): Either[LoadError, LoadedScene] =
     logger.info(s"Loading scene: $sceneName")
     // Total (review 2026-10-14, menger#101): a failing `require` in a scene's `val scene = ...`
     // surfaces as ExceptionInInitializerError, a LinkageError that neither `Try` nor a
     // `catch Exception` sees -- live reload silently did nothing and the first load ended in a
     // stack trace. The three Errors a scene can provoke become a `Left` here (`ClasspathBroken`
     // is the environment's, the others are scene defects).
-    try loadUnguarded(sceneName)
+    try loadUnguarded(sceneName, vocabulary)
     catch
       case e: ExceptionInInitializerError =>
         Left(LoadError.ConstructionFailed(
@@ -62,12 +67,14 @@ object SceneLoader extends LazyLogging:
       case e: StackOverflowError => Left(LoadError.StackOverflow(e.toString))
       case e: LinkageError => Left(LoadError.ClasspathBroken(e.toString))
 
-  private def loadUnguarded(sceneName: String): Either[LoadError, LoadedScene] =
+  private def loadUnguarded(
+    sceneName: String, vocabulary: SceneVocabulary
+  ): Either[LoadError, LoadedScene] =
     // A `.scala` name is a file, found or not: it never falls through to `Class.forName`,
     // which would initialise whatever class the name happens to spell (review 2026-10-14,
     // menger#88).
     if sceneName.endsWith(".scala") then
-      loadFromFile(new java.io.File(sceneName))
+      loadFromFile(new java.io.File(sceneName), vocabulary)
     else
       // Try registry first (registry only stores static scenes)
       SceneRegistry.get(sceneName) match
@@ -78,9 +85,11 @@ object SceneLoader extends LazyLogging:
           loadObject(sceneName, getClass.getClassLoader,
             LoadError.UnknownScene(sceneName, SceneRegistry.list()))
 
-  private def loadFromFile(file: java.io.File): Either[LoadError, LoadedScene] =
+  private def loadFromFile(
+    file: java.io.File, vocabulary: SceneVocabulary
+  ): Either[LoadError, LoadedScene] =
     if !file.isFile then Left(LoadError.NotFound(file.getAbsolutePath))
-    else SceneCompiler.compile(file).flatMap { loader =>
+    else SceneCompiler.compile(file, vocabulary).flatMap { loader =>
       detectObjectName(file) match
         case None => Left(LoadError.NoSceneObject(file.getName))
         case Some((pkg, objName)) =>
