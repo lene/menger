@@ -59,8 +59,13 @@ final case class Look(
   tint: Tint = Tint.none,
   summitGlass: Option[Material] = None
 ):
-  /** This look with the rest depth its `turns` and `edgeRadius` need for `top`. */
-  def withMeasuredRestDepth(top: Int): Look = copy(restDepth = Some(RestDepth.measure(top, this)))
+  /** This look with the rest depth its `turns` and `edgeRadius` need for `top`, over `cycle`:
+    * by default the natural cycle of its own depths, the one a variant renders. */
+  def withMeasuredRestDepth(top: Int): Look =
+    withMeasuredRestDepth(top, Choreography.naturalCycle(top, depths))
+
+  def withMeasuredRestDepth(top: Int, cycle: Float): Look =
+    copy(restDepth = Some(RestDepth.measure(top, this, cycle)))
 
   /** This look's materials as they stand at `phase`, in `segment` of `timeline`: the metal warmed
     * by the tint, and the glass of the top dimension's breath. */
